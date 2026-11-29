@@ -19,7 +19,7 @@ const SR_PIECES_INDEXES = {
 
 const DELIM = '|';
 
-function getStackRabbitArgString(args) {
+function getStackRabbitArgString(args, includeSecondBoard = false) {
 	// Make playouts exhaustive for small lengths
 	const playoutCount =
 		args.playoutLength <= 3
@@ -33,6 +33,7 @@ function getStackRabbitArgString(args) {
 
 	const fieldsToJoin = [
 		args.board,
+		...(includeSecondBoard && args.secondBoard ? [args.secondBoard] : []),
 		args.level,
 		args.lines,
 		currentPieceIndex,
@@ -40,35 +41,44 @@ function getStackRabbitArgString(args) {
 		args.inputFrameTimeline,
 		playoutCount,
 		args.playoutLength,
+		args.pruningBreadth ?? 12,
+		args.aggressionLevel ?? 'safe',
+		args.dasCharge ?? -1,
 	];
 
 	return fieldsToJoin.join(DELIM) + DELIM; // The C++ parsing requires an extra delimiter at the end.
 }
 
+function parseResult(rawRes) {
+	if (typeof rawRes === 'string' && rawRes.startsWith('Error:')) {
+		throw new Error(rawRes);
+	}
+	return JSON.parse(rawRes);
+}
+
 // supported methods
 const API = {
 	getLockValueLookup: args => {
-		const rawRes = Module.getLockValueLookup(getStackRabbitArgString(args));
-		return JSON.parse(rawRes);
+		return parseResult(
+			Module.getLockValueLookup(getStackRabbitArgString(args))
+		);
 	},
 	getMove: args => {
-		const rawRes = Module.getMove(getStackRabbitArgString(args));
-		return JSON.parse(rawRes);
+		return parseResult(Module.getMove(getStackRabbitArgString(args)));
 	},
 	getTopMoves: args => {
-		const rawRes = Module.getTopMoves(getStackRabbitArgString(args));
-		return JSON.parse(rawRes);
+		return parseResult(Module.getTopMoves(getStackRabbitArgString(args, true)));
 	},
 	getTopMovesHybrid: args => {
-		const rawRes = Module.getTopMovesHybrid(getStackRabbitArgString(args));
-		return JSON.parse(rawRes);
+		return parseResult(
+			Module.getTopMovesHybrid(getStackRabbitArgString(args, true))
+		);
 	},
 	rateMove: args => {
-		// dirty trick to account for second board
-		args.board += DELIM + args.secondBoard;
-
-		const rawRes = Module.rateMove(getStackRabbitArgString(args));
-		return JSON.parse(rawRes);
+		if (!args.secondBoard) {
+			throw new Error('rateMove requires secondBoard');
+		}
+		return parseResult(Module.rateMove(getStackRabbitArgString(args, true)));
 	},
 };
 
