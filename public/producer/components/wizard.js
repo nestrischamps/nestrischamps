@@ -78,6 +78,12 @@ const MARKUP = html`
 								<select id="device"></select>
 							</div>
 						</div>
+						<p class="help mode single">
+							Using an EverDrive N8 Pro?
+							<a id="ed_info_link" href="#"
+								>Download ROM patch &amp; setup info</a
+							>.
+						</p>
 					</div>
 				</div>
 			</div>
@@ -195,6 +201,42 @@ const MARKUP = html`
 				</div>
 			</div>
 		</fieldset>
+
+		<dialog id="ed_info_dialog">
+			<div class="box content">
+				<h3 class="title is-4">EverDrive N8 Pro Capture Setup</h3>
+				<p>
+					Direct USB capture requires a patched TetrisGYM ROM and a
+					Chromium-based browser (Web Serial API).
+				</p>
+				<ol>
+					<li>
+						Download the BPS patch:
+						<a href="/producer/ed2ntc251013.bps" download>ed2ntc251013.bps</a>.
+					</li>
+					<li>
+						Patch a clean NTSC NES Tetris ROM at
+						<a
+							href="https://www.marcrobledo.com/RomPatcher.js"
+							target="_blank"
+							rel="noopener noreferrer"
+							>RomPatcher.js</a
+						>.
+					</li>
+					<li>
+						Load the patched ROM onto the EverDrive N8 Pro, connect it via USB,
+						and select
+						<strong>Everdrive N8 Pro - Direct USB Capture</strong> in the device
+						dropdown.
+					</li>
+				</ol>
+				<div class="has-text-right">
+					<button type="button" id="ed_info_close" class="button is-primary">
+						Close
+					</button>
+				</div>
+			</div>
+		</dialog>
 	</div>
 `;
 
@@ -206,6 +248,20 @@ cssOverride.replaceSync(`
 
 	.field-label.is-large-label {
 		min-width: 250px;
+	}
+
+	dialog#ed_info_dialog {
+		margin: auto;
+		border: none;
+		border-radius: 6px;
+		padding: 0;
+		max-width: 560px;
+		width: calc(100% - 2rem);
+		background: transparent;
+	}
+
+	dialog#ed_info_dialog::backdrop {
+		background: rgba(0, 0, 0, 0.5);
 	}
 `);
 
@@ -240,6 +296,9 @@ export class NTC_Producer_Wizard extends NtcComponent {
 			video: this.shadow.getElementById('video'),
 			multiviewer_notice: this.shadow.getElementById('multiviewer_notice'),
 			multiviewer_href: this.shadow.getElementById('multiviewer_href'),
+			ed_info_link: this.shadow.getElementById('ed_info_link'),
+			ed_info_dialog: this.shadow.getElementById('ed_info_dialog'),
+			ed_info_close: this.shadow.getElementById('ed_info_close'),
 		};
 
 		this.#domrefs.palette_selector.disabled = true;
@@ -278,6 +337,19 @@ export class NTC_Producer_Wizard extends NtcComponent {
 			this.#romSelectorChange
 		);
 		this.#domrefs.video.addEventListener('click', this.#videoClick);
+
+		this.#domrefs.ed_info_link.addEventListener('click', event => {
+			event.preventDefault();
+			this.#domrefs.ed_info_dialog.showModal();
+		});
+		this.#domrefs.ed_info_close.addEventListener('click', () => {
+			this.#domrefs.ed_info_dialog.close();
+		});
+		this.#domrefs.ed_info_dialog.addEventListener('click', event => {
+			if (event.target === this.#domrefs.ed_info_dialog) {
+				this.#domrefs.ed_info_dialog.close();
+			}
+		});
 
 		this.#updatePaletteList();
 
