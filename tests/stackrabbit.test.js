@@ -336,9 +336,7 @@ describe('StackRabbit WASM worker integration', () => {
 		);
 		const shortVer = version.commit.slice(0, 7);
 
-		expect(worker.context.WASM_RABBIT_VERSION).toBe(shortVer);
-		expect(worker.importedScripts).toContain('./wasmRabbit-version.js');
-		expect(worker.importedScripts).toContain(`./wasmRabbit.js?v=${shortVer}`);
+		expect(worker.importedScripts).toEqual([`./wasmRabbit.js?v=${shortVer}`]);
 
 		expect(
 			worker.context.Module.locateFile(

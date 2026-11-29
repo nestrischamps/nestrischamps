@@ -1,15 +1,15 @@
-importScripts('./wasmRabbit-version.js');
+const WASM_RABBIT_VERSION = 'bef31fa';
 
 var Module = {
 	initialized: false,
 	locateFile: (path, scriptDirectory) => {
 		const fullPath = scriptDirectory + path;
 		if (
-			self.WASM_RABBIT_VERSION &&
+			WASM_RABBIT_VERSION &&
 			(scriptDirectory.startsWith('http://') ||
 				scriptDirectory.startsWith('https://'))
 		) {
-			return `${fullPath}?v=${self.WASM_RABBIT_VERSION}`;
+			return `${fullPath}?v=${WASM_RABBIT_VERSION}`;
 		}
 		return fullPath;
 	},
@@ -119,7 +119,7 @@ function workerInit() {
 }
 
 importScripts(
-	self.WASM_RABBIT_VERSION
-		? `./wasmRabbit.js?v=${self.WASM_RABBIT_VERSION}`
+	WASM_RABBIT_VERSION
+		? `./wasmRabbit.js?v=${WASM_RABBIT_VERSION}`
 		: './wasmRabbit.js'
 );

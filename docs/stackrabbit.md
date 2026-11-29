@@ -14,8 +14,7 @@ All StackRabbit runtime assets live in `public/views/stackrabbit/`:
 | `wasmRabbit.wasm.br` | Pre-compressed Brotli version of `wasmRabbit.wasm` served over HTTPS/localhost when the client supports `br`. |
 | `wasmRabbit.wasm.gz` | Pre-compressed gzip version of `wasmRabbit.wasm` served when the client supports `gzip` (including plain HTTP LAN setups). |
 | `wasmRabbit.js` | Emscripten JS loader/glue generated alongside `wasmRabbit.wasm` (ignored by ESLint and Prettier). |
-| `wasmRabbit-version.js` | Auto-generated version script defining `self.WASM_RABBIT_VERSION` (short commit SHA) for `?v=` cache busting. |
-| `wasmRabbit-worker.js` | Web Worker wrapper maintained by NestrisChamps; loads `wasmRabbit-version.js`, appends `?v=<short-sha>` to `wasmRabbit.js` and `wasmRabbit.wasm` in browser contexts, formats pipe-delimited requests, calls Emscripten bindings (`getMove`, `rateMove`, `getTopMoves`, `getTopMovesHybrid`, `getLockValueLookup`), and returns parsed JSON. |
+| `wasmRabbit-worker.js` | Web Worker wrapper maintained by NestrisChamps; embeds `WASM_RABBIT_VERSION` (updated in place by `scripts/update_stackrabbit.js`), appends `?v=<short-sha>` to `wasmRabbit.js` and `wasmRabbit.wasm` in browser contexts, formats pipe-delimited requests, calls Emscripten bindings (`getMove`, `rateMove`, `getTopMoves`, `getTopMovesHybrid`, `getLockValueLookup`), and returns parsed JSON. |
 | `version.json` | Provenance manifest written by `scripts/update_stackrabbit.js` recording the upstream repo, branch, commit SHA/date/message, upstream worker SHA-256, Emscripten version, and build timestamp. |
 
 Where NestrisChamps uses them:
@@ -118,7 +117,7 @@ Pass extra flags through npm using `--` (e.g. `npm run stackrabbit:update -- --f
    ```sh
    npm run stackrabbit:update
    ```
-   The script clones StackRabbit into a temporary directory, reads upstream `package.json`'s `wasm_build` flags (overriding `-o` to produce `wasmRabbit.js` and `wasmRabbit.wasm`), generates `wasmRabbit.wasm.br` and `wasmRabbit.wasm.gz`, writes `wasmRabbit-version.js` and `version.json`, and runs `npm test` and `npm run lint`.
+   The script clones StackRabbit into a temporary directory, reads upstream `package.json`'s `wasm_build` flags (overriding `-o` to produce `wasmRabbit.js` and `wasmRabbit.wasm`), generates `wasmRabbit.wasm.br` and `wasmRabbit.wasm.gz`, updates `WASM_RABBIT_VERSION` in `wasmRabbit-worker.js` and writes `version.json`, and runs `npm test` and `npm run lint`.
 3. **Watch for worker drift warnings:**
    If upstream `src/wasm/sample_client/wasmRabbit-worker.js` changed since the last update (tracked via `upstreamWorkerSha256` in `version.json`), the script prints a warning so you can inspect upstream's worker and port any wire-format or API changes into `public/views/stackrabbit/wasmRabbit-worker.js`.
 4. **Browser smoke test:**
@@ -156,12 +155,12 @@ StackRabbit's `src/backend/main.cpp` parses a pipe-delimited (`|`) string with a
 NestrisChamps serves StackRabbit assets through `createWasmStaticMiddleware()` in `modules/wasm_static.js` (mounted in `modules/app.js` right before `express.static('public')`):
 
 - **Pre-compressed `.wasm` negotiation**: For `.wasm` requests, if `Accept-Encoding` includes `br` or `gzip` and the matching `.br`/`.gz` file exists on disk, the middleware rewrites `req.url` so `express.static` streams the pre-compressed file while setting `Content-Encoding`, `Content-Type: application/wasm`, and `Vary: Accept-Encoding`.
-- **1-year immutable caching with `?v=<short-hash>`**: `wasmRabbit-worker.js` reads `self.WASM_RABBIT_VERSION` from `wasmRabbit-version.js` and appends `?v=<short-hash>` to `wasmRabbit.js` and `wasmRabbit.wasm` over HTTP/HTTPS. When `?v=` is present on `.wasm` or `/views/stackrabbit/*` assets, `createWasmStaticMiddleware()` sets `Cache-Control: public, max-age=31536000, immutable`.
+- **1-year immutable caching with `?v=<short-hash>`**: `wasmRabbit-worker.js` embeds `WASM_RABBIT_VERSION` (updated in place by `scripts/update_stackrabbit.js`) and appends `?v=<short-hash>` to `wasmRabbit.js` and `wasmRabbit.wasm` over HTTP/HTTPS. When `?v=` is present on `.wasm` or `/views/stackrabbit/*` assets, `createWasmStaticMiddleware()` sets `Cache-Control: public, max-age=31536000, immutable`.
 
 ---
 
 ## Troubleshooting & Notes
 
-- **Automatic rollback on failure:** Before overwriting `public/views/stackrabbit/`, `scripts/update_stackrabbit.js` backs up `wasmRabbit.js`, `wasmRabbit.wasm`, `wasmRabbit.wasm.gz`, `wasmRabbit.wasm.br`, `wasmRabbit-version.js`, and `version.json`. If `npm test` or `npm run lint` fails, the previous files are automatically restored so your working tree is not left in a broken state.
+- **Automatic rollback on failure:** Before overwriting `public/views/stackrabbit/`, `scripts/update_stackrabbit.js` backs up `wasmRabbit.js`, `wasmRabbit.wasm`, `wasmRabbit.wasm.gz`, `wasmRabbit.wasm.br`, `wasmRabbit-worker.js`, and `version.json`. If `npm test` or `npm run lint` fails, the previous files are automatically restored so your working tree is not left in a broken state.
 - **ESLint and Prettier:** `public/views/stackrabbit/wasmRabbit.js` is Emscripten-generated minified code and is intentionally excluded in `eslint.config.mjs` and `.prettierignore`. Do not remove those ignore entries, or linting/formatting will fail on generated code.
 - **Upstream output filename:** Upstream `StackRabbit` names its build output `compiledWasmRabbit.js`/`.wasm`. The update script passes `-o <stagingDir>/wasmRabbit.js` so Emscripten embeds `wasmRabbit.wasm` as the companion binary filename expected by `wasmRabbit-worker.js`.
