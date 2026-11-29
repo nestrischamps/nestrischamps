@@ -501,6 +501,9 @@
 				<img src="/brand/logo.v3.white.3x.png" style="max-width: 90px" />
 			</div>
 		</template>
+		<template id="curtain_2">
+			<div class="custom_curtain">GAME OVER</div>
+		</template>
 		<template id="player">
 			<div class="player">
 				<video class="player_vid"></video>
@@ -627,7 +630,7 @@
 				: 0;
 
 			let curtain_template;
-			if (/^[01]$/.test(QueryString.get('curtain'))) {
+			if (/^[0-2]$/.test(QueryString.get('curtain'))) {
 				curtain_template = document.getElementById(
 					`curtain_${QueryString.get('curtain')}`
 				);
