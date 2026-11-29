@@ -19,7 +19,7 @@ const SR_PIECES_INDEXES = {
 
 const DELIM = '|';
 
-function getStackRabbitArgString(args) {
+function getStackRabbitArgString(args, includeSecondBoard = false) {
 	// Make playouts exhaustive for small lengths
 	const playoutCount =
 		args.playoutLength <= 3
@@ -31,14 +31,9 @@ function getStackRabbitArgString(args) {
 		? SR_PIECES_INDEXES[args.nextPiece]
 		: -1;
 
-	// Optional second board (player's resulting board), e.g. for rateMove or
-	// getTopMoves to include the player's move even if outside the top N.
-	const boardPrefix = args.secondBoard
-		? args.board + DELIM + args.secondBoard
-		: args.board;
-
 	const fieldsToJoin = [
-		boardPrefix,
+		args.board,
+		...(includeSecondBoard && args.secondBoard ? [args.secondBoard] : []),
 		args.level,
 		args.lines,
 		currentPieceIndex,
@@ -72,13 +67,18 @@ const API = {
 		return parseResult(Module.getMove(getStackRabbitArgString(args)));
 	},
 	getTopMoves: args => {
-		return parseResult(Module.getTopMoves(getStackRabbitArgString(args)));
+		return parseResult(Module.getTopMoves(getStackRabbitArgString(args, true)));
 	},
 	getTopMovesHybrid: args => {
-		return parseResult(Module.getTopMovesHybrid(getStackRabbitArgString(args)));
+		return parseResult(
+			Module.getTopMovesHybrid(getStackRabbitArgString(args, true))
+		);
 	},
 	rateMove: args => {
-		return parseResult(Module.rateMove(getStackRabbitArgString(args)));
+		if (!args.secondBoard) {
+			throw new Error('rateMove requires secondBoard');
+		}
+		return parseResult(Module.rateMove(getStackRabbitArgString(args, true)));
 	},
 };
 

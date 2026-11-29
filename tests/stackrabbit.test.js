@@ -272,4 +272,34 @@ describe('StackRabbit WASM worker integration', () => {
 			})
 		).rejects.toThrow(/Error:/);
 	});
+
+	it('rejects rateMove when secondBoard is omitted', async () => {
+		await expect(
+			worker.rpc('rateMove', {
+				level: 18,
+				lines: 50,
+				inputFrameTimeline: 'X....',
+				currentPiece: 'I',
+				nextPiece: 'I',
+				board: SAMPLE_BOARD,
+				playoutLength: 1,
+			})
+		).rejects.toThrow(/secondBoard/);
+	});
+
+	it('includes the player move in getTopMoves when secondBoard is provided', async () => {
+		const moves = await worker.rpc('getTopMoves', {
+			level: 18,
+			lines: 50,
+			inputFrameTimeline: 'X....',
+			currentPiece: 'I',
+			nextPiece: 'I',
+			board: SAMPLE_BOARD,
+			secondBoard: SAMPLE_SECOND_BOARD,
+			playoutLength: 2,
+		});
+
+		expect(Array.isArray(moves)).toBe(true);
+		expect(moves.some(move => move.isPlayerMove === true)).toBe(true);
+	});
 });
