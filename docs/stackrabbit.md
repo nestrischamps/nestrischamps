@@ -140,7 +140,7 @@ StackRabbit's `src/backend/main.cpp` parses a pipe-delimited (`|`) string with a
 
 - `board` / `secondBoard`: 200-character strings of `0` and `1` (`secondBoard` is required for `rateMove` and optional for `getTopMoves` / `getTopMovesHybrid`).
 - `currentPieceIdx` / `nextPieceIdx`: `0..6` (`IOLJTSZ`), or `-1` for `nextPieceIdx` when no next box is provided.
-- `inputFrameTimeline`: non-empty string of `X` and `.` with at least one `X` (`wasmRabbit-worker.js` normalizes `-` to `.`).
+- `inputFrameTimeline`: non-empty string of `X` and `.` with at least one `X`.
 - `pruningBreadth`: integer `0..1156` (defaults to `12` in `wasmRabbit-worker.js`; `-1` / `-2` for tournament modes).
 - `aggressionLevel`: `'safe'`, `'aggro'`, or `'hyper'` (defaults to `'safe'`).
 - `dasCharge`: `-1` for tap mode (default) or `0..16` for DAS charge.

@@ -241,11 +241,11 @@ describe('StackRabbit WASM worker integration', () => {
 		}
 	});
 
-	it('normalizes hyphenated timelines and accepts explicit breadth, aggression, and DAS charge', async () => {
+	it('accepts explicit breadth, aggression, and DAS charge', async () => {
 		const placement = await worker.rpc('getMove', {
 			level: 18,
 			lines: 50,
-			inputFrameTimeline: 'X----',
+			inputFrameTimeline: 'X....',
 			currentPiece: 'I',
 			nextPiece: 'O',
 			board: SAMPLE_BOARD,

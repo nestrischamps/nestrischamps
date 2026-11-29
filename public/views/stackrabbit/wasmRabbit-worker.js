@@ -45,7 +45,7 @@ function getStackRabbitArgString(args) {
 		args.lines,
 		currentPieceIndex,
 		nextPieceIndex,
-		args.inputFrameTimeline.replace(/-/g, '.'),
+		args.inputFrameTimeline,
 		playoutCount,
 		args.playoutLength,
 		args.pruningBreadth ?? 12,
