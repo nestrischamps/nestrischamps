@@ -1,9 +1,14 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 
+import express from 'express';
+
+import { createWasmStaticMiddleware } from '../modules/wasm_static.js';
 import addStackRabbitRecommendation from '../public/views/addStackRabbitRecommendation.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -17,6 +22,7 @@ const SAMPLE_SECOND_BOARD =
 
 function createStackRabbitWorker() {
 	let context;
+	const importedScripts = [];
 	const workerJsPath = path.join(STACKRABBIT_DIR, 'wasmRabbit-worker.js');
 	const workerCode = fs.readFileSync(workerJsPath, 'utf8');
 
@@ -43,7 +49,9 @@ function createStackRabbitWorker() {
 				}
 			},
 			importScripts: scriptRelPath => {
-				const resolved = path.resolve(STACKRABBIT_DIR, scriptRelPath);
+				importedScripts.push(scriptRelPath);
+				const [cleanPath] = scriptRelPath.split('?');
+				const resolved = path.resolve(STACKRABBIT_DIR, cleanPath);
 				const code = fs.readFileSync(resolved, 'utf8');
 				vm.runInContext(code, context, { filename: resolved });
 			},
@@ -73,7 +81,26 @@ function createStackRabbitWorker() {
 		});
 	};
 
-	return { initPromise, rpc };
+	return { initPromise, rpc, context, importedScripts };
+}
+
+function httpGetRaw(baseUrl, urlPath, headers = {}) {
+	return new Promise((resolve, reject) => {
+		const url = new URL(urlPath, baseUrl);
+		const req = http.request(url, { method: 'GET', headers }, res => {
+			const chunks = [];
+			res.on('data', chunk => chunks.push(chunk));
+			res.on('end', () => {
+				resolve({
+					status: res.statusCode,
+					headers: res.headers,
+					body: Buffer.concat(chunks),
+				});
+			});
+		});
+		req.on('error', reject);
+		req.end();
+	});
 }
 
 function assertValidMoveTriple(move) {
@@ -301,5 +328,144 @@ describe('StackRabbit WASM worker integration', () => {
 
 		expect(Array.isArray(moves)).toBe(true);
 		expect(moves.some(move => move.isPlayerMove === true)).toBe(true);
+	});
+
+	it('wires WASM_RABBIT_VERSION into importScripts and locateFile', () => {
+		const version = JSON.parse(
+			fs.readFileSync(path.join(STACKRABBIT_DIR, 'version.json'), 'utf8')
+		);
+		const shortVer = version.commit.slice(0, 7);
+
+		expect(worker.context.WASM_RABBIT_VERSION).toBe(shortVer);
+		expect(worker.importedScripts).toContain('./wasmRabbit-version.js');
+		expect(worker.importedScripts).toContain(`./wasmRabbit.js?v=${shortVer}`);
+
+		expect(
+			worker.context.Module.locateFile(
+				'wasmRabbit.wasm',
+				'https://nestrischamps.io/views/stackrabbit/'
+			)
+		).toBe(
+			`https://nestrischamps.io/views/stackrabbit/wasmRabbit.wasm?v=${shortVer}`
+		);
+		expect(
+			worker.context.Module.locateFile('wasmRabbit.wasm', `${STACKRABBIT_DIR}/`)
+		).toBe(`${STACKRABBIT_DIR}/wasmRabbit.wasm`);
+	});
+
+	it('ships .br and .gz pre-compressed WASM assets matching wasmRabbit.wasm', () => {
+		const raw = fs.readFileSync(path.join(STACKRABBIT_DIR, 'wasmRabbit.wasm'));
+		const brPath = path.join(STACKRABBIT_DIR, 'wasmRabbit.wasm.br');
+		const gzPath = path.join(STACKRABBIT_DIR, 'wasmRabbit.wasm.gz');
+
+		expect(fs.existsSync(brPath)).toBe(true);
+		expect(fs.existsSync(gzPath)).toBe(true);
+
+		const brDecompressed = zlib.brotliDecompressSync(fs.readFileSync(brPath));
+		const gzDecompressed = zlib.gunzipSync(fs.readFileSync(gzPath));
+
+		expect(brDecompressed.equals(raw)).toBe(true);
+		expect(gzDecompressed.equals(raw)).toBe(true);
+	});
+});
+
+describe('StackRabbit pre-compressed HTTP static middleware', () => {
+	let server;
+	let baseUrl;
+	let shortVer;
+
+	beforeAll(async () => {
+		const version = JSON.parse(
+			fs.readFileSync(path.join(STACKRABBIT_DIR, 'version.json'), 'utf8')
+		);
+		shortVer = version.commit.slice(0, 7);
+
+		const app = express();
+		app.use(createWasmStaticMiddleware());
+		app.use(express.static('public'));
+
+		await new Promise(resolve => {
+			server = app.listen(0, '127.0.0.1', () => {
+				const { port } = server.address();
+				baseUrl = `http://127.0.0.1:${port}`;
+				resolve();
+			});
+		});
+	});
+
+	afterAll(async () => {
+		if (server) {
+			await new Promise(resolve => server.close(resolve));
+		}
+	});
+
+	it('serves brotli-compressed .wasm with 1-year immutable Cache-Control when ?v= is present', async () => {
+		const expectedBr = fs.readFileSync(
+			path.join(STACKRABBIT_DIR, 'wasmRabbit.wasm.br')
+		);
+		const res = await httpGetRaw(
+			baseUrl,
+			`/views/stackrabbit/wasmRabbit.wasm?v=${shortVer}`,
+			{ 'Accept-Encoding': 'br, gzip' }
+		);
+
+		expect(res.status).toBe(200);
+		expect(res.headers['content-encoding']).toBe('br');
+		expect(res.headers['content-type']).toBe('application/wasm');
+		expect(res.headers['vary']).toBe('Accept-Encoding');
+		expect(res.headers['cache-control']).toBe(
+			'public, max-age=31536000, immutable'
+		);
+		expect(res.body.equals(expectedBr)).toBe(true);
+	});
+
+	it('serves gzip-compressed .wasm with 1-year immutable Cache-Control when client accepts gzip', async () => {
+		const expectedGz = fs.readFileSync(
+			path.join(STACKRABBIT_DIR, 'wasmRabbit.wasm.gz')
+		);
+		const res = await httpGetRaw(
+			baseUrl,
+			`/views/stackrabbit/wasmRabbit.wasm?v=${shortVer}`,
+			{ 'Accept-Encoding': 'gzip' }
+		);
+
+		expect(res.status).toBe(200);
+		expect(res.headers['content-encoding']).toBe('gzip');
+		expect(res.headers['content-type']).toBe('application/wasm');
+		expect(res.headers['vary']).toBe('Accept-Encoding');
+		expect(res.headers['cache-control']).toBe(
+			'public, max-age=31536000, immutable'
+		);
+		expect(res.body.equals(expectedGz)).toBe(true);
+	});
+
+	it('serves uncompressed .wasm without immutable Cache-Control when ?v= is absent and encoding is identity', async () => {
+		const expectedRaw = fs.readFileSync(
+			path.join(STACKRABBIT_DIR, 'wasmRabbit.wasm')
+		);
+		const res = await httpGetRaw(
+			baseUrl,
+			'/views/stackrabbit/wasmRabbit.wasm',
+			{ 'Accept-Encoding': 'identity' }
+		);
+
+		expect(res.status).toBe(200);
+		expect(res.headers['content-encoding']).toBeUndefined();
+		expect(res.headers['content-type']).toBe('application/wasm');
+		expect(res.headers['vary']).toBe('Accept-Encoding');
+		expect(res.headers['cache-control']).not.toContain('immutable');
+		expect(res.body.equals(expectedRaw)).toBe(true);
+	});
+
+	it('sets 1-year immutable Cache-Control on versioned wasmRabbit.js requests', async () => {
+		const res = await httpGetRaw(
+			baseUrl,
+			`/views/stackrabbit/wasmRabbit.js?v=${shortVer}`
+		);
+
+		expect(res.status).toBe(200);
+		expect(res.headers['cache-control']).toBe(
+			'public, max-age=31536000, immutable'
+		);
 	});
 });
