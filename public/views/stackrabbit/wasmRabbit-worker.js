@@ -5,9 +5,8 @@ var Module = {
 	locateFile: (path, scriptDirectory) => {
 		const fullPath = scriptDirectory + path;
 		if (
-			WASM_RABBIT_VERSION &&
-			(scriptDirectory.startsWith('http://') ||
-				scriptDirectory.startsWith('https://'))
+			scriptDirectory.startsWith('http://') ||
+			scriptDirectory.startsWith('https://')
 		) {
 			return `${fullPath}?v=${WASM_RABBIT_VERSION}`;
 		}
@@ -118,8 +117,4 @@ function workerInit() {
 	self.onmessage = handle_message;
 }
 
-importScripts(
-	WASM_RABBIT_VERSION
-		? `./wasmRabbit.js?v=${WASM_RABBIT_VERSION}`
-		: './wasmRabbit.js'
-);
+importScripts(`./wasmRabbit.js?v=${WASM_RABBIT_VERSION}`);
