@@ -7,55 +7,69 @@
 	"scripts": {
 		"start": "node -r dotenv/config server.js",
 		"session": "node -r dotenv/config scripts/set_session_ids.js",
-		"test": "echo \"Error: no test specified\" && exit 1",
+		"test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
 		"prepare": "husky install",
 		"concat": "node -r dotenv/config scripts/concat_games.js",
 		"rerun": "node -r dotenv/config scripts/rerun.js",
 		"ctwc-ingest": "IN_SCRIPT=1 node -r dotenv/config scripts/ctwc_reg_to_local_users.js",
 		"lint": "npm run lint-be && npm run lint-fe",
-		"lint-be": "eslint ./",
-		"lint-fe": "eslint ./public"
+		"lint-be": "eslint . --ignore-pattern \"public/**\"",
+		"lint-fe": "eslint ./public",
+		"stackrabbit:check": "node scripts/update_stackrabbit.js --check",
+		"stackrabbit:update": "node scripts/update_stackrabbit.js"
 	},
 	"keywords": [
 		"tetris",
-		"statistics"
+		"classic tetris",
+		"statistics",
+		"in-real-life events",
+		"competition"
 	],
 	"author": "",
 	"license": "ISC",
 	"dependencies": {
-		"@aws-sdk/client-s3": "^3.887.0",
-		"@aws-sdk/lib-storage": "^3.887.0",
-		"@twurple/api": "^7.4.0",
-		"@twurple/auth": "^7.4.0",
-		"@twurple/chat": "^7.4.0",
+		"@aws-sdk/client-s3": "^3.1176.0",
+		"@aws-sdk/lib-storage": "^3.1176.0",
+		"@twurple/api": "^8.2.0",
+		"@twurple/auth": "^8.2.0",
+		"@twurple/chat": "^8.2.0",
 		"connect-pg-simple": "10.0.0",
-		"cors": "2.8.5",
+		"convict": "^6.2.5",
+		"cors": "2.8.6",
 		"country-list": "^2.4.1",
-		"csv-parse": "^6.1.0",
-		"dotenv": "^17.2.2",
-		"ejs": "3.1.10",
-		"express": "5.1.0",
-		"express-session": "^1.18.2",
-		"glob": "^11.0.3",
-		"google-auth-library": "^10.3.0",
-		"got": "^14.4.8",
-		"lodash": "4.17.21",
+		"csv-parse": "^7.0.3",
+		"dotenv": "^18.0.10",
+		"ejs": "7.0.2",
+		"express": "5.3.0",
+		"express-session": "^1.19.0",
+		"glob": "^14.0.6",
+		"google-auth-library": "^11.3.4",
+		"got": "^16.2.0",
+		"lodash": "^4.18.1",
 		"nocache": "4.0.0",
 		"passport-google-oauth20": "^2.0.0",
-		"pg": "^8.16.3",
+		"pg": "^8.23.1",
 		"timezones.json": "1.7.2",
-		"ulid": "^3.0.1",
-		"uuid": "^13.0.0",
-		"ws": "^8.18.3"
+		"ulid": "^3.0.2",
+		"uuid": "^14.0.3",
+		"ws": "^8.23.0"
 	},
 	"engines": {
-		"node": "22.x"
+		"node": "24.x"
 	},
 	"devDependencies": {
-		"eslint": "^9.35.0",
+		"@eslint/js": "^10.0.1",
+		"eslint": "^10.15.0",
 		"eslint-config-prettier": "^10.1.8",
+		"eslint-plugin-jest": "^29.17.1",
+		"globals": "^17.14.0",
 		"husky": "^9.1.7",
-		"prettier": "^3.6.2",
+		"jest": "^30.5.2",
+		"prettier": "^3.10.1",
 		"pretty-quick": "^4.2.2"
+	},
+	"overrides": {
+		"glob": "$glob",
+		"minimatch": "^11.0.9"
 	}
 }

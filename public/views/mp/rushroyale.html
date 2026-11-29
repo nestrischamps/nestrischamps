@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html>
 	<head>
 		<link rel="stylesheet" type="text/css" href="/views/tetris.css" />
@@ -311,7 +311,7 @@
 				players: 8,
 			});
 		</script>
-		<script src="/vendor/peerjs.1.5.4.min.js"></script>
+		<script src="/vendor/peerjs.1.5.5.min.js"></script>
 		<script type="module">
 			import '/views/bg.js';
 			import QueryString from '/js/QueryString.js';
@@ -828,7 +828,6 @@
 							},
 							{
 								avatar: 1, // forced to 1 regardless or query string value, so we can hijack it for the CTK event logo
-								field_pixel_size: 2.5,
 								preview_pixel_size: 2,
 								preview_align: 'tr',
 								stereo: players_stereo_source[player_idx],

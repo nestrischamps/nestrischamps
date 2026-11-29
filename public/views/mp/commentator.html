@@ -52,7 +52,7 @@
 			}
 
 			.score .aligner .diff {
-				animation: 0.5s ease-out fadeIn;
+				animation: var(--tdiff-anim) fadeIn;
 				opacity: 1;
 			}
 
@@ -133,7 +133,8 @@
 
 			.name .header {
 				color: #fff;
-				font-size: 28.01px; /* sad -_- */
+				font-size: 28.01px;
+				/* sad -_- */
 				padding-top: 29px;
 				padding-bottom: 9px;
 			}
@@ -352,13 +353,16 @@
 				padding-top: 5px;
 				line-height: 28px;
 			}
+
 			.new_efficiency .content {
 				display: flex;
 				justify-content: space-between;
 			}
+
 			.new_efficiency .label {
 				text-align: left;
 			}
+
 			.new_efficiency .value,
 			.new_efficiency .percent {
 				text-align: right;
@@ -374,13 +378,16 @@
 				padding-top: 5px;
 				line-height: 28px;
 			}
+
 			.tetris_streaks .content {
 				display: flex;
 				justify-content: space-between;
 			}
+
 			.tetris_streaks .label {
 				text-align: left;
 			}
+
 			.tetris_streaks .value {
 				text-align: right;
 				color: white;
@@ -394,13 +401,16 @@
 				padding-top: 5px;
 				line-height: 28px;
 			}
+
 			.piece_counts .content {
 				display: flex;
 				justify-content: space-between;
 			}
+
 			.piece_counts .label {
 				text-align: left;
 			}
+
 			.piece_counts .value {
 				color: white;
 			}
@@ -421,6 +431,7 @@
 			.p2 .lines {
 				left: 0;
 			}
+
 			.p2 .next_piece {
 				left: 169px;
 			}
@@ -448,8 +459,10 @@
 			}
 
 			.match.small {
-				transform: scale(0.7680180180180181); /* (1080-57)/666/2 */
+				transform: scale(0.7680180180180181);
+				/* (1080-57)/666/2 */
 			}
+
 			#match2.small {
 				top: 511px;
 			}
@@ -488,12 +501,15 @@
 			.match.small .burn.max {
 				--offset: 984px;
 			}
+
 			.match.small .burn {
 				--offset: 828px;
 			}
+
 			.match.small .tetris_value {
 				--offset: 627px;
 			}
+
 			.match.small .level {
 				width: 88px;
 				--offset: 515px;
@@ -520,12 +536,15 @@
 			.match.small .drought.current {
 				--offset: 515px;
 			}
+
 			.match.small .drought.last {
 				--offset: 657px;
 			}
+
 			.match.small .drought.max {
 				--offset: 814px;
 			}
+
 			.match.small .drought.count {
 				--offset: 956px;
 			}
@@ -548,27 +567,33 @@
 				top: 0;
 				z-index: 8;
 			}
+
 			.match.small .score {
 				z-index: 7;
 			}
+
 			.match.small .hearts {
 				bottom: unset;
 				top: 553px;
 				width: unset;
 				display: flex;
 			}
+
 			.match.small .hearts span {
 				padding: 0 2px;
 				display: inline-block;
 			}
+
 			.match.small .flag,
 			.match.small .name {
 				z-index: 6;
 				top: 0;
 			}
+
 			.match.small .name {
 				width: 737px;
 			}
+
 			.match.small .flag {
 				--offset: 1095px;
 			}
@@ -591,6 +616,7 @@
 			}
 		</style>
 	</head>
+
 	<body>
 		<template id="player">
 			<div class="player">
@@ -783,7 +809,7 @@
 				players: 4,
 			});
 		</script>
-		<script src="/vendor/peerjs.1.5.4.min.js"></script>
+		<script src="/vendor/peerjs.1.5.5.min.js"></script>
 		<script type="module">
 			import '/views/bg.js';
 			import {
@@ -976,7 +1002,6 @@
 						{
 							biglogo: true,
 							bigntc: true,
-							field_pixel_size: 4,
 							running_trt_dot_size: 4,
 							preview_pixel_size: 3.75,
 							format_score: v => readableScoreFomatter(v),

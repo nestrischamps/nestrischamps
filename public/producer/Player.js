@@ -2,7 +2,7 @@ import QueryString from '/js/QueryString.js';
 import BinaryFrame from '/js/BinaryFrame.js';
 import Connection from '/js/connection.js';
 
-import { peerServerOptions } from '/views/constants.js';
+import { peerServerOptions } from '/js/peerjsOptions.js';
 
 const SEND_BINARY = QueryString.get('binary') !== '0';
 const HEART_BEAT_TIMEOUT = 1000;
@@ -102,6 +102,8 @@ export class Player extends EventTarget {
 
 			// no need to send frame
 			return;
+
+			// eslint-disable-next-line no-constant-condition
 		} while (false);
 
 		this.#lastFrame = localData;
@@ -148,7 +150,7 @@ export class Player extends EventTarget {
 			try {
 				const [method, ...args] = frame;
 
-				if (this.API.hasOwnProperty(method)) {
+				if (Object.hasOwn(this.API, method)) {
 					this.API[method](...args);
 				} else {
 					console.log(`Command ${method} received but not supported`);
@@ -182,12 +184,19 @@ export class Player extends EventTarget {
 				this.#peer = null;
 			}
 			this.#peer = new Peer(this.#connection.id, peerServerOptions);
-			this.#peer.on('open', err => {
-				console.log(Date.now(), 'peer opened', this.#peer.id);
+			this.#peer.on('open', id => {
+				console.log(Date.now(), `peer opened (${this.#peer.id} / ${id})`);
 				this.dispatchEvent(new CustomEvent('peer_open'));
 			});
+			this.#peer.on('disconnected', () => {
+				console.log(
+					Date.now(),
+					'Peer signaling connection disconnected. Reconnecting...'
+				);
+				this.#peer.reconnect();
+			});
 			this.#peer.on('error', err => {
-				console.log(`Peer error: ${err.message}`);
+				console.log(`Peer error: ${err.type} - ${err.message}`);
 				this.#peer.retryTO = clearTimeout(this.#peer.retryTO); // there should only be one retry scheduled
 				// this.#peer.retryTO = setTimeout(startSharingVideoFeed, 1500); // we assume this will succeed at some point?? 😰😅
 			});

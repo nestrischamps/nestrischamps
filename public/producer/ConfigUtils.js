@@ -1,6 +1,6 @@
 import QueryString from '/js/QueryString.js';
 import BinaryFrame from '/js/BinaryFrame.js';
-import { getPalette } from '/ocr/palettes.js';
+import { getPalette } from './palettes.js';
 
 const OLD_CONFIG_NAME = 'config_v2';
 
@@ -35,7 +35,7 @@ export function hasConfig() {
 		const tasks = Object.values(parsed.tasks);
 		if (tasks.length <= 0) return false;
 		if (!tasks.every(task => !!task.crop)) return false;
-	} catch (err) {
+	} catch (_err) {
 		return false;
 	}
 
@@ -62,7 +62,7 @@ export async function loadConfig() {
 			};
 
 			for (const playerConf of parsed.players) {
-				if (!playerConf.hasOwnProperty('game_type')) {
+				if (!Object.hasOwn(playerConf, 'game_type')) {
 					playerConf.game_type = getGameTypeFromTasks(playerConf.tasks);
 				}
 
@@ -79,7 +79,7 @@ export async function loadConfig() {
 				};
 			}
 		} else {
-			if (!parsed.hasOwnProperty('game_type')) {
+			if (!Object.hasOwn(parsed, 'game_type')) {
 				parsed.game_type = getGameTypeFromTasks(parsed.tasks);
 			}
 

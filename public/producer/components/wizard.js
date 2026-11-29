@@ -13,12 +13,9 @@ import {
 	REFERENCE_LOCATIONS,
 	RETRON_HD_CONFIG,
 } from '../constants.js';
-import loadPalettes from '../../ocr/palettes.js';
-import {
-	getFieldCoordinates,
-	getCaptureCoordinates,
-} from '../../ocr/calibration.js';
-import { getEDSerialPort } from '../../ocr/EDClient.js';
+import loadPalettes from '../palettes.js';
+import { getFieldCoordinates, getCaptureCoordinates } from '../calibration.js';
+import { getEDSerialPort } from '../EDClient.js';
 import {
 	saveConfig,
 	saveMultiviewerConfig,
@@ -60,6 +57,15 @@ const MARKUP = html`
 		</fieldset>
 		<fieldset id="step2" class="is-hidden">
 			<legend>Wizard</legend>
+
+			<div
+				id="multiviewer_notice"
+				class="notification is-info is-light is-hidden mb-4"
+			>
+				Looking for multiviewer capture mode?
+				<a id="multiviewer_href" href="#">Click here</a>.
+			</div>
+
 			<div class="field is-horizontal">
 				<div class="field-label is-normal is-large-label">
 					<label class="label" for="device">Capture Method / Device</label>
@@ -155,18 +161,6 @@ const MARKUP = html`
 				</div>
 			</div>
 
-			<div id="ed-patch-link" class="is-hidden content notification is-info">
-				<h3 class="title is-3">Download Patch</h3>
-				<p>
-					This connector requires a specific version of TetrisGYM. Download
-					here: <a href="../../producer/ed2ntc251013.bps">ed2ntc251013.bps</a>.
-					Patching can be done at
-					<a href="https://www.marcrobledo.com/RomPatcher.js"
-						>https://www.marcrobledo.com/RomPatcher.js</a
-					>.
-				</p>
-			</div>
-
 			<div id="instructions" class="content notification is-warning is-hidden">
 				<h1 class="title is-4">Please read these next-steps instructions!</h1>
 				<ol start="1">
@@ -244,7 +238,8 @@ export class NTC_Producer_Wizard extends NtcComponent {
 			instructions: this.shadow.getElementById('instructions'),
 			video_container: this.shadow.getElementById('video_container'),
 			video: this.shadow.getElementById('video'),
-			ed_patch_link: this.shadow.getElementById('ed-patch-link'),
+			multiviewer_notice: this.shadow.getElementById('multiviewer_notice'),
+			multiviewer_href: this.shadow.getElementById('multiviewer_href'),
 		};
 
 		this.#domrefs.palette_selector.disabled = true;
@@ -288,8 +283,39 @@ export class NTC_Producer_Wizard extends NtcComponent {
 
 		// we only show 4xMultiviewer when in a match room
 		const is_match_room = new URL(location).pathname.startsWith('/room/u/');
+
 		if (!is_match_room) {
 			this.#domrefs.single.click(); // simulate selection of single player mode to move on
+
+			fetch('/api/is_public_server')
+				.then(res => res.json())
+				.then(({ is_public_server, login }) => {
+					if (!is_public_server && login) {
+						this.#domrefs.multiviewer_href.href = `/room/u/${encodeURIComponent(login)}/producer${location.search}`;
+						this.#domrefs.multiviewer_notice.classList.remove('is-hidden');
+					}
+				})
+				.catch(err => {
+					console.error('Failed to check server status', err);
+				});
+		} else {
+			// In a match room, we need to check if we are on a public server
+			// Public servers do not support multiviewer mode, since they lack local player secrets
+			this.#domrefs.step1.classList.add('is-hidden'); // Hide temporarily to avoid flicker
+
+			fetch('/api/is_public_server')
+				.then(res => res.json())
+				.then(({ is_public_server }) => {
+					if (is_public_server) {
+						this.#domrefs.single.click();
+					} else {
+						this.#domrefs.step1.classList.remove('is-hidden');
+					}
+				})
+				.catch(err => {
+					console.error('Failed to check public server status', err);
+					this.#domrefs.step1.classList.remove('is-hidden');
+				});
 		}
 	}
 
@@ -340,7 +366,7 @@ export class NTC_Producer_Wizard extends NtcComponent {
 		);
 	}
 
-	#deviceSelectorChange = event => {
+	#deviceSelectorChange = () => {
 		const { device_selector, video_container, video } = this.#domrefs;
 
 		const device_id = device_selector.value;
@@ -369,7 +395,7 @@ export class NTC_Producer_Wizard extends NtcComponent {
 		]('is-hidden');
 	};
 
-	#romSelectorChange = async event => {
+	#romSelectorChange = async () => {
 		const { rom_selector, palette_selector, color_matching } = this.#domrefs;
 
 		const first_option = palette_selector.querySelector('option:first-child');
@@ -389,8 +415,6 @@ export class NTC_Producer_Wizard extends NtcComponent {
 			this.#finalizeRetron1HdConfig(rom_selector.value);
 			return;
 		} else {
-			const game_type = CONFIGS[rom_selector.value].game_type;
-
 			color_matching.classList.remove('is-hidden');
 			palette_selector.disabled = false;
 
@@ -543,10 +567,8 @@ export class NTC_Producer_Wizard extends NtcComponent {
 	}
 
 	#finalizeConfig(...args) {
-		let config = null;
-
 		try {
-			config = this.#getConfig(...args);
+			const config = this.#getConfig(...args);
 
 			// TODO guard this for cases where calibration is actually needed
 			setTimeout(() => {
@@ -591,9 +613,7 @@ export class NTC_Producer_Wizard extends NtcComponent {
 			// We get the serial port NOW (i.e. on handling a user gesture)
 			// On very first interaction, that will prompt the user to agree to use serial
 			// Not doing it now would mean not able to auto-start the everdrive capture later on, and in particular on refresh
-      const { ed_patch_link } = this.#domrefs;
-      ed_patch_link.classList.remove('is-hidden');
-			const port = await getEDSerialPort();
+			await getEDSerialPort();
 		} catch (err) {
 			let msg = `Unexpected error requesting serial port: ${err.message}`;
 

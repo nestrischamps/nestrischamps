@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html>
 	<head>
 		<link rel="stylesheet" type="text/css" href="/views/tetris.css" />
@@ -210,8 +210,14 @@
 				font-size: 24px;
 				line-height: 28px;
 				color: white;
-				text-shadow: -3px -3px 0 black, 3px -3px 0 black, -3px 3px 0 black,
-					3px 3px 0 black, 0px -3px 0 black, 0px 3px 0 black, -3px 0px 0 black,
+				text-shadow:
+					-3px -3px 0 black,
+					3px -3px 0 black,
+					-3px 3px 0 black,
+					3px 3px 0 black,
+					0px -3px 0 black,
+					0px 3px 0 black,
+					-3px 0px 0 black,
 					3px 0px 0 black;
 				transform: translate(-50%, -50%) scale(0); /* Initial scale 0 */
 				will-change: transform; /* Optimize for animation */
@@ -293,7 +299,7 @@
 				video: '1920x1080',
 			});
 		</script>
-		<script src="/vendor/peerjs.1.5.4.min.js"></script>
+		<script src="/vendor/peerjs.1.5.5.min.js"></script>
 		<script type="module">
 			import QueryString from '/js/QueryString.js';
 			import '/views/bg.js';
@@ -479,10 +485,8 @@
 						top_wrapper: document.querySelector(`.pbs .top`),
 					},
 					{
-						preview_pixel_size: 4,
-						field_pixel_size: 5,
 						running_trt_dot_size: 5,
-						tetris_sound: QueryString.get('tetris_sound') === '1',
+						sound: QueryString.get('sound') === '1',
 						reliable_field: 0,
 						format_score: v => readableScoreFomatter(v), // need wrapper function to ignore the padding
 					}

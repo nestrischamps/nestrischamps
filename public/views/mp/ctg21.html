@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html>
 	<head>
 		<link rel="stylesheet" type="text/css" href="/views/tetris.css" />
@@ -90,7 +90,7 @@
 				video: '1280x720',
 			});
 		</script>
-		<script src="/vendor/peerjs.1.5.4.min.js"></script>
+		<script src="/vendor/peerjs.1.5.5.min.js"></script>
 		<script type="module">
 			import '/views/bg.js';
 			import { translate } from '/views/utils.js';
@@ -157,7 +157,6 @@
 						handcam: player_node.querySelector(`.handcam`),
 					},
 					{
-						field_pixel_size: 220 / 80,
 						preview_pixel_size: 2.3,
 						preview_align: 'cc',
 						stereo: translate([1, 2], [-1, 1], num),

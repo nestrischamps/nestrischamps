@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html>
 	<head>
 		<link rel="stylesheet" type="text/css" href="/views/tetris.css" />
@@ -126,7 +126,7 @@
 				players: 4,
 			});
 		</script>
-		<script src="/vendor/peerjs.1.5.4.min.js"></script>
+		<script src="/vendor/peerjs.1.5.5.min.js"></script>
 		<script type="module">
 			import QueryString from '/js/QueryString.js';
 			import '/views/bg.js';
@@ -257,7 +257,6 @@
 								video: video_node,
 							},
 							{
-								field_pixel_size: 3.5,
 								preview_pixel_size: 3,
 								preview_align: 'tr',
 								stereo: translate([0, 1], [-1, 1], team_idx),

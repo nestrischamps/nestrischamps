@@ -2,7 +2,7 @@
 
 sudo apt update
 sudo apt upgrade -y
-sudo apt install -y git build-essential vim zsh gawk postgresql iptables coturn
+sudo apt install -y git build-essential vim zsh gawk postgresql coturn
 
 # Install oh-my-zsh without user interaction
 sudo chsh -s $(which zsh) "$(whoami)"
@@ -26,12 +26,14 @@ git checkout main
 cat setup/db.sql | psql "${DB_URL}"
 
 # install nodejs - see documentation https://github.com/nodesource/distributions#installation-instructions-deb
-NODE_MAJOR=22
+NODE_MAJOR=24
 curl -fsSL https://deb.nodesource.com/setup_$NODE_MAJOR.x | sudo -E bash -
 sudo apt install -y nodejs
 
 npm install
 sudo npm install peer -g
+
+FQDN=${HOSTNAME}.local
 
 # generate the server keys
 openssl req -x509 \
@@ -39,16 +41,34 @@ openssl req -x509 \
   -nodes \
   -newkey rsa:2048 \
   -days 3650 \
-  -subj "/C=SG/O=Yobi/OU=Nestrischamps/CN=nestrischamps.local/" \
-  -keyout nestrischamps.local.key \
-  -out nestrischamps.local.crt
+  -subj "/C=SG/O=Yobi/OU=Nestrischamps/CN=${FQDN}/" \
+  -keyout ${FQDN}.key \
+  -out ${FQDN}.crt
 
-sed -r -i 's/isLocalRpi = false/isLocalRpi = true/g' public/views/constants.js
+tee public/js/peerjsOptions.js > /dev/null << EOF
+export const peerServerOptions = {
+	host: '${FQDN}',
+	path: '/',
+	port: 9000,
+	secure: true,
+	config: {
+		iceServers: [
+			{ urls: ['stun:${FQDN}:3478'] },
+			{
+				urls: ['turn:${FQDN}:3478'],
+				username: 'ntc',
+				credential: 'ntc',
+			},
+		],
+	},
+};
+EOF
+
 
 SESSION_SECRET=$(echo "console.log(require('ulid').ulid())" | node)
 PORT=5443
-TLS_KEY_PATH=/home/yobi/src/nestrischamps/nestrischamps.local.key
-TLS_CERT_PATH=/home/yobi/src/nestrischamps/nestrischamps.local.crt
+TLS_KEY_PATH=${HOME}/src/nestrischamps/${FQDN}.key
+TLS_CERT_PATH=${HOME}/src/nestrischamps/${FQDN}.crt
 
 tee .env > /dev/null << EOF
 TLS_KEY=${TLS_KEY_PATH}
@@ -69,11 +89,11 @@ Description=NesTrisChamps Service
 Requires=postgresql.service
 
 [Service]
-User=yobi
+User=${USER}
 Type=simple
-WorkingDirectory=/home/yobi/src/nestrischamps
-ExecStart=/usr/bin/node -r dotenv/config /home/yobi/src/nestrischamps/server.js
-StandardOutput=file:/home/yobi/src/nestrischamps/logs/stdouterr.log
+WorkingDirectory=${HOME}/src/nestrischamps
+ExecStart=/usr/bin/node -r dotenv/config ${HOME}/src/nestrischamps/server.js
+StandardOutput=file:${HOME}/src/nestrischamps/logs/stdouterr.log
 Restart=always
 
 [Install]
@@ -85,10 +105,10 @@ sudo tee /etc/systemd/system/peerjs.service > /dev/null << EOF
 Description=PeerJS Service
 
 [Service]
-User=yobi
+User=${USER}
 Type=simple
 ExecStart=/usr/bin/peerjs --port 9000 --key peerjs --path / --sslkey ${TLS_KEY_PATH} --sslcert ${TLS_CERT_PATH}
-StandardOutput=file:/home/yobi/src/nestrischamps/logs/peerjs.log
+StandardOutput=file:${HOME}/src/nestrischamps/logs/peerjs.log
 Restart=always
 
 [Install]
@@ -102,10 +122,10 @@ After=systemd-networkd-wait-online.service
 Wants=systemd-networkd-wait-online.service
 
 [Service]
-User=yobi
+User=${USER}
 Type=simple
 ExecStart=/usr/bin/turnserver --log-file stdout --cert ${TLS_CERT_PATH} --pkey ${TLS_KEY_PATH}
-StandardOutput=file:/home/yobi/src/nestrischamps/logs/coturn.log
+StandardOutput=file:${HOME}/src/nestrischamps/logs/coturn.log
 Restart=always
 
 [Install]
@@ -130,14 +150,21 @@ sudo systemctl restart nestrischamps
 sudo systemctl restart peerjs
 sudo systemctl restart coturn
 
-sudo iptables -t nat -A PREROUTING -i eth0 -p tcp --dport 443 -j REDIRECT --to-port ${PORT}
 
-sleep 5
+# create tables and chains if they do not exist
+sudo nft 'add table ip  nat' 2>/dev/null || true
+sudo nft 'add chain ip  nat PREROUTING { type nat hook prerouting priority -100; }' 2>/dev/null || true
+sudo nft 'add table ip6 nat' 2>/dev/null || true
+sudo nft 'add chain ip6 nat PREROUTING { type nat hook prerouting priority -100; }' 2>/dev/null || true
 
-echo iptables-persistent iptables-persistent/autosave_v4 boolean true | sudo debconf-set-selections
-echo iptables-persistent iptables-persistent/autosave_v6 boolean true | sudo debconf-set-selections
+# add rules for port 443 redirection to our app port on both ipv4 and ipv6
+sudo nft add rule ip  nat PREROUTING tcp dport 443 redirect to :"$PORT"
+sudo nft add rule ip6 nat PREROUTING tcp dport 443 redirect to :"$PORT"
 
-sudo apt install -y iptables-persistent
+# persist
+sudo nft list ruleset | sudo tee /etc/nftables.conf >/dev/null
+sudo systemctl enable --now nftables
+
 
 # generate public key fingerprint to tell OBS we trust the server
 PUB_KEY_FINGERPRINT=$(openssl x509 -in ${TLS_CERT_PATH} -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl enc -base64)

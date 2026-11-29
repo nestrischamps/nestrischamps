@@ -1,3 +1,5 @@
+/* global view_meta */
+
 import { peek, getPercent } from '/views/utils.js';
 import QueryString from '/js/QueryString.js';
 import Connection from '/js/connection.js';
@@ -107,8 +109,8 @@ function setVdoNinjaURL(_idx, url) {
 	}
 }
 
-const tetris_sound = new Audio('/views/Tetris_Clear.mp3');
-tetris_sound.volume = 0.35;
+const tetris_sound = new Audio('/views/tetris.mp3');
+tetris_sound.volume = 1;
 
 function onTetris() {
 	let remaining_frames = 12;
@@ -124,7 +126,7 @@ function onTetris() {
 	}
 
 	window.requestAnimationFrame(steps);
-	if (QueryString.get('tetris_sound') === '1') tetris_sound.play();
+	if (QueryString.get('sound') === '1') tetris_sound.play();
 }
 
 const user_colors = {};
@@ -167,7 +169,7 @@ function onMessage(entry) {
 
 let game = null;
 
-function onFrame(event, debug) {
+function onFrame(event, _debug) {
 	if (!game) createGame();
 
 	game.setFrame(event);
@@ -836,11 +838,11 @@ function renderNextPiece(level, next_piece) {
 
 	ctx.clear();
 
-	let pos_x = 0,
+	let pos_x,
 		pos_y = Math.floor(
 			(ctx.canvas.height - pixels_per_block * 2 + PREVIEW_PIXEL_SIZE) / 2
 		),
-		x_idx = 0;
+		x_idx;
 
 	switch (next_piece) {
 		case 'I':
@@ -849,10 +851,10 @@ function renderNextPiece(level, next_piece) {
 			);
 			pos_y = Math.floor((ctx.canvas.height - PREVIEW_PIXEL_SIZE * 7) / 2);
 
-			positions.push([pos_x + x_idx++ * pixels_per_block, pos_y]);
-			positions.push([pos_x + x_idx++ * pixels_per_block, pos_y]);
-			positions.push([pos_x + x_idx++ * pixels_per_block, pos_y]);
-			positions.push([pos_x + x_idx++ * pixels_per_block, pos_y]);
+			positions.push([pos_x + 0 * pixels_per_block, pos_y]);
+			positions.push([pos_x + 1 * pixels_per_block, pos_y]);
+			positions.push([pos_x + 2 * pixels_per_block, pos_y]);
+			positions.push([pos_x + 3 * pixels_per_block, pos_y]);
 			break;
 
 		case 'O':
@@ -870,9 +872,9 @@ function renderNextPiece(level, next_piece) {
 		case 'J':
 		case 'L':
 			// top line is the same for both pieces
-			positions.push([x_offset_3 + x_idx++ * pixels_per_block, pos_y]);
-			positions.push([x_offset_3 + x_idx++ * pixels_per_block, pos_y]);
-			positions.push([x_offset_3 + x_idx++ * pixels_per_block, pos_y]);
+			positions.push([x_offset_3 + 0 * pixels_per_block, pos_y]);
+			positions.push([x_offset_3 + 1 * pixels_per_block, pos_y]);
+			positions.push([x_offset_3 + 2 * pixels_per_block, pos_y]);
 
 			if (next_piece == 'L') {
 				x_idx = 0;
@@ -948,6 +950,7 @@ if (QueryString.get('commentate') === '1') {
 }
 
 export function setOnTetris(func) {
+	// eslint-disable-next-line no-func-assign
 	onTetris = func;
 }
 

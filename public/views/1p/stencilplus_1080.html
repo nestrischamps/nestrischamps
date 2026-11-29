@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html>
 	<head>
 		<link rel="stylesheet" type="text/css" href="/views/tetris.css" />
@@ -134,7 +134,7 @@
 				raw: 1,
 			});
 		</script>
-		<script src="/vendor/peerjs.1.5.4.min.js"></script>
+		<script src="/vendor/peerjs.1.5.5.min.js"></script>
 		<script type="module">
 			import QueryString from '/js/QueryString.js';
 			import BinaryFrame from '/js/BinaryFrame.js';
@@ -203,11 +203,10 @@
 					video: document.querySelector('.player_vid'),
 				},
 				{
-					field_pixel_size: 5,
 					preview_pixel_size: 5,
 					running_trt_dot_size: 6,
 					tetris_flash: 0,
-					tetris_sound: QueryString.get('tetris_sound') === '1',
+					sound: QueryString.get('sound') === '1',
 					format_score,
 					format_drought: v => v.toString().padStart(3, '0'),
 				}

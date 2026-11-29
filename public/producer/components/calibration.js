@@ -1,4 +1,5 @@
 import './cropcontrol.js';
+import './camera.js';
 
 import { NtcComponent } from './NtcComponent.js';
 import { html } from '../StringUtils.js';
@@ -15,79 +16,89 @@ const MARKUP = html`
 			</p>
 		</div>
 
-		<fieldset class="inputs">
-			<legend>Controls</legend>
+		<div class="columns is-align-items-flex-start mt-4">
+			<div class="column p-0">
+				<fieldset class="inputs">
+					<legend>Controls</legend>
 
-			<div class="field">
-				<label class="checkbox">
-					7 digits score
-					<input type="checkbox" id="score7" />
-				</label>
+					<div class="field">
+						<label class="checkbox">
+							7 digits score
+							<input type="checkbox" id="score7" />
+						</label>
+					</div>
+
+					<div
+						class="field"
+						title="If you are not using a Retron, and if you are using an active splitter, you can disable this"
+					>
+						<label class="checkbox">
+							Handle Retron levels X6 and X7 ⓘ
+							<input
+								type="checkbox"
+								id="handle_retron_levels_6_7"
+								checked
+								autocomplete="off"
+							/>
+						</label>
+					</div>
+
+					<div class="field">
+						<label>
+							Capture Rate
+							<span class="select is-small">
+								<select id="capture_rate">
+									<option value="24">24 fps</option>
+									<option value="25">25 fps</option>
+									<option value="30">30 fps</option>
+									<option value="50">50 fps</option>
+									<option value="60">60 fps</option>
+								</select>
+							</span>
+						</label>
+					</div>
+
+					<div id="image_corrections">
+						<div class="field brightness">
+							Brightness:
+							<input
+								id="brightness"
+								type="range"
+								min="1"
+								max="3"
+								step="0.05"
+								value="1"
+							/>
+							<span>1</span> <a href="#">Reset</a>
+						</div>
+						<div class="field contrast">
+							Contrast:
+							<input
+								id="contrast"
+								type="range"
+								min="0"
+								max="2"
+								step="0.05"
+								value="1"
+							/>
+							<span>1</span> <a href="#">Reset</a>
+						</div>
+					</div>
+				</fieldset>
 			</div>
 
-			<div
-				class="field"
-				title="If you are not using a Retron, and if you are using an active splitter, you can disable this"
-			>
-				<label class="checkbox">
-					Handle Retron levels X6 and X7 ⓘ
-					<input
-						type="checkbox"
-						id="handle_retron_levels_6_7"
-						checked
-						autocomplete="off"
-					/>
-				</label>
-			</div>
+			<ntc-camera
+				class="is-hidden column p-0"
+				id="camera"
+				no-vdoninja
+			></ntc-camera>
+		</div>
 
-			<div class="field">
-				<label>
-					Capture Rate
-					<span class="select is-small">
-						<select id="capture_rate">
-							<option value="24">24 fps</option>
-							<option value="25">25 fps</option>
-							<option value="30">30 fps</option>
-							<option value="50">50 fps</option>
-							<option value="60">60 fps</option>
-						</select>
-					</span>
-				</label>
-			</div>
-
-			<div id="image_corrections">
-				<div class="field brightness">
-					Brightness:
-					<input
-						id="brightness"
-						type="range"
-						min="1"
-						max="3"
-						step="0.05"
-						value="1"
-					/>
-					<span>1</span> <a href="#">Reset</a>
-				</div>
-				<div class="field contrast">
-					Contrast:
-					<input
-						id="contrast"
-						type="range"
-						min="0"
-						max="2"
-						step="0.05"
-						value="1"
-					/>
-					<span>1</span> <a href="#">Reset</a>
-				</div>
-			</div>
-		</fieldset>
-
-		<div id="extraction" class="columns">
+		<div id="extraction" class="columns mt-4">
 			<div id="capture-container" class="column is-5">
 				<div id="capture"></div>
 			</div>
-			<div id="adjustments" class="column is-7" data-crop-scope></div>
+			<div id="adjustments" class="column p-0 is-7" data-crop-scope></div>
 		</div>
 	</div>
 `;
@@ -105,7 +116,7 @@ cssOverride.replaceSync(`
 		row-gap: 1em;
 		align-items: center;
 		position: sticky;
-		top: 0;
+		top: 6rem;
 		padding-top: 1.5em;
 	}
 
@@ -165,6 +176,7 @@ export class NTC_Producer_Calibration extends NtcComponent {
 		this.#domrefs = {
 			capture: this.shadow.getElementById('capture'),
 			adjustments: this.shadow.getElementById('adjustments'),
+			camera: this.shadow.getElementById('camera'),
 
 			instructions: this.shadow.getElementById('instructions'),
 
@@ -266,7 +278,7 @@ export class NTC_Producer_Calibration extends NtcComponent {
 		this.#observer.disconnect();
 	}
 
-	#observerCallBack = (entries, observer) => {
+	#observerCallBack = (entries, _observer) => {
 		if (!this.ocr) return; // not ready - happens in remote calibration
 
 		entries.forEach(entry => {
@@ -472,6 +484,13 @@ export class NTC_Producer_Calibration extends NtcComponent {
 		this.#video.dispatchEvent(new CustomEvent('playback-settings-update'));
 	};
 
+	setPlayer(player) {
+		if (player.num !== null) {
+			this.#domrefs.camera.classList.remove('is-hidden');
+			this.#domrefs.camera.setPlayer(player);
+		}
+	}
+
 	setDriver(driver) {
 		this.driver = driver;
 	}
@@ -558,7 +577,7 @@ export class NTC_Producer_Calibration extends NtcComponent {
 		// but we do use the keys to update whatever display settings needs updating so they are in sync with the config
 
 		// 1 update all the crop coodinates in UI
-		for (const [name, task] of Object.entries(remoteConfig.tasks)) {
+		for (const [name, _task] of Object.entries(remoteConfig.tasks)) {
 			const cropControls = this.shadow.getElementById(name);
 			cropControls?.setCoordinates(this.ocr.config.tasks[name].crop);
 		}

@@ -31,7 +31,7 @@ export async function getConnectedDevices(type) {
 }
 
 export async function getDeviceLabel(device_id) {
-	if (!device_id) throw new Error('device_id not provided');
+	if (!device_id) return '';
 	const devices = await getConnectedDevices('videoinput');
 	const device = devices.find(d => d.deviceId === device_id);
 	return device ? device.label : 'Unknown Device';
@@ -53,7 +53,7 @@ export function logStreamDetails(stream) {
 
 export async function getStream(config) {
 	if (config.device_id === 'everdrive' || !config.device_id) {
-		throw new Exception(`getSream(): Unexpected device id`);
+		throw new Error(`getSream(): Unexpected device id`);
 	}
 
 	const ideal_frame_rate = config.cap_frame_rate || 60;
@@ -258,24 +258,6 @@ export async function playVideoFromScreenCap(video, fps = 60) {
 		console.error('Error capturing window.', error);
 		video.pause();
 	}
-}
-
-export async function playVideoFromConfig(video, frame_rate = 60) {
-	if (!config.device_id) {
-		return;
-	}
-
-	video.classList.remove('is-hidden');
-
-	if (config.device_id === 'window') {
-		await playVideoFromScreenCap(config.frame_rate);
-	} else {
-		await playVideoFromDevice(config.device_id, config.frame_rate);
-	}
-
-	capture_rate
-		.querySelectorAll('.device_only')
-		.forEach(elmt => (elmt.hidden = config.device_id === 'window'));
 }
 
 function checkImageTypeSupport(type) {

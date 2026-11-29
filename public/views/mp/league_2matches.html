@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html>
 	<head>
 		<link rel="stylesheet" type="text/css" href="/views/tetris.css" />
@@ -60,13 +60,13 @@
 			}
 
 			.score .aligner .diff {
-				animation: 0.5s ease-out fadeIn;
+				animation: var(--tdiff-anim) fadeIn;
 				opacity: 1;
 			}
 
 			.score .tetris_diff {
 				margin-top: -32px;
-				animation: 0.5s ease-out fadeOut;
+				animation: var(--tdiff-anim) fadeOut;
 				opacity: 0;
 			}
 
@@ -75,12 +75,12 @@
 			}
 
 			.score.with_tdiff .tetris_diff {
-				animation: 0.5s ease-out fadeIn;
+				animation: var(--tdiff-anim) fadeIn;
 				opacity: 1;
 			}
 
 			.score.with_tdiff .aligner .diff {
-				animation: 0.5s ease-out fadeOut;
+				animation: var(--tdiff-anim) fadeOut;
 				opacity: 0;
 			}
 
@@ -121,7 +121,8 @@
 			.name {
 				top: 938px;
 				width: 334px;
-				font-size: 28.01px; /* sad -_- */
+				font-size: 28.01px;
+				/* sad -_- */
 				line-height: 36px;
 				padding: 8px 0 4px 2px;
 				white-space: nowrap;
@@ -186,7 +187,8 @@
 			}
 
 			.drought .header {
-				padding-bottom: 4px; /* because the bar is thinner than text */
+				padding-bottom: 4px;
+				/* because the bar is thinner than text */
 			}
 
 			.drought .header img {
@@ -232,8 +234,10 @@
 			}
 
 			.match.small {
-				transform: scale(0.7245042492917847); /* (1080-57)/706/2 */
+				transform: scale(0.7245042492917847);
+				/* (1080-57)/706/2 */
 			}
+
 			#match2.small {
 				top: 511px;
 			}
@@ -286,19 +290,23 @@
 				top: 0;
 				z-index: 8;
 			}
+
 			.match.small .score {
 				z-index: 7;
 			}
+
 			.match.small .hearts {
 				bottom: unset;
 				top: 465px;
 			}
+
 			.match.small .name {
 				z-index: 6;
 				top: 0;
 				width: 608px;
 				--offset: 683px;
 			}
+
 			.match.small .player_vid {
 				top: 75px;
 				width: 965px;
@@ -315,6 +323,7 @@
 			}
 		</style>
 	</head>
+
 	<body>
 		<template id="player">
 			<div class="player">
@@ -390,7 +399,7 @@
 				players: 4,
 			});
 		</script>
-		<script src="/vendor/peerjs.1.5.4.min.js"></script>
+		<script src="/vendor/peerjs.1.5.5.min.js"></script>
 		<script type="module">
 			import '/views/bg.js';
 			import { peerServerOptions } from '/views/constants.js';
@@ -453,7 +462,6 @@
 							simul_tetris: player_node.querySelector(`.simul-tetris`),
 						},
 						{
-							field_pixel_size: 4.25,
 							running_trt_dot_size: 5,
 							preview_pixel_size: 3.75,
 							format_score: v => readableScoreFomatter(v),

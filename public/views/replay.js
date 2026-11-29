@@ -9,7 +9,7 @@ let manageReplay = noop;
 
 const URL_REPLAY_RE = /^\/replay\/([a-z0-9_-]+)\/((\d+)(-(\d+)){0,4})/;
 
-const match = document.location.pathname.match(URL_REPLAY_RE);
+const urlRegexMatch = document.location.pathname.match(URL_REPLAY_RE);
 
 const STACKRABBIT_INPUT_TIMELINES = {
 	2: 'X.............................',
@@ -29,26 +29,13 @@ const STACKRABBIT_INPUT_TIMELINES = {
 	30: 'X.',
 };
 
-// Playback tracking variables
-let playing = false,
-	games,
-	reference_game,
-	reference_frame,
-	refs,
-	autoplay = QueryString.get('autoplay') != '0',
-	time_scale = (() => {
-		const value = QueryString.get('speed');
-		return /^[12345]$/.test(value) ? parseInt(value, 10) : 1;
-	})(),
-	start_ctime,
-	start_time,
+// Replay constants (i.e. one-off query-string tunables)
+const autoplay = QueryString.get('autoplay') != '0',
 	start_ts = (() => {
 		const value = QueryString.get('ts');
 		return /^[1-9]\d+$/.test(value) ? parseInt(value, 10) : 0;
 	})(),
-	showFrame,
-	play_timeout,
-	stackRabbitWorker = null,
+	useStackRabbit = QueryString.get('srabbit') !== '0',
 	srabbit_input_speed = (() => {
 		const value = QueryString.get('srabbit_input_speed');
 		return /^\d+(_5)?$/.test(value) && value in STACKRABBIT_INPUT_TIMELINES
@@ -58,8 +45,24 @@ let playing = false,
 	srabbit_playout_length = (() => {
 		const value = QueryString.get('srabbit_playout_length');
 		return /^[123]$/.test(value) ? parseInt(value, 10) : 2;
-	})();
-const use_piece_stats = QueryString.get('use_piece_stats') === '1';
+	})(),
+	use_piece_stats = QueryString.get('use_piece_stats') === '1';
+
+// Playback tracking variables
+let playing = false,
+	time_scale = (() => {
+		const value = QueryString.get('speed');
+		return /^[12345]$/.test(value) ? parseInt(value, 10) : 1;
+	})(),
+	games,
+	reference_game,
+	reference_frame,
+	refs,
+	start_ctime,
+	start_time,
+	showFrame,
+	play_timeout,
+	stackRabbitWorker = null;
 
 export async function getReplayGame(gameid) {
 	const game_url = `/api/games/${gameid}`;
@@ -76,8 +79,8 @@ export async function getReplayGame(gameid) {
 	const response = await fetch(gamedata.frame_url);
 	const blob = await response.blob();
 	const buffer = new Uint8Array(await blob.arrayBuffer());
-	const version = buffer[0] >> 5 || 1;
-	const frame_size = BinaryFrame.FRAME_SIZE_BY_VERSION[version];
+	const version = BinaryFrame.getFrameVersion(buffer);
+	const frame_size = BinaryFrame.getFrameSize(buffer);
 
 	console.log({
 		header: buffer[0].toString(2).padStart(8, '0'),
@@ -87,6 +90,7 @@ export async function getReplayGame(gameid) {
 
 	const game = new BaseGame({
 		usePieceStats: use_piece_stats,
+		seekableFrames: true,
 	});
 	game._gameid = gameid; // game has a client id, this records the server id too, can be used later on
 
@@ -142,16 +146,25 @@ async function loadStackRabbitWorker() {
 async function startReplay(_showFrame) {
 	showFrame = _showFrame;
 
-	const gameids = match[2].split('-');
+	const gameids = urlRegexMatch[2].split('-');
+	const tasks = gameids.map(getReplayGame);
 
-	const [_, ...games_res] = await Promise.all([
-		loadStackRabbitWorker(),
-		...gameids.map(getReplayGame),
-	]);
+	if (useStackRabbit) {
+		tasks.push(loadStackRabbitWorker());
+	}
+
+	const games_res = await Promise.all(tasks);
+
+	if (useStackRabbit) {
+		games_res.pop(); // remove the worker init task result
+	}
 
 	games = games_res.map(res => res.game);
 
-	computeStackRabbitRecommendations();
+	if (useStackRabbit) {
+		// Don't call computeStackRabbitRecommendations() before games is initialized above
+		computeStackRabbitRecommendations();
+	}
 
 	// sort by duration descending to find the longest game
 	reference_game = [...games].sort((a, b) => b.duration - a.duration)[0];
@@ -173,10 +186,10 @@ async function startReplay(_showFrame) {
 			? reference_game.frames[0]
 			: reference_game.getFrameAtElapsed(start_ts);
 
-	refs.playhead.onclick = evt => {
+	refs.playhead.onclick = () => {
 		pause();
 	};
-	refs.playhead.onchange = evt => {
+	refs.playhead.onchange = () => {
 		doFrame(parseInt(refs.playhead.value, 10));
 	};
 
@@ -192,7 +205,59 @@ async function startReplay(_showFrame) {
 	refs.faster.onclick = faster;
 	refs.getlink.onclick = getLink;
 
+	registerKeybinds();
+
 	if (autoplay) play();
+}
+
+function registerKeybinds() {
+	document.addEventListener('keydown', event => {
+		// leave browser and OS shortcuts alone
+		if (event.ctrlKey || event.metaKey) return;
+
+		const keyName = event.key;
+
+		// > faster, < slower
+		switch (keyName) {
+			case '>':
+				refs.faster.click();
+				break;
+			case '<':
+				refs.slower.click();
+				break;
+			case 'ArrowRight':
+				if (event.shiftKey) {
+					refs.nextclear.click();
+				} else if (event.altKey) {
+					refs.nextframe.click();
+				} else {
+					refs.nextpiece.click();
+				}
+				break;
+			case 'ArrowLeft':
+				if (event.shiftKey) {
+					refs.prevclear.click();
+				} else if (event.altKey) {
+					refs.prevframe.click();
+				} else {
+					refs.prevpiece.click();
+				}
+				break;
+			case ' ':
+				if (playing) {
+					refs.pause.click();
+				} else {
+					refs.play.click();
+				}
+				break;
+
+			default:
+				return;
+		}
+
+		// prevent default browser behaviour (scrolling, activating focused button or slider, etc.)
+		event.preventDefault();
+	});
 }
 
 function addReplayControl() {
@@ -214,21 +279,22 @@ function addReplayControl() {
 	replay_timeline.className = 'timeline';
 
 	[
-		['prevclear', '<< Clear'],
-		['prevpiece', '<< Piece'],
-		['prevframe', '< Frame'],
-		['slower', 'Slower'],
-		['play', 'Play'],
-		['pause', 'Pause'],
-		['faster', 'Faster'],
-		['nextframe', 'Frame >'],
-		['nextpiece', 'Piece >>'],
-		['nextclear', 'Clear >>'],
+		['prevclear', '<< Clear', 'Shift + ←'],
+		['prevpiece', '<< Piece', '←'],
+		['prevframe', '< Frame', 'Alt + ←'],
+		['slower', 'Slower', '<'],
+		['play', 'Play', 'Space'],
+		['pause', 'Pause', 'Space'],
+		['faster', 'Faster', '>'],
+		['nextframe', 'Frame >', 'Alt + →'],
+		['nextpiece', 'Piece >>', '→'],
+		['nextclear', 'Clear >>', 'Shift + →'],
 		['getlink', 'Get Link'],
-	].forEach(([id, text]) => {
+	].forEach(([id, text, shortcut]) => {
 		const button = document.createElement('button');
 		button.classList.add(id);
 		button.innerText = text;
+		if (shortcut) button.title = `Shortcut: ${shortcut}`;
 
 		dom_refs[id] = button;
 
@@ -353,12 +419,10 @@ function computeStackRabbitRecommendations() {
 		gameIdx = (gameIdx + 1) % games.length;
 
 		const piece_evts = peek(game.frames).pieces;
-		if (pieceEvtIdx >= piece_evts.length) {
-			getNextRecommendation();
-			return;
-		}
 
-		await askStackRabbit(piece_evts[pieceEvtIdx]);
+		if (pieceEvtIdx < piece_evts.length) {
+			await askStackRabbit(piece_evts[pieceEvtIdx]);
+		}
 
 		getNextRecommendation();
 	}
@@ -482,7 +546,7 @@ function showNextFrame() {
 	}, send_delay);
 }
 
-if (match) {
+if (urlRegexMatch) {
 	manageReplay = startReplay;
 }
 

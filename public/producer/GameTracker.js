@@ -1,7 +1,7 @@
-import ScoreFixer from '/ocr/ScoreFixer.js';
+import ScoreFixer from './ScoreFixer.js';
 import { PIECES, TRANSITIONS } from '/views/constants.js';
 import { getNextGameId } from './gameid.js';
-import { u32ToRgba, rgbToOklab, findClosestOklabIndex } from '/ocr/utils.js';
+import { u32ToRgba, rgbToOklab, findClosestOklabIndex } from './utils.js';
 
 const FRAME_BUFFER_MAXSIZE = 3; // all tracked changes are stable over 2 frames - using 3 for safety
 const DEFAULT_COLOR_0 = [0x00, 0x00, 0x00];
@@ -54,6 +54,13 @@ export default class GameTracker extends EventTarget {
 	_getLevelFromLines(lines, ocr_level_digits) {
 		if (lines === null || ocr_level_digits === null) return null;
 		if (!this.transition) return GameTracker.digitsToValue(ocr_level_digits);
+		// Tetris Gym - Transition Trainer detection - mode G only
+		if (
+			lines < 14 &&
+			this.start_level != GameTracker.digitsToValue(ocr_level_digits)
+		)
+			this.transition = 10;
+
 		if (lines < this.transition) return this.start_level;
 		return this.start_level + 1 + Math.floor((lines - this.transition) / 10);
 	}
@@ -65,7 +72,7 @@ export default class GameTracker extends EventTarget {
 		}
 
 		// TODO(?): Do we need to consider the frame buffer to detect the pause text "properly"
-		// TODO(?): check luma on level for better reliability (wity grey Gym rom)
+		// TODO(?): check luma on level for better reliability (with grey Gym rom)
 		last_frame.gym_pause_active = !!(
 			last_frame.gym_pause?.[1] &&
 			last_frame.score &&
@@ -259,7 +266,7 @@ export default class GameTracker extends EventTarget {
 			lines = this.cur_lines = GameTracker.digitsToValue(dispatch_frame.lines);
 		}
 
-		// lastly we matche the colors from the field to either the palette or the extracted colors
+		// lastly we match the colors from the field to either the palette or the extracted colors
 
 		const level = this._getLevelFromLines(lines, dispatch_frame.level); // this is no longer OCR!
 

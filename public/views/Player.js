@@ -2,7 +2,13 @@ import QueryString from '/js/QueryString.js';
 import renderBlock from '/views/renderBlock.js';
 import FrameBuffer from '/views/FrameBuffer.js';
 import BaseGame from '/views/BaseGame.js';
-import { css_size, clamp, getPercent, peek } from '/views/utils.js';
+import {
+	css_size,
+	clamp,
+	getPercent,
+	peek,
+	readableScoreFomatter,
+} from '/views/utils.js';
 import Gradient from '/views/gradient.js';
 import { PIECE_COLORS, DOM_DEV_NULL, LINES } from '/views/constants.js';
 import addStackRabbitRecommendation from '/views/addStackRabbitRecommendation.js';
@@ -166,6 +172,7 @@ const DEFAULT_DOM_REFS = {
 	runway_lv29: DOM_DEV_NULL,
 	runway_lv39: DOM_DEV_NULL,
 	projection: DOM_DEV_NULL,
+	accuracy: DOM_DEV_NULL,
 	level: DOM_DEV_NULL,
 	lines: DOM_DEV_NULL,
 	trt: DOM_DEV_NULL,
@@ -181,8 +188,6 @@ const DEFAULT_DOM_REFS = {
 };
 
 const DEFAULT_OPTIONS = {
-	field_pixel_size: 3,
-	preview_pixel_size: 3,
 	running_trt_dot_size: 4,
 	preview_align: 'c',
 	running_trt_rtl: 0,
@@ -192,8 +197,9 @@ const DEFAULT_OPTIONS = {
 			: '2',
 		10
 	),
-	tetris_sound: QueryString.get('tetris_sound') !== '0',
+	sound: QueryString.get('sound') !== '0',
 	stereo: 0, // [-1, 1] representing left:-1 to right:1
+	volume: 1, // [0, 1]
 	reliable_field: 1,
 	draw_field: 1,
 	avatar: QueryString.get('avatar') !== '0',
@@ -234,6 +240,8 @@ const DEFAULT_OPTIONS = {
 		const value = QueryString.get('flags');
 		return /^(c?fi|fpw?)$/.test(value) ? value : 'cfi'; // cfi: country-flag-icons - fi: flag-icons
 	})(),
+	show_score_increments: QueryString.get('show_score_increments') === '1',
+	seekableFrames: false,
 };
 
 const flagUrisFn = {
@@ -245,8 +253,12 @@ const flagUrisFn = {
 
 const SOUNDS = {
 	tetris: {
-		source: '/views/Tetris_Clear.mp3',
-		gain: 0.35,
+		source: '/views/tetris.mp3',
+		gain: 1,
+	},
+	clear: {
+		source: '/views/clear.mp3',
+		gain: 1,
 	},
 };
 
@@ -268,14 +280,39 @@ export default class Player extends EventTarget {
 		};
 
 		this.hide_profile_card_on_next_game = false;
-
-		this.field_pixel_size =
-			this.options.field_pixel_size || this.options.pixel_size;
-		this.preview_pixel_size =
-			this.options.preview_pixel_size || this.options.pixel_size;
-		this.render_running_trt_rtl = !!this.options.running_trt_rtl;
+		this.muted = !!this.options.muted;
+		this.volume = clamp(this.options.volume, 0, 1);
 
 		const styles = getComputedStyle(this.dom.field);
+		const field_width = css_size(styles.width);
+		this._is_small_field = field_width < 79 * 4; // pixel size of 4
+
+		this.scoreStyles = window.getComputedStyle(this.dom.score);
+
+		this.field_pixel_size = Math.max(1, Math.ceil(field_width / 79));
+
+		this.preview_pixel_size = 3; // default
+
+		if (this.options.preview_pixel_size) {
+			this.preview_pixel_size = this.options.preview_pixel_size;
+		} else if (this.dom.preview && this.dom.preview !== DOM_DEV_NULL) {
+			const preview_styles = getComputedStyle(this.dom.preview);
+
+			do {
+				const preview_width = css_size(preview_styles.width);
+				if (preview_width <= 0) break;
+
+				const preview_height = css_size(preview_styles.height);
+				if (preview_height <= 0) break;
+
+				this.preview_pixel_size = Math.max(
+					1,
+					Math.floor(Math.min(preview_width / 31, preview_height / 15))
+				);
+			} while (false); // eslint-disable-line no-constant-condition
+		}
+
+		this.render_running_trt_rtl = !!this.options.running_trt_rtl;
 
 		// getComputedStyle returns padding in Chrome,
 		// but Firefox returns 4 individual properties paddingTop, paddingLeft, etc...
@@ -290,7 +327,7 @@ export default class Player extends EventTarget {
 			field_canva_offset_l;
 
 		if (field_padding_lr || field_padding_tb) {
-			bg_width = css_size(styles.width) + 2 * field_padding_lr;
+			bg_width = field_width + 2 * field_padding_lr;
 			bg_height = css_size(styles.height) + 2 * field_padding_tb;
 			bg_offset = 0;
 			field_canva_offset_t = field_padding_tb;
@@ -298,11 +335,12 @@ export default class Player extends EventTarget {
 		} else {
 			// when padding is zero, we assume the padding is embedded in the border itself and equal on all sides
 			// and the padding has the size of this.field_pixel_size
-			bg_width = css_size(styles.width) + this.field_pixel_size * 2;
-			bg_height = css_size(styles.height) + this.field_pixel_size * 2;
-			bg_offset = this.field_pixel_size * -1;
-			field_canva_offset_t = this.field_pixel_size;
-			field_canva_offset_l = this.field_pixel_size;
+			const effective_pixel_size = css_size(styles.width) / 79;
+			bg_width = field_width + effective_pixel_size * 2;
+			bg_height = css_size(styles.height) + effective_pixel_size * 2;
+			bg_offset = effective_pixel_size * -1;
+			field_canva_offset_t = effective_pixel_size;
+			field_canva_offset_l = effective_pixel_size;
 		}
 
 		this.bg_height = bg_height; // store value for curtain animation
@@ -333,11 +371,12 @@ export default class Player extends EventTarget {
 
 		// Avatar Block
 		if (this.options.avatar) {
+			const effective_pixel_size = css_size(styles.width) / 79;
 			this.avatar = document.createElement('div');
 			this.avatar.classList.add('avatar');
 			Object.assign(this.avatar.style, {
 				position: 'absolute',
-				top: `${field_padding_tb + this.field_pixel_size * 8}px`,
+				top: `${field_padding_tb + Math.floor(effective_pixel_size * 8)}px`,
 				left: `${bg_offset}px`,
 				width: `${bg_width}px`,
 				height: `${bg_width}px`,
@@ -362,8 +401,16 @@ export default class Player extends EventTarget {
 				canvas.style.left = styles.paddingLeft;
 			}
 
-			canvas.setAttribute('width', css_size(styles.width));
-			canvas.setAttribute('height', css_size(styles.height));
+			if (name === 'field') {
+				canvas.setAttribute('width', 79 * this.field_pixel_size);
+				canvas.setAttribute('height', 159 * this.field_pixel_size);
+				canvas.style.width = styles.width;
+				canvas.style.height = styles.height;
+				canvas.style.imageRendering = 'auto'; // ensure bicubic stretch natively
+			} else {
+				canvas.setAttribute('width', css_size(styles.width));
+				canvas.setAttribute('height', css_size(styles.height));
+			}
 
 			this.dom[name].appendChild(canvas);
 
@@ -451,6 +498,10 @@ export default class Player extends EventTarget {
 		this.setupSounds();
 		this.panSounds(this.options.stereo);
 
+		if (this.muted) {
+			this.mute();
+		}
+
 		if (this.options.srabbit) {
 			this.options.srabbit_input_timeline =
 				STACKRABBIT_INPUT_TIMELINES[this.options.srabbit_input_speed];
@@ -502,7 +553,7 @@ export default class Player extends EventTarget {
 	onGameStart() {}
 	onGameOver() {}
 	onCurtainDown() {}
-	onTetris() {}
+	onTetris(_full_rows) {}
 	onMoveRating() {}
 
 	setupSounds() {
@@ -512,7 +563,9 @@ export default class Player extends EventTarget {
 		Object.entries(SOUNDS).forEach(([sound, { source, gain }]) => {
 			const audio = new Audio(source);
 			const track = AUDIO_CONTEXT.createMediaElementSource(audio);
-			const gainNode = new GainNode(AUDIO_CONTEXT, { gain });
+			const gainNode = new GainNode(AUDIO_CONTEXT, {
+				gain: gain * this.volume,
+			});
 			const stereoNode = new StereoPannerNode(AUDIO_CONTEXT, {
 				pan: this.options.stereo,
 			});
@@ -522,24 +575,70 @@ export default class Player extends EventTarget {
 				.connect(stereoNode)
 				.connect(AUDIO_CONTEXT.destination);
 
-			this.sounds[sound] = () => {
+			const soundFn = () => {
+				if (this.muted) return;
+
 				if (AUDIO_CONTEXT.state === 'suspended') {
 					AUDIO_CONTEXT.resume();
 				}
 
-				audio.play();
+				audio.currentTime = 0;
+				audio.play().catch(() => {});
 			};
 
-			this.sounds[sound].pan = stereoNode.pan;
+			soundFn.audio = audio;
+			soundFn.track = track;
+			soundFn.gain = gain;
+			soundFn.gainNode = gainNode;
+			soundFn.stereoNode = stereoNode;
+			soundFn.pan = stereoNode.pan;
+
+			this.sounds[sound] = soundFn;
+		});
+	}
+
+	mute() {
+		this.muted = true;
+		Object.values(this.sounds).forEach(soundFn => {
+			soundFn.gainNode.gain.value = 0;
+			soundFn.gainNode.gain.setValueAtTime(0, AUDIO_CONTEXT.currentTime);
+		});
+	}
+
+	unmute() {
+		this.muted = false;
+		Object.values(this.sounds).forEach(soundFn => {
+			const targetGain = soundFn.gain * this.volume;
+			soundFn.gainNode.gain.value = targetGain;
+			soundFn.gainNode.gain.setValueAtTime(
+				targetGain,
+				AUDIO_CONTEXT.currentTime
+			);
+		});
+	}
+
+	setVolume(volume) {
+		this.volume = clamp(volume, 0, 1);
+
+		if (this.muted) return;
+
+		Object.values(this.sounds).forEach(soundFn => {
+			const targetGain = soundFn.gain * this.volume;
+			soundFn.gainNode.gain.value = targetGain;
+			soundFn.gainNode.gain.setValueAtTime(
+				targetGain,
+				AUDIO_CONTEXT.currentTime
+			);
 		});
 	}
 
 	panSounds(stereoValue) {
 		this.options.stereo = stereoValue = clamp(stereoValue, -1, 1);
 
-		Object.values(this.sounds).forEach(soundFunction =>
-			soundFunction.pan.setValueAtTime(stereoValue, 0)
-		);
+		Object.values(this.sounds).forEach(soundFunction => {
+			soundFunction.pan.value = stereoValue;
+			soundFunction.pan.setValueAtTime(stereoValue, AUDIO_CONTEXT.currentTime);
+		});
 	}
 
 	setHideProfileCardOnNextGame(do_hide) {
@@ -549,6 +648,48 @@ export default class Player extends EventTarget {
 	showProfileCard(visible) {
 		this.profile_card.hidden = !visible;
 		// if (visible) this._refreshProfileCard(); // will this cause a flicker? -> yes :(
+	}
+
+	showScoreIncrement(diff) {
+		const inc_el = document.createElement('div');
+
+		Object.assign(inc_el.style, {
+			position: 'absolute',
+			top: '10%',
+			left: '50%',
+			transform: 'translate(-50%, -50%)',
+			zIndex: 1000,
+			color: '#fff',
+			fontSize: this.scoreStyles.fontSize,
+			fontFamily: this.scoreStyles.fontFamily,
+			textShadow:
+				'-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0px 4px 5px rgba(0,0,0,0.5)',
+		});
+
+		inc_el.classList.add('score_increment');
+		inc_el.textContent = `+${readableScoreFomatter(diff)}`;
+
+		this.dom.field.appendChild(inc_el);
+
+		const start = Date.now();
+		const duration = 850;
+
+		const step = () => {
+			const elapsed = Date.now() - start;
+			const posOffset = easeOutQuad(elapsed, 0, 1, duration);
+			const opacity = easeInQuad(elapsed, 1, -1, duration);
+
+			inc_el.style.transform = `translate(-50%, calc(-50% - ${posOffset}em))`;
+			inc_el.style.opacity = opacity;
+
+			if (elapsed < duration) {
+				window.requestAnimationFrame(step);
+			} else {
+				inc_el.remove();
+			}
+		};
+
+		window.requestAnimationFrame(step);
 	}
 
 	setCurtainLogo(url) {
@@ -568,24 +709,19 @@ export default class Player extends EventTarget {
 			custom_logo.src = url;
 			Object.assign(custom_logo.style, {
 				maxWidth:
-					this.options.field_pixel_size <= 4 && !this.options.biglogo
-						? '180px'
-						: '260px',
+					this._is_small_field && !this.options.biglogo ? '180px' : '260px',
 				marginTop:
-					this.options.field_pixel_size <= 4 && !this.options.biglogo
-						? '-100px'
-						: '-200px',
+					this._is_small_field && !this.options.biglogo ? '-100px' : '-200px',
 			});
 
 			const small_nestrischamps_logo = document.createElement('img');
-			small_nestrischamps_logo.src =
-				this.options.field_pixel_size <= 4
-					? '/brand/logo.v3.white.png'
-					: '/brand/logo.v3.white.2x.png';
+			small_nestrischamps_logo.src = this._is_small_field
+				? '/brand/logo.v3.white.png'
+				: '/brand/logo.v3.white.2x.png';
 
 			Object.assign(small_nestrischamps_logo.style, {
 				position: 'absolute',
-				bottom: this.options.field_pixel_size <= 4 ? '35px' : '55px',
+				bottom: this._is_small_field ? '35px' : '55px',
 			});
 
 			this.curtain_container.appendChild(custom_logo);
@@ -593,10 +729,9 @@ export default class Player extends EventTarget {
 		} else {
 			const big_nestrischamps_logo = document.createElement('img');
 			big_nestrischamps_logo.classList.add('logo');
-			big_nestrischamps_logo.src =
-				this.options.field_pixel_size < 4
-					? '/brand/logo.v3.white.2x.png'
-					: '/brand/logo.v3.white.3x.png';
+			big_nestrischamps_logo.src = this._is_small_field
+				? '/brand/logo.v3.white.2x.png'
+				: '/brand/logo.v3.white.3x.png';
 
 			this.curtain_container.appendChild(big_nestrischamps_logo);
 		}
@@ -613,9 +748,12 @@ export default class Player extends EventTarget {
 
 		const step = () => {
 			const elapsed = Date.now() - start;
-			const ratio = Math.min(elapsed / duration, 1);
-
-			const top = easeOutQuart(ratio, -this.bg_height, this.bg_height, 1);
+			const top = easeOutQuart(
+				elapsed,
+				-this.bg_height,
+				this.bg_height,
+				duration
+			);
 
 			this.curtain_container.style.top = `${top}px`;
 
@@ -727,7 +865,7 @@ export default class Player extends EventTarget {
 		showRemainingTime();
 	}
 
-	_doTetris() {
+	_doTetris(full_rows) {
 		const final_black = 'rgba(0,0,0,0)';
 		const duration = (25 / 60) * 1000;
 
@@ -759,10 +897,9 @@ export default class Player extends EventTarget {
 			// Extended flash then fade
 			const step = () => {
 				const elapsed = Date.now() - start;
-				const ratio = Math.min(elapsed / duration, 1);
 
 				this.field_bg.style.background = whiteToTransparentGradient
-					.getColorAt(easeInQuad(ratio, 0, 1, 1))
+					.getColorAt(easeInQuad(elapsed, 0, 1, duration))
 					.toRGBAString();
 
 				if (elapsed <= duration) {
@@ -809,12 +946,11 @@ export default class Player extends EventTarget {
 			// Fade in-out swipe
 			const step = () => {
 				const elapsed = Date.now() - start;
-				const ratio = Math.min(elapsed / duration, 1);
 
 				const props = {
-					top: `${easeOutQuad(ratio, 50, -50, 1)}%`,
-					height: `${easeOutQuad(ratio, 0, 100, 1)}%`,
-					opacity: `${easeInQuint(ratio, 1, -1, 1)}`,
+					top: `${easeOutQuad(elapsed, 50, -50, duration)}%`,
+					height: `${easeOutQuad(elapsed, 0, 100, duration)}%`,
+					opacity: `${easeInQuint(elapsed, 1, -1, duration)}`,
 				};
 
 				Object.assign(this.field_bg_inner.style, props);
@@ -829,11 +965,11 @@ export default class Player extends EventTarget {
 			step();
 		}
 
-		if (this.options.tetris_sound) {
+		if (this.options.sound && !this.muted) {
 			this.sounds.tetris();
 		}
 
-		this.onTetris();
+		this.onTetris(full_rows);
 	}
 
 	clearTetrisAnimation() {
@@ -858,6 +994,17 @@ export default class Player extends EventTarget {
 	_gameReset() {
 		this.winner_frame = 0;
 
+		this.stackrabbit_accuracy = {
+			evaluations: 0,
+			total_grade: 0,
+			grades: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 },
+			get overall() {
+				return this.evaluations === 0
+					? 0
+					: this.total_grade / (this.evaluations * 4);
+			},
+		};
+
 		this.preview_ctx.clear();
 		this.field_ctx.clear();
 		this.running_trt_ctx?.clear();
@@ -875,20 +1022,21 @@ export default class Player extends EventTarget {
 		this.dom.trt.textContent = '-';
 		this.dom.eff.textContent = '-';
 		this.dom.burn.textContent = 0;
+		this.dom.accuracy.textContent = '-';
 
 		this._destroyGame();
 		this._showCurtain();
 	}
 
-	setDiff(diff, t_diff) {
+	setDiff(_diff, _t_diff) {
 		// implement in subclasses
 	}
 
-	setGameRunwayDiff(diff, t_diff) {
+	setGameRunwayDiff(_diff, _t_diff) {
 		// implement in subclasses
 	}
 
-	setProjectionDiff(diff, t_diff) {
+	setProjectionDiff(_diff, _t_diff) {
 		// implement in subclasses
 	}
 
@@ -1024,7 +1172,9 @@ export default class Player extends EventTarget {
 	createGame() {
 		this._destroyGame();
 
-		this.game = new BaseGame();
+		this.game = new BaseGame({
+			seekableFrames: this.options.seekableFrames,
+		});
 
 		// Handlers with local rendering actions or custom behaviours
 		this.game.onScore = this._renderScore;
@@ -1174,38 +1324,63 @@ export default class Player extends EventTarget {
 	_renderScore(frame) {
 		const point_evt = peek(frame.points);
 
+		if (this.options.show_score_increments) {
+			const prev_point_evt = peek(frame.points, 1);
+			const diff =
+				(point_evt?.score.current || 0) - (prev_point_evt?.score.current || 0);
+			if (diff > 0) {
+				this.showScoreIncrement(diff);
+			}
+		}
+
 		this.dom.score.textContent = this.options.format_score(
 			point_evt.score.current
 		);
 
-		if (point_evt.score.transition === null) {
+		if (
+			point_evt.score.transition === null &&
+			this.dom.runway_tr !== DOM_DEV_NULL
+		) {
 			this.dom.runway_tr.textContent = this.options.format_score(
 				point_evt.score.tr_runway,
 				6
 			);
 		}
 
-		this.dom.runway_game.textContent = this.options.format_score(
-			point_evt.score.runway,
-			7
-		);
+		if (this.dom.runway_game !== DOM_DEV_NULL) {
+			this.dom.runway_game.textContent = this.options.format_score(
+				point_evt.score.runway,
+				7
+			);
+		}
 
-		this.dom.runway_lv19.textContent = this.options.format_score(
-			point_evt.score.runways.LV19,
-			6
-		);
-		this.dom.runway_lv29.textContent = this.options.format_score(
-			point_evt.score.runways.LV29,
-			7
-		);
-		this.dom.runway_lv39.textContent = this.options.format_score(
-			point_evt.score.runways.LV39,
-			7
-		);
-		this.dom.projection.textContent = this.options.format_score(
-			point_evt.score.projection,
-			7
-		);
+		if (this.dom.runway_lv19 !== DOM_DEV_NULL) {
+			this.dom.runway_lv19.textContent = this.options.format_score(
+				point_evt.score.runways.LV19,
+				6
+			);
+		}
+
+		if (this.dom.runway_lv29 !== DOM_DEV_NULL) {
+			this.dom.runway_lv29.textContent = this.options.format_score(
+				point_evt.score.runways.LV29,
+				7
+			);
+		}
+
+		if (this.dom.runway_lv39 !== DOM_DEV_NULL) {
+			this.dom.runway_lv39.textContent = this.options.format_score(
+				point_evt.score.runways.LV39,
+				7
+			);
+		}
+
+		if (this.dom.projection !== DOM_DEV_NULL) {
+			this.dom.projection.textContent = this.options.format_score(
+				point_evt.score.projection,
+				7
+			);
+		}
 
 		this.onScore(frame);
 	}
@@ -1213,10 +1388,12 @@ export default class Player extends EventTarget {
 	_renderTransition(frame) {
 		const point_evt = peek(frame.points);
 
-		this.dom.runway_tr.textContent = this.options.format_score(
-			point_evt.score.transition,
-			6
-		);
+		if (this.dom.runway_tr !== DOM_DEV_NULL) {
+			this.dom.runway_tr.textContent = this.options.format_score(
+				point_evt.score.transition,
+				6
+			);
+		}
 
 		this.onTransition(frame);
 	}
@@ -1227,22 +1404,39 @@ export default class Player extends EventTarget {
 		if (!clear_evt) clear_evt = fake_clear_evt;
 
 		this.dom.lines.textContent = `${frame.raw.lines}`.padStart(3, '0');
-		this.dom.burn.textContent = clear_evt.burn;
+
+		if (this.dom.burn !== DOM_DEV_NULL) {
+			this.dom.burn.textContent = clear_evt.burn;
+		}
 
 		if (frame.clears.length) {
-			this.dom.trt.textContent = getPercent(clear_evt.tetris_rate);
-			this.dom.eff.textContent = (Math.round(clear_evt.efficiency) || 0)
-				.toString()
-				.padStart(3, '0');
+			if (this.dom.trt !== DOM_DEV_NULL) {
+				this.dom.trt.textContent = getPercent(clear_evt.tetris_rate);
+			}
+
+			if (this.dom.eff !== DOM_DEV_NULL) {
+				this.dom.eff.textContent = (Math.round(clear_evt.efficiency) || 0)
+					.toString()
+					.padStart(3, '0');
+			}
 
 			this.renderRunningTRT(frame.clears);
+		}
+
+		if (this.options.sound && clear_evt.cleared) {
+			if (clear_evt.cleared < 4) {
+				// not running this because it's too delayed (only runs AFTER the clear animation) :'(
+				// this.sounds.clear();
+			}
 		}
 
 		this.onLines(frame);
 	}
 
 	_renderLevel(frame) {
-		this.dom.level.textContent = `${frame.raw.level}`.padStart(2, '0');
+		if (this.dom.level !== DOM_DEV_NULL) {
+			this.dom.level.textContent = `${frame.raw.level}`.padStart(2, '0');
+		}
 
 		this.onLevel(frame);
 	}
@@ -1269,7 +1463,7 @@ export default class Player extends EventTarget {
 					: this.options.srabbit_playout_length,
 			};
 
-			const start = Date.now();
+			// const start = Date.now();
 			this.stackRabbitWorker
 				.rpc('getMove', params)
 				.then(recommendation => {
@@ -1308,7 +1502,7 @@ export default class Player extends EventTarget {
 						.then(ratings => {
 							const { playerMoveAfterAdjustment, bestMoveAfterAdjustment } =
 								ratings;
-							let grade = null;
+							let grade;
 
 							if (playerMoveAfterAdjustment >= bestMoveAfterAdjustment - 1) {
 								grade = 4;
@@ -1331,6 +1525,16 @@ export default class Player extends EventTarget {
 								grade = 0;
 							}
 
+							this.stackrabbit_accuracy.evaluations++;
+							this.stackrabbit_accuracy.grades[grade]++;
+							this.stackrabbit_accuracy.total_grade += grade;
+
+							if (this.dom.accuracy !== DOM_DEV_NULL) {
+								this.dom.accuracy.textContent = getPercent(
+									this.stackrabbit_accuracy.overall
+								);
+							}
+
 							this.onMoveRating({ params: moveParams, ratings, grade });
 						})
 						.catch(err => {
@@ -1349,7 +1553,7 @@ export default class Player extends EventTarget {
 		this.onPiece(frame);
 	}
 
-	_onGameStart(frame) {
+	_onGameStart(_frame) {
 		this._renderGameStart();
 		this.onGameStart();
 		this.dispatchEvent(new Event('gamestart'));
@@ -1397,7 +1601,7 @@ export default class Player extends EventTarget {
 			);
 		}
 
-		let x_idx = 0;
+		let x_idx;
 
 		switch (preview) {
 			case 'I':
@@ -1582,7 +1786,7 @@ export default class Player extends EventTarget {
 
 	cancelGameOver() {
 		this.clearField();
-		if (game) {
+		if (this.game) {
 			this.game.over = false;
 		}
 	}

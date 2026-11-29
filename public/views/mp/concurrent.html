@@ -88,18 +88,21 @@
 				width: 266px;
 				z-index: 3;
 			}
+
 			.player.focus .board {
 				transform: scale(var(--focus-scale));
 				left: calc(var(--focus-left) + 32px);
 				top: calc(var(--focus-top) + 221px);
 				z-index: 2;
 			}
+
 			.player.focus .score {
 				transform: scale(var(--focus-scale));
 				left: var(--focus-left);
 				top: calc(var(--focus-top) + 77px);
 				z-index: 3;
 			}
+
 			.player.focus .running_trt {
 				transform: scale(var(--focus-scale));
 				left: var(--focus-left);
@@ -117,6 +120,7 @@
 			}
 		</style>
 	</head>
+
 	<body>
 		<div id="stream_bg">
 			<template id="player">
@@ -151,7 +155,7 @@
 				players: 6,
 			});
 		</script>
-		<script src="/vendor/peerjs.1.5.4.min.js"></script>
+		<script src="/vendor/peerjs.1.5.5.min.js"></script>
 		<script type="module">
 			import '/views/bg.js';
 			import QueryString from '/js/QueryString.js';
@@ -194,6 +198,12 @@
 						player_node.classList.add(`p${player_idx + 1}`);
 						stream_bg.appendChild(player_node);
 
+						if (QueryString.get('rtrt') === '0') {
+							player_node.querySelector(`.running_trt`).remove();
+						}
+
+						const stereo = translate([1, 3], [-1, 1], col_num);
+
 						const player = new Player(
 							{
 								name: player_node.querySelector(`.name`),
@@ -207,10 +217,9 @@
 								node: player_node,
 							},
 							{
-								field_pixel_size: 2.5,
 								preview_pixel_size: 2,
 								preview_align: 'tr',
-								stereo: translate([1, 3], [-1, 1], col_num),
+								stereo,
 								format_score: readableScoreFomatter,
 							}
 						);
@@ -239,13 +248,10 @@
 							)}px`,
 						});
 
-						if (QueryString.get('rtrt') === '0') {
-							player.dom.running_trt.remove();
-						}
-
 						player._layout_data = {
 							left: player_node.style.left,
 							top: player_node.style.top,
+							stereo,
 						};
 					});
 				});
@@ -262,6 +268,9 @@
 							player.dom.node.style.right = null;
 							player.dom.node.style.top = player._layout_data.top;
 							player.dom.node.style.left = player._layout_data.left;
+
+							player.setVolume(1);
+							player.panSounds(player._layout_data.stereo);
 						});
 						return;
 					}
@@ -269,17 +278,20 @@
 					const players_copy = [...players];
 					const focus_player = players_copy.splice(player_idx, 1)[0];
 
+					if (!focus_player) return;
+
 					// position focus player
-					if (focus_player) {
-						focus_player.dom.node.classList.add('focus');
-						Object.assign(focus_player.dom.node.style, {
-							left: 0,
-							top: 0,
-							transform: null,
-							transformOrigin: null,
-							zIndex: 0,
-						});
-					}
+					focus_player.dom.node.classList.add('focus');
+					Object.assign(focus_player.dom.node.style, {
+						left: 0,
+						top: 0,
+						transform: null,
+						transformOrigin: null,
+						zIndex: 0,
+					});
+
+					focus_player.setVolume(1);
+					focus_player.panSounds(-0.8);
 
 					const scale = 0.41;
 					const top = 8;
@@ -293,6 +305,8 @@
 
 					players_copy.forEach(player => {
 						player.dom.node.classList.remove('focus');
+						player.setVolume(0.25);
+						player.panSounds(1);
 					});
 
 					players_copy.forEach((player, pidx) => {

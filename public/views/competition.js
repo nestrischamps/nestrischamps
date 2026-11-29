@@ -1,3 +1,5 @@
+/* global view_meta */
+
 import QueryString from '/js/QueryString.js';
 import Connection from '/js/connection.js';
 import {
@@ -99,7 +101,7 @@ class TetrisCompetitionAPI {
 	}
 
 	resetVictories(clear_field = true) {
-		this.victories = players.map(p => 0);
+		this.victories = players.map(_p => 0);
 
 		players.forEach((player, idx) => {
 			this._repaintVictories(idx);
@@ -252,6 +254,26 @@ class TetrisCompetitionAPI {
 		// Implemented conditionally in competition class below
 	}
 
+	setMatch() {
+		// Implemented conditionally in competition layouts
+	}
+
+	focusPlayer() {
+		// Implemented conditionally in competition layouts
+	}
+
+	mute(player_idx) {
+		getPlayer(player_idx)?.mute?.();
+	}
+
+	unmute(player_idx) {
+		getPlayer(player_idx)?.unmute?.();
+	}
+
+	setVolume(player_idx, volume) {
+		getPlayer(player_idx)?.setVolume?.(volume);
+	}
+
 	scoreRecorded() {
 		// only relevant for single player layouts
 	}
@@ -269,7 +291,7 @@ export class Competition {
 				QueryString.get('video') !== '0' && view_meta.get('video')
 			); // view_meta is a JS global (if it exists!) -- sort of gross
 			this.view_meta = view_meta;
-		} catch (err) {
+		} catch (_err) {
 			this.has_video = false;
 			this.view_meta = new URLSearchParams({});
 		}

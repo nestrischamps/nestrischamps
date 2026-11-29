@@ -70,7 +70,7 @@ export class NTC_Producer_RoomView extends NtcComponent {
 		this.#observer.disconnect();
 	}
 
-	#observerCallBack = (entries, observer) => {
+	#observerCallBack = (entries, _observer) => {
 		this.#destroyIframeTO = clearTimeout(this.#destroyIframeTO);
 
 		entries.forEach(entry => {
@@ -184,11 +184,13 @@ export class NTC_Producer_RoomView extends NtcComponent {
 		);
 
 		// add specific settings
-		searchParams.set('tetris_sound', 0);
+		searchParams.set('sound', 0);
 		searchParams.set('video', 0);
 		searchParams.set('bg', 0);
 		searchParams.set('simultris', 0);
 		searchParams.set('srabbit', 0);
+		searchParams.set('show_score_increments', 0);
+		searchParams.set('explosions', 0);
 		// disable commentator bot, unless the player has specifically activated it
 		searchParams.set('combot', QueryString.get('combot') === '1' ? '1' : '0');
 		searchParams.set('in_producer', 1);

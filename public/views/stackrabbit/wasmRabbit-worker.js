@@ -1,5 +1,17 @@
+const WASM_RABBIT_VERSION = 'bef31fa';
+
 var Module = {
 	initialized: false,
+	locateFile: (path, scriptDirectory) => {
+		const fullPath = scriptDirectory + path;
+		if (
+			scriptDirectory.startsWith('http://') ||
+			scriptDirectory.startsWith('https://')
+		) {
+			return `${fullPath}?v=${WASM_RABBIT_VERSION}`;
+		}
+		return fullPath;
+	},
 	onRuntimeInitialized: () => {
 		console.log('onRuntimeInitialized');
 		Module.initialized = true;
@@ -19,59 +31,66 @@ const SR_PIECES_INDEXES = {
 
 const DELIM = '|';
 
-function getStackRabbitArgString(args) {
-	const {
-		level,
-		lines,
-		inputFrameTimeline,
-		currentPiece,
-		nextPiece,
-		board,
-		playoutLength,
-	} = args;
+function getStackRabbitArgString(args, includeSecondBoard = false) {
+	// Make playouts exhaustive for small lengths
+	const playoutCount =
+		args.playoutLength <= 3
+			? Math.pow(7, args.playoutLength)
+			: args.playoutCount;
+	const currentPieceIndex = SR_PIECES_INDEXES[args.currentPiece];
+	// eslint-disable-next-line no-prototype-builtins -- Safe here as SR_PIECES_INDEXES is a local constant literal
+	const nextPieceIndex = SR_PIECES_INDEXES.hasOwnProperty(args.nextPiece)
+		? SR_PIECES_INDEXES[args.nextPiece]
+		: -1;
 
-	const fields = [
-		board,
-		level,
-		lines,
-		SR_PIECES_INDEXES[currentPiece],
-		SR_PIECES_INDEXES[nextPiece],
-		inputFrameTimeline,
-		'',
+	const fieldsToJoin = [
+		args.board,
+		...(includeSecondBoard && args.secondBoard ? [args.secondBoard] : []),
+		args.level,
+		args.lines,
+		currentPieceIndex,
+		nextPieceIndex,
+		args.inputFrameTimeline,
+		playoutCount,
+		args.playoutLength,
+		args.pruningBreadth ?? 12,
+		args.aggressionLevel ?? 'safe',
+		args.dasCharge ?? -1,
 	];
 
-	if (playoutLength) {
-		// always do exhaustive search for a given playout length
-		fields.splice(-1, 0, Math.pow(7, playoutLength), playoutLength);
-	}
+	return fieldsToJoin.join(DELIM) + DELIM; // The C++ parsing requires an extra delimiter at the end.
+}
 
-	return fields.join(DELIM);
+function parseResult(rawRes) {
+	if (typeof rawRes === 'string' && rawRes.startsWith('Error:')) {
+		throw new Error(rawRes);
+	}
+	return JSON.parse(rawRes);
 }
 
 // supported methods
 const API = {
 	getLockValueLookup: args => {
-		const rawRes = Module.getLockValueLookup(getStackRabbitArgString(args));
-		return JSON.parse(rawRes);
+		return parseResult(
+			Module.getLockValueLookup(getStackRabbitArgString(args))
+		);
 	},
 	getMove: args => {
-		const rawRes = Module.getMove(getStackRabbitArgString(args));
-		return JSON.parse(rawRes);
+		return parseResult(Module.getMove(getStackRabbitArgString(args)));
 	},
 	getTopMoves: args => {
-		const rawRes = Module.getTopMoves(getStackRabbitArgString(args));
-		return JSON.parse(rawRes);
+		return parseResult(Module.getTopMoves(getStackRabbitArgString(args, true)));
 	},
 	getTopMovesHybrid: args => {
-		const rawRes = Module.getTopMovesHybrid(getStackRabbitArgString(args));
-		return JSON.parse(rawRes);
+		return parseResult(
+			Module.getTopMovesHybrid(getStackRabbitArgString(args, true))
+		);
 	},
 	rateMove: args => {
-		// dirty trick to account for second board
-		args.board += DELIM + args.secondBoard;
-
-		const rawRes = Module.rateMove(getStackRabbitArgString(args));
-		return JSON.parse(rawRes);
+		if (!args.secondBoard) {
+			throw new Error('rateMove requires secondBoard');
+		}
+		return parseResult(Module.rateMove(getStackRabbitArgString(args, true)));
 	},
 };
 
@@ -98,4 +117,4 @@ function workerInit() {
 	self.onmessage = handle_message;
 }
 
-importScripts('./wasmRabbit.js');
+importScripts(`./wasmRabbit.js?v=${WASM_RABBIT_VERSION}`);

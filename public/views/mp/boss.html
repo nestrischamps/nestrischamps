@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html>
 	<head>
 		<link rel="stylesheet" type="text/css" href="/views/tetris.css" />
@@ -61,12 +61,12 @@
 			}
 
 			#team1 .player .score {
-				transform-origin: top right;
+				transform-origin: top left;
 				transform: rotate(-90deg);
 				width: 708px;
 				height: 40px;
-				top: 0;
-				left: -805px;
+				top: 738px;
+				left: -67px;
 				font-size: 32px;
 				line-height: 40px;
 			}
@@ -91,6 +91,15 @@
 
 			.no-video .team {
 				top: 300px;
+			}
+
+			.no-video #team1 .player .board {
+				top: 0;
+			}
+
+			.no-video #team1 .player .score {
+				width: 557px;
+				top: 587px;
 			}
 		</style>
 	</head>
@@ -143,7 +152,7 @@
 				players: 8,
 			});
 		</script>
-		<script src="/vendor/peerjs.1.5.4.min.js"></script>
+		<script src="/vendor/peerjs.1.5.5.min.js"></script>
 		<script type="module">
 			import QueryString from '/js/QueryString.js';
 			import '/views/bg.js';
@@ -238,7 +247,6 @@
 						video: player_node.querySelector(`video`),
 					},
 					{
-						field_pixel_size: 3.5,
 						preview_pixel_size: 2,
 						preview_align: 'tr',
 						stereo: -1,
@@ -294,13 +302,16 @@
 								video: player_node.querySelector(`video`),
 							},
 							{
-								field_pixel_size: 2.5,
 								preview_pixel_size: 2,
 								preview_align: 'tr',
 								stereo: 1,
 								format_score: readableScoreFomatter,
 							}
 						);
+
+						if (QueryString.get('rtrt') === '0') {
+							player.dom.running_trt.remove();
+						}
 
 						player.onGameStart = function () {
 							this.dom.lines.hidden = false;
@@ -330,9 +341,8 @@
 				let party_width = party_inner_width + 30;
 
 				// set the width, the min-width:480 protects
-				document.querySelector(
-					'#team2 .team-score'
-				).style.width = `${party_inner_width}px`;
+				document.querySelector('#team2 .team-score').style.width =
+					`${party_inner_width}px`;
 
 				if (party_inner_width < min_width) {
 					party_width = boss_width;
@@ -340,9 +350,8 @@
 					// we need to center the players
 					const x_offset = Math.floor((boss_width - party_players_width) / 2);
 
-					document.querySelector(
-						'#team2 .players'
-					).style.left = `${x_offset}px`;
+					document.querySelector('#team2 .players').style.left =
+						`${x_offset}px`;
 				}
 
 				// next center the 2 teams in the layout

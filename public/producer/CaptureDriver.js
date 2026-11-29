@@ -29,7 +29,6 @@ export class CaptureDriver extends EventTarget {
 	#captureFrameCallbackId;
 	#captureDetails;
 	#skippedFrames = 0;
-	#then;
 
 	constructor(config, stream = null) {
 		super();
@@ -86,7 +85,7 @@ export class CaptureDriver extends EventTarget {
 				if (done) break;
 				yield videoFrame;
 			}
-		} catch (err) {
+		} catch (_err) {
 			// do nothing
 		} finally {
 			this.#captureReader.releaseLock();
@@ -94,24 +93,29 @@ export class CaptureDriver extends EventTarget {
 	}
 
 	async #updateCaptureDetails() {
-		let deviceLabel;
 		let trackFps = null;
 
 		try {
 			const track = this.#video.srcObject?.getVideoTracks()[0];
 			trackFps = track.getSettings().frameRate;
-		} catch (err) {
+		} catch (_err) {
 			// ignore 🤷
 		}
 
 		this.#captureDetails = {
 			device: await getDeviceLabel(this.config.device_id),
+			deviceID: this.config.device_id,
 			video: this.#video,
 			videoSize: `${this.#video.videoWidth} x ${this.#video.videoHeight}`,
 			videoFps: trackFps,
 			driverMode: DRIVER_MODE,
 			ocrClass: (await getOcrClass()).name,
 		};
+
+		if (!this.#captureDetails.device) {
+			delete this.#captureDetails.device;
+			delete this.#captureDetails.deviceID;
+		}
 	}
 
 	#stopFrameCapture() {
@@ -197,7 +201,6 @@ export class CaptureDriver extends EventTarget {
 		}
 
 		this.#working = true;
-		this.#then = now;
 
 		performance.clearMarks();
 		performance.clearMeasures();
