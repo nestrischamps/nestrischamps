@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,6 +16,14 @@ const DEFAULT_BRANCH = 'master';
 const TARGET_DIR = path.resolve(REPO_ROOT, 'public/views/stackrabbit');
 const VERSION_FILE = path.join(TARGET_DIR, 'version.json');
 const DEFAULT_EMSDK_DIR = path.join(os.homedir(), '.emsdk');
+const MANAGED_ARTIFACTS = [
+	'wasmRabbit.js',
+	'wasmRabbit.wasm',
+	'wasmRabbit.wasm.gz',
+	'wasmRabbit.wasm.br',
+	'wasmRabbit-worker.js',
+	'version.json',
+];
 
 const IS_WINDOWS = process.platform === 'win32';
 const FALLBACK_WASM_FLAGS = [
@@ -38,6 +47,7 @@ Options:
   --check            Compare local version.json against upstream and exit
   --fail-on-update   With --check, exit 1 if an update is available or unknown
   --force            Rebuild even when local commit already matches upstream
+  --repo <url>       Git repository URL (default: ${STACKRABBIT_REPO})
   --ref <ref>        Upstream branch, tag, or commit SHA (default: ${DEFAULT_BRANCH})
   --src-dir <path>   Build from an existing local StackRabbit checkout
   --emsdk-dir <path> Path to an emsdk installation directory
@@ -52,6 +62,7 @@ function parseArgs(argv) {
 		check: false,
 		failOnUpdate: false,
 		force: false,
+		repo: STACKRABBIT_REPO,
 		ref: DEFAULT_BRANCH,
 		srcDir: null,
 		emsdkDir: null,
@@ -78,6 +89,9 @@ function parseArgs(argv) {
 				break;
 			case '--force':
 				opts.force = true;
+				break;
+			case '--repo':
+				opts.repo = requireValue(arg, i++);
 				break;
 			case '--ref':
 				opts.ref = requireValue(arg, i++);
@@ -144,7 +158,7 @@ function sha256File(filePath) {
 	return hash.digest('hex');
 }
 
-function getUpstreamCommitForRef(ref) {
+function getUpstreamCommitForRef(ref, repo) {
 	if (/^[0-9a-f]{40}$/i.test(ref)) {
 		return ref.toLowerCase();
 	}
@@ -153,7 +167,7 @@ function getUpstreamCommitForRef(ref) {
 		'git',
 		[
 			'ls-remote',
-			STACKRABBIT_REPO,
+			repo,
 			`refs/heads/${ref}`,
 			`refs/tags/${ref}^{}`,
 			`refs/tags/${ref}`,
@@ -162,7 +176,7 @@ function getUpstreamCommitForRef(ref) {
 	).trim();
 
 	if (!output) {
-		throw new Error(`Could not resolve ref "${ref}" on ${STACKRABBIT_REPO}`);
+		throw new Error(`Could not resolve ref "${ref}" on ${repo}`);
 	}
 
 	const lines = output.split(/\r?\n/).map(line => line.split(/\s+/));
@@ -179,9 +193,9 @@ function formatBytes(bytes) {
 
 function checkForUpdates(opts, localVersion) {
 	console.log(
-		`Checking upstream StackRabbit (${STACKRABBIT_REPO}, ref: ${opts.ref})...`
+		`Checking upstream StackRabbit (${opts.repo}, ref: ${opts.ref})...`
 	);
-	const upstreamCommit = getUpstreamCommitForRef(opts.ref);
+	const upstreamCommit = getUpstreamCommitForRef(opts.ref, opts.repo);
 	const localCommit = localVersion?.commit || null;
 
 	console.log(`Local commit:    ${localCommit || 'unknown (no version.json)'}`);
@@ -396,11 +410,11 @@ function buildEmppArgs(srcDir, outputJsPath) {
 	return args;
 }
 
-function checkoutUpstream(ref, cloneDir) {
-	console.log(`Cloning StackRabbit (${ref}) into ${cloneDir}...`);
+function checkoutUpstream(ref, cloneDir, repo) {
+	console.log(`Cloning StackRabbit (${repo} @ ${ref}) into ${cloneDir}...`);
 	if (/^[0-9a-f]{7,40}$/i.test(ref)) {
 		runCommand('git', ['init', cloneDir]);
-		runCommand('git', ['remote', 'add', 'origin', STACKRABBIT_REPO], {
+		runCommand('git', ['remote', 'add', 'origin', repo], {
 			cwd: cloneDir,
 		});
 		const fetchProbe = spawnSync(
@@ -415,15 +429,7 @@ function checkoutUpstream(ref, cloneDir) {
 		return;
 	}
 
-	runCommand('git', [
-		'clone',
-		'--depth',
-		'1',
-		'--branch',
-		ref,
-		STACKRABBIT_REPO,
-		cloneDir,
-	]);
+	runCommand('git', ['clone', '--depth', '1', '--branch', ref, repo, cloneDir]);
 }
 
 function getRepoCommitMetadata(srcDir) {
@@ -440,10 +446,9 @@ function getRepoCommitMetadata(srcDir) {
 }
 
 function backupExistingArtifacts(backupDir) {
-	const files = ['wasmRabbit.js', 'wasmRabbit.wasm', 'version.json'];
 	const backedUp = [];
 
-	for (const name of files) {
+	for (const name of MANAGED_ARTIFACTS) {
 		const src = path.join(TARGET_DIR, name);
 		if (fs.existsSync(src)) {
 			fs.copyFileSync(src, path.join(backupDir, name));
@@ -454,7 +459,7 @@ function backupExistingArtifacts(backupDir) {
 }
 
 function restoreArtifacts(backupDir, backedUp) {
-	for (const name of ['wasmRabbit.js', 'wasmRabbit.wasm', 'version.json']) {
+	for (const name of MANAGED_ARTIFACTS) {
 		const dst = path.join(TARGET_DIR, name);
 		const bak = path.join(backupDir, name);
 		if (backedUp.includes(name) && fs.existsSync(bak)) {
@@ -463,6 +468,18 @@ function restoreArtifacts(backupDir, backedUp) {
 			fs.rmSync(dst, { force: true });
 		}
 	}
+}
+
+function updateWorkerVersion(workerPath, shortCommit) {
+	const pattern = /^(const WASM_RABBIT_VERSION = ')[^']*(';)$/m;
+	const src = fs.readFileSync(workerPath, 'utf8');
+	if (!pattern.test(src)) {
+		throw new Error(
+			`Could not find WASM_RABBIT_VERSION constant in ${workerPath}`
+		);
+	}
+	const updated = src.replace(pattern, `$1${shortCommit}$2`);
+	fs.writeFileSync(workerPath, updated);
 }
 
 function runVerificationSuite() {
@@ -492,7 +509,7 @@ function main() {
 	}
 
 	if (!opts.srcDir && !opts.force && localVersion?.commit) {
-		const upstreamCommit = getUpstreamCommitForRef(opts.ref);
+		const upstreamCommit = getUpstreamCommitForRef(opts.ref, opts.repo);
 		if (localVersion.commit === upstreamCommit) {
 			console.log(
 				`StackRabbit is already up to date at ${upstreamCommit}. Use --force to rebuild anyway.`
@@ -515,7 +532,7 @@ function main() {
 	try {
 		const srcDir = opts.srcDir || cloneDir;
 		if (!opts.srcDir) {
-			checkoutUpstream(opts.ref, cloneDir);
+			checkoutUpstream(opts.ref, cloneDir, opts.repo);
 		} else {
 			console.log(`Using local StackRabbit checkout at ${srcDir}...`);
 		}
@@ -530,6 +547,8 @@ function main() {
 
 		const stagedJs = path.join(stagingDir, 'wasmRabbit.js');
 		const stagedWasm = path.join(stagingDir, 'wasmRabbit.wasm');
+		const stagedWasmGz = path.join(stagingDir, 'wasmRabbit.wasm.gz');
+		const stagedWasmBr = path.join(stagingDir, 'wasmRabbit.wasm.br');
 		const emppArgs = buildEmppArgs(srcDir, stagedJs);
 
 		console.log(`Compiling StackRabbit WASM (${meta.commit.slice(0, 7)})...`);
@@ -544,6 +563,24 @@ function main() {
 				throw new Error(`Expected non-empty build artifact missing: ${file}`);
 			}
 		}
+
+		console.log('Generating pre-compressed .wasm.gz and .wasm.br assets...');
+		const wasmBuf = fs.readFileSync(stagedWasm);
+		fs.writeFileSync(
+			stagedWasmGz,
+			zlib.gzipSync(wasmBuf, { level: zlib.constants.Z_BEST_COMPRESSION })
+		);
+		fs.writeFileSync(
+			stagedWasmBr,
+			zlib.brotliCompressSync(wasmBuf, {
+				params: {
+					[zlib.constants.BROTLI_PARAM_QUALITY]:
+						zlib.constants.BROTLI_MAX_QUALITY,
+				},
+			})
+		);
+
+		const shortCommit = meta.commit.slice(0, 7);
 
 		const upstreamWorkerPath = path.join(
 			srcDir,
@@ -568,13 +605,19 @@ function main() {
 
 		const targetJs = path.join(TARGET_DIR, 'wasmRabbit.js');
 		const targetWasm = path.join(TARGET_DIR, 'wasmRabbit.wasm');
+		const targetWasmGz = path.join(TARGET_DIR, 'wasmRabbit.wasm.gz');
+		const targetWasmBr = path.join(TARGET_DIR, 'wasmRabbit.wasm.br');
+		const targetWorkerJs = path.join(TARGET_DIR, 'wasmRabbit-worker.js');
 
 		try {
 			fs.copyFileSync(stagedJs, targetJs);
 			fs.copyFileSync(stagedWasm, targetWasm);
+			fs.copyFileSync(stagedWasmGz, targetWasmGz);
+			fs.copyFileSync(stagedWasmBr, targetWasmBr);
+			updateWorkerVersion(targetWorkerJs, shortCommit);
 
 			const newVersion = {
-				repo: opts.srcDir ? `local:${opts.srcDir}` : STACKRABBIT_REPO,
+				repo: opts.srcDir ? `local:${opts.srcDir}` : opts.repo,
 				branch: opts.ref,
 				commit: meta.commit,
 				commitDate: meta.commitDate,
@@ -601,6 +644,8 @@ function main() {
 
 		const jsSize = formatBytes(fs.statSync(targetJs).size);
 		const wasmSize = formatBytes(fs.statSync(targetWasm).size);
+		const wasmGzSize = formatBytes(fs.statSync(targetWasmGz).size);
+		const wasmBrSize = formatBytes(fs.statSync(targetWasmBr).size);
 
 		console.log(`
 StackRabbit update complete!
@@ -608,14 +653,17 @@ StackRabbit update complete!
   Updated commit:  ${meta.commit} (${meta.commitDate})
   Commit message:  ${meta.commitMessage}
   Artifacts:
-    - public/views/stackrabbit/wasmRabbit.js   (${jsSize})
-    - public/views/stackrabbit/wasmRabbit.wasm (${wasmSize})
+    - public/views/stackrabbit/wasmRabbit.js      (${jsSize})
+    - public/views/stackrabbit/wasmRabbit.wasm    (${wasmSize})
+    - public/views/stackrabbit/wasmRabbit.wasm.gz (${wasmGzSize})
+    - public/views/stackrabbit/wasmRabbit.wasm.br (${wasmBrSize})
+    - public/views/stackrabbit/wasmRabbit-worker.js (WASM_RABBIT_VERSION = ${shortCommit})
     - public/views/stackrabbit/version.json
 
 Next steps:
   git status
   git diff public/views/stackrabbit/version.json public/views/stackrabbit/wasmRabbit-worker.js
-  git add public/views/stackrabbit/ && git commit -m "deps: upgrade stackrabbit to ${meta.commit.slice(0, 7)}"
+  git add public/views/stackrabbit/ && git commit -m "deps: upgrade stackrabbit to ${shortCommit}"
 `);
 	} finally {
 		fs.rmSync(tempRoot, { recursive: true, force: true });

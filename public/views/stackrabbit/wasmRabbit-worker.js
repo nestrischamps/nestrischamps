@@ -1,5 +1,17 @@
+const WASM_RABBIT_VERSION = 'bef31fa';
+
 var Module = {
 	initialized: false,
+	locateFile: (path, scriptDirectory) => {
+		const fullPath = scriptDirectory + path;
+		if (
+			scriptDirectory.startsWith('http://') ||
+			scriptDirectory.startsWith('https://')
+		) {
+			return `${fullPath}?v=${WASM_RABBIT_VERSION}`;
+		}
+		return fullPath;
+	},
 	onRuntimeInitialized: () => {
 		console.log('onRuntimeInitialized');
 		Module.initialized = true;
@@ -105,4 +117,4 @@ function workerInit() {
 	self.onmessage = handle_message;
 }
 
-importScripts('./wasmRabbit.js');
+importScripts(`./wasmRabbit.js?v=${WASM_RABBIT_VERSION}`);

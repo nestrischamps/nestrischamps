@@ -1,10 +1,10 @@
 {
-	"repo": "https://github.com/GregoryCannon/StackRabbit.git",
-	"branch": "master",
-	"commit": "a1d0cb7ade5c77c18cf32398a1184e41dec88d70",
-	"commitDate": "2026-11-22T17:20:10-07:00",
-	"commitMessage": "Placement debugging (add draw mode)",
+	"repo": "https://github.com/timotheeg/StackRabbit.git",
+	"branch": "perf/canonical-sequences-uint8",
+	"commit": "bef31fa94f6bfa3c91eea9d37f153e34854b2073",
+	"commitDate": "2026-11-29T19:16:29+08:00",
+	"commitMessage": "Store canonical and exhaustive piece sequences as uint8_t instead of int",
 	"upstreamWorkerSha256": "2cd6c55e6b94c8eff5434594aea0654dfb53a7693480c651774a6963640048e8",
 	"emscriptenVersion": "emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 7.0.1 (ac0578743420bcbe9a4f77d0b6599c25f8d43702)",
-	"builtAt": "2026-11-29T10:28:38.647Z"
+	"builtAt": "2026-11-29T11:30:30.003Z"
 }

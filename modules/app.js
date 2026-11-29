@@ -1,6 +1,7 @@
 import express from 'express';
 import middlewares from './middlewares.js';
 import cors from 'cors';
+import { createWasmStaticMiddleware } from './wasm_static.js';
 
 // crude way to prevent crashes
 // not recommended since application is now in an undefined state
@@ -50,6 +51,7 @@ app.use((req, res, next) => {
 	next();
 });
 
+app.use(createWasmStaticMiddleware());
 app.use(express.static('public'));
 app.use(middlewares.sessionMiddleware);
 
