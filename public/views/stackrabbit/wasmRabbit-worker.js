@@ -26,49 +26,61 @@ function getStackRabbitArgString(args) {
 			? Math.pow(7, args.playoutLength)
 			: args.playoutCount;
 	const currentPieceIndex = SR_PIECES_INDEXES[args.currentPiece];
-	// eslint-disable-next-line no-prototype-builtins -- Safe here as SR_PIECES_INDEXES is a local constant literal
-	const nextPieceIndex = SR_PIECES_INDEXES.hasOwnProperty(args.nextPiece)
+	const nextPieceIndex = Object.prototype.hasOwnProperty.call(
+		SR_PIECES_INDEXES,
+		args.nextPiece
+	)
 		? SR_PIECES_INDEXES[args.nextPiece]
 		: -1;
 
+	// Optional second board (player's resulting board), e.g. for rateMove or
+	// getTopMoves to include the player's move even if outside the top N.
+	const boardPrefix = args.secondBoard
+		? args.board + DELIM + args.secondBoard
+		: args.board;
+
 	const fieldsToJoin = [
-		args.board,
+		boardPrefix,
 		args.level,
 		args.lines,
 		currentPieceIndex,
 		nextPieceIndex,
-		args.inputFrameTimeline,
+		args.inputFrameTimeline.replace(/-/g, '.'),
 		playoutCount,
 		args.playoutLength,
+		args.pruningBreadth ?? 12,
+		args.aggressionLevel ?? 'safe',
+		args.dasCharge ?? -1,
 	];
 
 	return fieldsToJoin.join(DELIM) + DELIM; // The C++ parsing requires an extra delimiter at the end.
 }
 
+function parseResult(rawRes) {
+	if (typeof rawRes === 'string' && rawRes.startsWith('Error:')) {
+		throw new Error(rawRes);
+	}
+	return JSON.parse(rawRes);
+}
+
 // supported methods
 const API = {
 	getLockValueLookup: args => {
-		const rawRes = Module.getLockValueLookup(getStackRabbitArgString(args));
-		return JSON.parse(rawRes);
+		return parseResult(
+			Module.getLockValueLookup(getStackRabbitArgString(args))
+		);
 	},
 	getMove: args => {
-		const rawRes = Module.getMove(getStackRabbitArgString(args));
-		return JSON.parse(rawRes);
+		return parseResult(Module.getMove(getStackRabbitArgString(args)));
 	},
 	getTopMoves: args => {
-		const rawRes = Module.getTopMoves(getStackRabbitArgString(args));
-		return JSON.parse(rawRes);
+		return parseResult(Module.getTopMoves(getStackRabbitArgString(args)));
 	},
 	getTopMovesHybrid: args => {
-		const rawRes = Module.getTopMovesHybrid(getStackRabbitArgString(args));
-		return JSON.parse(rawRes);
+		return parseResult(Module.getTopMovesHybrid(getStackRabbitArgString(args)));
 	},
 	rateMove: args => {
-		// dirty trick to account for second board
-		args.board += DELIM + args.secondBoard;
-
-		const rawRes = Module.rateMove(getStackRabbitArgString(args));
-		return JSON.parse(rawRes);
+		return parseResult(Module.rateMove(getStackRabbitArgString(args)));
 	},
 };
 
