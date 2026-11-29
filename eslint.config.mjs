@@ -1,17 +1,8 @@
 import { defineConfig } from 'eslint/config';
 import globals from 'globals';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import js from '@eslint/js';
-import { FlatCompat } from '@eslint/eslintrc';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const compat = new FlatCompat({
-	baseDirectory: __dirname,
-	recommendedConfig: js.configs.recommended,
-	allConfig: js.configs.all,
-});
+import pluginJest from 'eslint-plugin-jest';
+import eslintConfigPrettier from 'eslint-config-prettier/flat';
 
 const rules = {
 	'no-unused-vars': [
@@ -37,11 +28,11 @@ export default defineConfig([
 	// Backend config
 	{
 		ignores: ['public/**'],
-		extends: compat.extends(
-			'eslint:recommended',
-			'plugin:jest/recommended',
-			'prettier'
-		),
+		extends: [
+			js.configs.recommended,
+			pluginJest.configs['flat/recommended'],
+			eslintConfigPrettier,
+		],
 
 		languageOptions: {
 			globals: {
@@ -67,11 +58,11 @@ export default defineConfig([
 			'public/emu/**', // TODO: split better imported files versus NTC-owned files
 			'public/views/stackrabbit/wasmRabbit.js',
 		],
-		extends: compat.extends(
-			'eslint:recommended',
-			'plugin:jest/recommended',
-			'prettier'
-		),
+		extends: [
+			js.configs.recommended,
+			pluginJest.configs['flat/recommended'],
+			eslintConfigPrettier,
+		],
 		languageOptions: {
 			globals: {
 				...globals.browser,
