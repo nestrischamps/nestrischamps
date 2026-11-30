@@ -1,6 +1,8 @@
 // note: this needs the ram reader patch to work
 // see forked branch at https://github.com/timotheeg/rustico/tree/memory_access
-importScripts('./rustico_wasm.js');
+const RUSTICO_WASM_VERSION = '8605945';
+
+importScripts(`./rustico_wasm.js?v=${RUSTICO_WASM_VERSION}`);
 
 const {
 	wasm_init,
@@ -186,4 +188,6 @@ worker_init = function () {
 	self.onmessage = handle_message;
 };
 
-wasm_bindgen('./rustico_wasm_bg.wasm').then(worker_init);
+wasm_bindgen(`./rustico_wasm_bg.wasm?v=${RUSTICO_WASM_VERSION}`).then(
+	worker_init
+);

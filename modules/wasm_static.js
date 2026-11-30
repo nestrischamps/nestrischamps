@@ -22,9 +22,11 @@ export function createWasmStaticMiddleware(publicDir = path.resolve('public')) {
 		}
 
 		const isWasm = decodedPath.endsWith('.wasm');
-		const isStackRabbitAsset =
-			isWasm || decodedPath.startsWith('/views/stackrabbit/');
-		if (!isStackRabbitAsset || !fs.existsSync(absPath)) {
+		const isVersionedAsset =
+			isWasm ||
+			decodedPath.startsWith('/views/stackrabbit/') ||
+			decodedPath.startsWith('/emu/');
+		if (!isVersionedAsset || !fs.existsSync(absPath)) {
 			return next();
 		}
 
