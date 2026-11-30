@@ -1,6 +1,7 @@
 import { Player } from './Player.js';
 
 import EDGameTracker from './EDGameTracker.js';
+import { decodeEDPacket } from './MemoryFrame.js';
 
 export class EverdrivePlayer extends Player {
 	constructor(config, num = null) {
@@ -13,6 +14,6 @@ export class EverdrivePlayer extends Player {
 	}
 
 	processFrame(frameBuffer) {
-		return this.gameTracker.processFrame(frameBuffer);
+		return this.gameTracker.processFrame(decodeEDPacket(frameBuffer));
 	}
 }

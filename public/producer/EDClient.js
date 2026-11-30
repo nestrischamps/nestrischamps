@@ -1,23 +1,89 @@
 // Request and report Data as-is
 // Handle errors and reconnections
+import { readEDFrameCounter } from './MemoryFrame.js';
 
-const EVERDRIVE_N8_PRO = { usbVendorId: 0x483, usbProductId: 0x5740 };
+const EVERDRIVE_N8_PRO = { usbVendorId: 0x0483, usbProductId: 0x5740 };
+const GYMP2_USB = { usbVendorId: 0x1a86, usbProductId: 0x7523 };
+export const SPP_SERVICE_CLASS_ID = '00001101-0000-1000-8000-00805f9b34fb';
+
+export const SERIAL_DEVICE_PROFILES = {
+	everdrive: {
+		id: 'everdrive',
+		device: 'EverDrive N8 PRO',
+		mode: 'everdrive',
+		label: 'EverDrive N8 Pro - Direct USB Capture',
+		filter: EVERDRIVE_N8_PRO,
+		matchPort: info =>
+			info.usbVendorId === EVERDRIVE_N8_PRO.usbVendorId &&
+			info.usbProductId === EVERDRIVE_N8_PRO.usbProductId,
+		baudRate: 115200,
+		bufferSize: 8192,
+		releaseControlSignals: false,
+		openRetries: 1,
+		verifyTimeoutMs: 500,
+		verifyAttempts: 10,
+		probeGymP2Info: false,
+	},
+	gymp2_usb: {
+		id: 'gymp2_usb',
+		device: 'GymP2 (USB)',
+		mode: 'gymp2_usb',
+		label: 'GymP2 - Direct USB Capture',
+		filter: GYMP2_USB,
+		matchPort: info =>
+			info.usbVendorId === GYMP2_USB.usbVendorId &&
+			info.usbProductId === GYMP2_USB.usbProductId,
+		baudRate: 460800,
+		bufferSize: 8192,
+		releaseControlSignals: true,
+		openRetries: 1,
+		verifyTimeoutMs: 400,
+		verifyAttempts: 20,
+		probeGymP2Info: true,
+	},
+	gymp2_bt: {
+		id: 'gymp2_bt',
+		device: 'GymP2 (Bluetooth)',
+		mode: 'gymp2_bt',
+		label: 'GymP2 - Bluetooth Capture',
+		filter: { bluetoothServiceClassId: SPP_SERVICE_CLASS_ID },
+		matchPort: info => {
+			const id = info.bluetoothServiceClassId;
+			return (
+				id === 0x1101 ||
+				(typeof id === 'string' && id.toLowerCase() === SPP_SERVICE_CLASS_ID)
+			);
+		},
+		baudRate: 115200,
+		bufferSize: 8192,
+		releaseControlSignals: false,
+		openRetries: 3,
+		verifyTimeoutMs: 500,
+		verifyAttempts: 16,
+		probeGymP2Info: true,
+	},
+};
+
+export function isSerialDeviceId(deviceId) {
+	return Boolean(deviceId && Object.hasOwn(SERIAL_DEVICE_PROFILES, deviceId));
+}
+
 const EVERDRIVE_CMD_GET_STATUS = 0x10;
 const EVERDRIVE_CMD_MEM_WR = 0x1a;
 const EVERDRIVE_CMD_SEND_STATS = 0x42;
 const EVERDRIVE_ADDR_FIFO = 0x1810000;
+const GYMP2_CMD_INFO = 0xf3;
 const GAME_FRAME_SIZE = 237;
 const EVERDRIVE_TAIL = [0x00, 0xa5];
 const GAME_FRAME_TAIL = [0xaa, 0xaa];
-const ED_MAX_READ_ATTEMPTS = 10;
 
-const EVERDRIVE_BUFFER_SIZE = 8192;
 const MAX_BUFFERED_BYTES = 8192;
-const VERIFY_TIMEOUT_MS = 500;
 const FRAME_TIMEOUT_MS = 1000;
+const INFO_TIMEOUT_MS = 300;
 const DRAIN_IDLE_MS = 30;
 const DRAIN_MAX_MS = 150;
 const RETRY_DELAY_MS = 250;
+const OPEN_RETRY_DELAY_MS = 500;
 
 function getEDCommandHeader(command) {
 	// prettier-ignore
@@ -32,6 +98,11 @@ function getEDCommandHeader(command) {
 const GET_STATUS_CMD = new Uint8Array(
 	getEDCommandHeader(EVERDRIVE_CMD_GET_STATUS)
 );
+
+const GYMP2_INFO_CMD = new Uint8Array([
+	...getEDCommandHeader(GYMP2_CMD_INFO),
+	0x00,
+]);
 
 // ref: https://github.com/zohassadar/EDN8-PRO/blob/nestrischamps/edlink-n8/edlink-n8/Edio.cs#L622
 const SEND_STATS_CMD = new Uint8Array([
@@ -80,28 +151,35 @@ function findTail(buf, tail) {
 	return -1;
 }
 
-export async function getEDSerialPort() {
-	let serialPort;
+export async function getSerialPort(
+	deviceId = 'everdrive',
+	{ allowPrompt = true, serial = globalThis.navigator?.serial } = {}
+) {
+	if (!serial) {
+		throw new Error('Web Serial API is not available');
+	}
 
-	const ports = await navigator.serial.getPorts();
+	const profile =
+		SERIAL_DEVICE_PROFILES[deviceId] ?? SERIAL_DEVICE_PROFILES.everdrive;
+
+	const ports = await serial.getPorts();
 
 	if (ports.length) {
-		serialPort = ports.find(port => {
-			const { usbProductId, usbVendorId } = port.getInfo();
-			return (
-				usbVendorId === EVERDRIVE_N8_PRO.usbVendorId &&
-				usbProductId === EVERDRIVE_N8_PRO.usbProductId
-			);
-		});
-
+		const serialPort = ports.find(port => profile.matchPort(port.getInfo()));
 		if (serialPort) return serialPort;
 	}
 
-	serialPort = await navigator.serial.requestPort({
-		filters: [EVERDRIVE_N8_PRO],
-	});
+	if (!allowPrompt) {
+		return null;
+	}
 
-	if (serialPort) return serialPort;
+	return serial.requestPort({
+		filters: [profile.filter],
+	});
+}
+
+export async function getEDSerialPort() {
+	return getSerialPort('everdrive');
 }
 
 /**
@@ -221,6 +299,24 @@ export class SerialByteReader {
 		}
 	}
 
+	async readBytes(count, timeoutMs = FRAME_TIMEOUT_MS) {
+		if (count <= 0) {
+			return new Uint8Array(0);
+		}
+		const deadline = performance.now() + timeoutMs;
+
+		if (this.#buf.length < count) {
+			await this.#waitForBytes(count, deadline);
+			if (this.#buf.length < count) {
+				throw new Error('Serial port closed while reading bytes');
+			}
+		}
+
+		const chunk = this.#buf.slice(0, count);
+		this.#buf = this.#buf.slice(count);
+		return chunk;
+	}
+
 	async readPacket(expectedLength, tail, timeoutMs = FRAME_TIMEOUT_MS) {
 		const deadline = performance.now() + timeoutMs;
 
@@ -280,38 +376,52 @@ export class SerialByteReader {
 }
 
 export default class EDClient extends EventTarget {
+	#profile;
 	#captureDetails = null;
 	#previousFrameTime;
 	#previousFrameCounter = null;
 	#running = false;
-	#getPort;
+	#customGetPort;
+	#pendingPort = null;
 	#verifyTimeoutMs;
+	#verifyAttempts;
 	#frameTimeoutMs;
+	#infoTimeoutMs;
 	#drainIdleMs;
 	#drainMaxMs;
 	#retryDelayMs;
+	#openRetryDelayMs;
 	#serial;
 	#loopPromise = null;
 
 	constructor(frameRate, options = {}) {
 		super();
 
+		this.#profile =
+			SERIAL_DEVICE_PROFILES[options.deviceId] ??
+			SERIAL_DEVICE_PROFILES.everdrive;
+
 		this.frameDuration = 1000 / frameRate;
 		this.requestFrameFromEverDrive = this.requestFrameFromEverDrive.bind(this);
 
 		this.#captureDetails = {
-			device: 'EverDrive N8 PRO',
-			mode: 'everdrive',
+			device: this.#profile.device,
+			mode: this.#profile.mode,
 			frameRate: frameRate,
 			frameMs: this.frameDuration,
 		};
 
-		this.#getPort = options.getPort ?? getEDSerialPort;
-		this.#verifyTimeoutMs = options.verifyTimeoutMs ?? VERIFY_TIMEOUT_MS;
+		this.#customGetPort = options.getPort ?? null;
+		this.#verifyTimeoutMs =
+			options.verifyTimeoutMs ?? this.#profile.verifyTimeoutMs;
+		this.#verifyAttempts =
+			options.verifyAttempts ?? this.#profile.verifyAttempts;
 		this.#frameTimeoutMs = options.frameTimeoutMs ?? FRAME_TIMEOUT_MS;
+		this.#infoTimeoutMs = options.infoTimeoutMs ?? INFO_TIMEOUT_MS;
 		this.#drainIdleMs = options.drainIdleMs ?? DRAIN_IDLE_MS;
 		this.#drainMaxMs = options.drainMaxMs ?? DRAIN_MAX_MS;
 		this.#retryDelayMs = options.retryDelayMs ?? RETRY_DELAY_MS;
+		this.#openRetryDelayMs = options.openRetryDelayMs ?? OPEN_RETRY_DELAY_MS;
 		this.#serial =
 			options.serial === undefined
 				? globalThis.navigator?.serial
@@ -380,6 +490,24 @@ export default class EDClient extends EventTarget {
 		}
 	}
 
+	async requestPortAndStart() {
+		try {
+			const port = await getSerialPort(this.#profile.id, {
+				allowPrompt: true,
+				serial: this.#serial,
+			});
+			if (!port) return false;
+			this.#pendingPort = port;
+			if (!this.#running) {
+				this.init();
+			}
+			return true;
+		} catch (err) {
+			console.error(`Failed to acquire serial port: ${err.message || err}`);
+			return false;
+		}
+	}
+
 	async #cleanupConnection({ closePort = false } = {}) {
 		const conn = this.everdrive;
 		if (!conn) return;
@@ -402,32 +530,139 @@ export default class EDClient extends EventTarget {
 		}
 	}
 
+	async #acquirePort() {
+		if (this.#pendingPort) {
+			const port = this.#pendingPort;
+			this.#pendingPort = null;
+			return port;
+		}
+
+		if (this.#customGetPort) {
+			return await this.#customGetPort();
+		}
+
+		const hasUserActivation = globalThis.navigator?.userActivation?.isActive;
+		if (hasUserActivation === false) {
+			const port = await getSerialPort(this.#profile.id, {
+				allowPrompt: false,
+				serial: this.#serial,
+			});
+			if (!port) {
+				this.dispatchEvent(
+					new CustomEvent('port_needed', {
+						detail: { profile: this.#profile },
+					})
+				);
+				return null;
+			}
+			return port;
+		}
+
+		return await getSerialPort(this.#profile.id, {
+			allowPrompt: true,
+			serial: this.#serial,
+		});
+	}
+
+	async #openPort(port) {
+		const maxAttempts = this.#profile.openRetries;
+		for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+			try {
+				await port.open({
+					baudRate: this.#profile.baudRate,
+					bufferSize: this.#profile.bufferSize,
+				});
+				return true;
+			} catch (err) {
+				if (err.name === 'InvalidStateError') {
+					console.warn(err);
+					return true;
+				}
+				if (attempt < maxAttempts) {
+					console.warn(
+						`Failed to open ${this.#profile.device} port (attempt ${attempt}/${maxAttempts}): ${err.message}`
+					);
+					if (this.#openRetryDelayMs > 0) {
+						await sleep(this.#openRetryDelayMs);
+					}
+					continue;
+				}
+				console.error(
+					`Failed to open ${this.#profile.device} serial port: ${err.message}`
+				);
+				return false;
+			}
+		}
+		return false;
+	}
+
+	async probeGymP2Info(byteReader, writer) {
+		try {
+			await writer.write(GYMP2_INFO_CMD);
+			const header = await byteReader.readBytes(6, this.#infoTimeoutMs);
+			// Response tag is "GP2I" followed by uint16 little-endian payload length
+			if (
+				header[0] !== 0x47 ||
+				header[1] !== 0x50 ||
+				header[2] !== 0x32 ||
+				header[3] !== 0x49
+			) {
+				await byteReader
+					.drain(this.#drainIdleMs, this.#drainMaxMs)
+					.catch(() => {});
+				return null;
+			}
+			const len = header[4] | (header[5] << 8);
+			if (len <= 0 || len > 256) {
+				await byteReader
+					.drain(this.#drainIdleMs, this.#drainMaxMs)
+					.catch(() => {});
+				return null;
+			}
+			const payload = await byteReader.readBytes(len, this.#infoTimeoutMs);
+			return new TextDecoder().decode(payload).trim() || null;
+		} catch {
+			await byteReader
+				.drain(this.#drainIdleMs, this.#drainMaxMs)
+				.catch(() => {});
+			return null;
+		}
+	}
+
 	async getEverDrive() {
 		let port;
 		try {
-			port = await this.#getPort();
+			port = await this.#acquirePort();
 		} catch (err) {
-			console.error(`Failed to acquire EverDrive serial port: ${err.message}`);
+			if (err.name === 'SecurityError') {
+				this.dispatchEvent(
+					new CustomEvent('port_needed', {
+						detail: { profile: this.#profile },
+					})
+				);
+			}
+			console.error(
+				`Failed to acquire ${this.#profile.device} serial port: ${err.message}`
+			);
 			return null;
 		}
 
 		if (!port) {
-			console.error('No everdrive found');
+			console.error(`No ${this.#profile.device} found`);
 			return null;
 		}
 
-		try {
-			await port.open({
-				baudRate: 115200,
-				bufferSize: EVERDRIVE_BUFFER_SIZE,
-			});
-		} catch (err) {
-			if (err.name === 'InvalidStateError') {
-				console.warn(err);
-			} else {
-				console.error(`Failed to open EverDrive serial port: ${err.message}`);
-				return null;
-			}
+		if (!(await this.#openPort(port))) {
+			return null;
+		}
+
+		if (
+			this.#profile.releaseControlSignals &&
+			typeof port.setSignals === 'function'
+		) {
+			await port
+				.setSignals({ dataTerminalReady: false, requestToSend: false })
+				.catch(() => {});
 		}
 
 		const byteReader = new SerialByteReader(port.readable.getReader());
@@ -436,11 +671,27 @@ export default class EDClient extends EventTarget {
 		try {
 			await byteReader.drain(this.#drainIdleMs, this.#drainMaxMs);
 			if (await this.verifyEDPort(byteReader, writer)) {
+				// Flush any extra status reply that arrived after boot/retry
+				await byteReader
+					.drain(this.#drainIdleMs, this.#drainMaxMs)
+					.catch(() => {});
+
+				if (this.#profile.probeGymP2Info) {
+					const fwInfo = await this.probeGymP2Info(byteReader, writer);
+					if (fwInfo) {
+						this.#captureDetails = {
+							...this.#captureDetails,
+							firmware: fwInfo,
+						};
+						console.log(`GymP2 firmware: ${fwInfo}`);
+					}
+				}
+
 				let disconnectHandler = null;
 				if (this.#serial) {
 					disconnectHandler = event => {
 						if (event.target === port) {
-							console.warn('EverDrive disconnected');
+							console.warn(`${this.#profile.device} disconnected`);
 							this.#previousFrameCounter = null;
 							this.#cleanupConnection({ closePort: false });
 						}
@@ -456,7 +707,9 @@ export default class EDClient extends EventTarget {
 				};
 			}
 		} catch (err) {
-			console.error(`Error verifying EverDrive port: ${err.message}`);
+			console.error(
+				`Error verifying ${this.#profile.device} port: ${err.message}`
+			);
 		}
 
 		await byteReader.close();
@@ -467,9 +720,9 @@ export default class EDClient extends EventTarget {
 	}
 
 	async verifyEDPort(byteReader, writer) {
-		// verify we have a real everdrive by sending a GET_STATUS command
+		// verify we have a real everdrive / GymP2 dongle by sending a GET_STATUS command
 		// (expecting [0x00, 0xA5] as response)
-		for (let attempt = ED_MAX_READ_ATTEMPTS; attempt--;) {
+		for (let attempt = this.#verifyAttempts; attempt--;) {
 			await writer.write(GET_STATUS_CMD);
 			try {
 				await byteReader.readPacket(
@@ -487,7 +740,7 @@ export default class EDClient extends EventTarget {
 			}
 		}
 
-		console.error(`Max attempts ${ED_MAX_READ_ATTEMPTS} reached`);
+		console.error(`Max attempts ${this.#verifyAttempts} reached`);
 		return false;
 	}
 
@@ -526,9 +779,7 @@ export default class EDClient extends EventTarget {
 		);
 		performance.measure('edlink_total', 'edlink_comm_start', 'edlink_read_end');
 
-		// inspect data to evaluate if there are skipped frames
-		// kinda dirty because now the edclient knows the data format :(
-		const frameCounter = (frame[19] << 8) | frame[18];
+		const frameCounter = readEDFrameCounter(frame);
 
 		let skipped = 0;
 		if (this.#previousFrameCounter !== null) {

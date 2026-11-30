@@ -9,16 +9,18 @@ import { hasConfig, loadConfig } from './ConfigUtils.js';
 
 import { CaptureDriver } from './CaptureDriver.js';
 import { OcrPlayer } from './OcrPlayer.js';
-import EDClient from './EDClient.js'; // is the EDDriver!
+import EDClient, { isSerialDeviceId } from './EDClient.js'; // is the EDDriver!
 import { EverdrivePlayer } from './EverdrivePlayer.js';
 
 function initEverDriveCapture(config) {
-	console.log('initEverDriveCapture');
+	console.log('initEverDriveCapture', config.device_id);
 
 	const capture = document.createElement('ntc-capture');
 	document.body.prepend(capture);
 
-	const edClient = new EDClient(config.frame_rate || 60);
+	const edClient = new EDClient(config.frame_rate || 60, {
+		deviceId: config.device_id,
+	});
 	const player = new EverdrivePlayer(config);
 
 	edClient.addEventListener('frame', event => {
@@ -73,7 +75,7 @@ async function initOCRCapture(config, tabToOpen, stream) {
 async function initFromConfig(tabToOpen, stream = null) {
 	const config = await loadConfig();
 
-	if (config.device_id === 'everdrive') {
+	if (isSerialDeviceId(config.device_id)) {
 		initEverDriveCapture(config);
 	} else if (config.mode === 'multiviewer') {
 		initMultiViewerCapture(config);

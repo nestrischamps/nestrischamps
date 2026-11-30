@@ -1,4 +1,5 @@
 import QueryString from '/js/QueryString.js';
+import { isSerialDeviceId } from './EDClient.js';
 
 export const CAP_TYPE = (value =>
 	/^(pal|ntsc)$/.test(value) ? value : 'ntsc')(QueryString.get('captype'));
@@ -52,7 +53,7 @@ export function logStreamDetails(stream) {
 }
 
 export async function getStream(config) {
-	if (config.device_id === 'everdrive' || !config.device_id) {
+	if (isSerialDeviceId(config.device_id) || !config.device_id) {
 		throw new Error(`getSream(): Unexpected device id`);
 	}
 

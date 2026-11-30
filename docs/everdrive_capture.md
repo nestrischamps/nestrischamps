@@ -1,29 +1,43 @@
-# EverDrive N8 Pro Direct USB Capture
+# EverDrive N8 Pro & GymP2 Direct Capture
 
-NestrisChamps supports capturing game frames directly from an **EverDrive N8 Pro** over USB using the Web Serial API, avoiding the need for a capture card or OCR calibration.
+NestrisChamps supports capturing game frames directly from an **EverDrive N8 Pro** over USB or from a **GymP2** controller-port dongle over USB or Bluetooth using the Web Serial API, avoiding the need for a capture card or OCR calibration.
 
 ---
 
 ## Requirements
 
-- **Hardware**: EverDrive N8 Pro connected to your computer via USB (USB VID `0x0483`, PID `0x5740`).
+- **Hardware (choose one)**:
+  - **EverDrive N8 Pro** connected to your computer via USB (USB VID `0x0483`, PID `0x5740`).
+  - **GymP2 (USB)**: ESP32 dongle (CH340 USB-serial, VID `0x1a86`, PID `0x7523`, opened at `460800` baud) wired to NES controller port 2.
+  - **GymP2 (Bluetooth)**: GymP2 ESP32 dongle paired with your computer over Bluetooth Classic Serial Port Profile (SPP UUID `00001101-0000-1000-8000-00805f9b34fb`).
 - **Browser**: A Chromium-based browser with Web Serial support (`'serial' in navigator`, e.g. Chrome or Edge).
-- **Mode**: Single-player capture only (multiviewer mode does not use EverDrive capture).
-- **ROM**: A clean NTSC NES Tetris ROM patched with the NestrisChamps-compatible TetrisGYM EverDrive patch.
+- **Mode**: Single-player capture only (multiviewer mode does not use direct serial capture).
+- **ROM**: A clean NTSC NES Tetris ROM patched with the NestrisChamps-compatible TetrisGYM EverDrive patch (or the GymP2 TetrisGYM build for GymP2).
 
 ---
 
 ## User Setup
 
+### EverDrive N8 Pro (USB)
+
 1. Download the BPS patch from [`public/producer/ed2ntc251013.bps`](/producer/ed2ntc251013.bps) (available in the Producer wizard via the **Download ROM patch & setup info** link under **Capture Method / Device**).
 2. Patch a clean NTSC NES Tetris ROM using [RomPatcher.js](https://www.marcrobledo.com/RomPatcher.js).
 3. Copy the patched ROM onto your EverDrive N8 Pro SD card and boot it on your console.
 4. Connect the EverDrive N8 Pro to your computer via USB.
-5. Open the NestrisChamps producer page, select **Everdrive N8 Pro - Direct USB Capture** in **Capture Method / Device**, and grant access to the serial device when prompted.
+5. Open the NestrisChamps producer page, select **EverDrive N8 Pro - Direct USB Capture** in **Capture Method / Device**, and grant access to the serial device when prompted.
+
+### GymP2 (USB & Bluetooth)
+
+NestrisChamps supports GymP2 natively—the external GymP2 Chrome extension shim is **no longer required** (disable or remove it before using native GymP2 capture so it does not rewrite port IDs).
+
+1. Flash the GymP2 TetrisGYM ROM and the GymP2 ESP32 dongle firmware.
+2. **USB**: Connect the dongle via USB, open the Producer page, and choose **GymP2 - Direct USB Capture**.
+3. **Bluetooth**: Pair **GymP2** in your operating system's Bluetooth settings first, open the Producer page, and choose **GymP2 - Bluetooth Capture**.
+4. Grant access to the dongle's serial port when prompted. If browser permissions are later reset or the port changes, click **Select Port** in the capture banner to reconnect.
 
 ---
 
-## Building or Updating the Patch from Source
+## Building or Updating the EverDrive Patch from Source
 
 The NestrisChamps-compatible EverDrive TetrisGYM patch lives in [`kirjavascript/TetrisGYM`](https://github.com/kirjavascript/TetrisGYM) on the `ed2ntc` branch. The currently bundled patch (`ed2ntc251013.bps`) corresponds to commit [`2ee85606e45eea749570a855fa66bcf357917917`](https://github.com/kirjavascript/TetrisGYM/tree/2ee85606e45eea749570a855fa66bcf357917917).
 

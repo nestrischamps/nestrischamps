@@ -1,6 +1,7 @@
 import QueryString from '/js/QueryString.js';
 import BinaryFrame from '/js/BinaryFrame.js';
 import { getPalette } from './palettes.js';
+import { isSerialDeviceId } from './EDClient.js';
 
 const OLD_CONFIG_NAME = 'config_v2';
 
@@ -23,7 +24,7 @@ export function hasConfig() {
 	try {
 		const parsed = JSON.parse(maybeConfig);
 
-		if (parsed?.device_id === 'everdrive') return true;
+		if (isSerialDeviceId(parsed?.device_id)) return true;
 
 		// TODO validate config
 		if (parsed.mode === 'multiviewer') return true;
@@ -78,6 +79,12 @@ export async function loadConfig() {
 					parsed.save();
 				};
 			}
+		} else if (isSerialDeviceId(parsed.device_id)) {
+			parsed.game_type ??= BinaryFrame.GAME_TYPE.CLASSIC;
+			parsed.tasks ??= {};
+			parsed.save = function () {
+				saveConfig(this);
+			};
 		} else {
 			if (!Object.hasOwn(parsed, 'game_type')) {
 				parsed.game_type = getGameTypeFromTasks(parsed.tasks);
