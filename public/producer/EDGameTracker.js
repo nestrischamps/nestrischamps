@@ -248,6 +248,7 @@ export default class EDGameTracker extends EventTarget {
 				prev?.gameStart != null &&
 				mem.gameStart !== prev.gameStart;
 			const isEnteringGame =
+				this.gameid === 0 ||
 				!prev ||
 				prev.gameMode !== GAME_MODE.PLAY ||
 				prev.gameModeState <= GAME_MODE_STATE.INIT_STATE ||

@@ -399,4 +399,41 @@ describe('EDGameTracker', () => {
 		expect(frames[0].gameid).toBe(1);
 		expect(frames[1].gameid).toBe(2);
 	});
+
+	it('does not emit active gameid 0 frames when connecting while already paused mid-game', () => {
+		const tracker = new EDGameTracker();
+
+		const frames = captureFrames(tracker, [
+			// Connect while already paused mid-game (40 pieces played)
+			makeMemState({
+				gameModeState: GAME_MODE_STATE.PAUSE,
+				T: 20,
+				I: 20,
+				score: 50000,
+				frameCounter: 1,
+			}),
+			// Unpause mid-game -> must still ignore until a fresh game starts
+			makeMemState({
+				gameModeState: GAME_MODE_STATE.PLAYING,
+				T: 20,
+				I: 20,
+				score: 50000,
+				frameCounter: 2,
+			}),
+			// Fresh game starts with 1 piece -> gameid becomes 1
+			makeMemState({
+				gameModeState: GAME_MODE_STATE.PLAYING,
+				T: 1,
+				I: 0,
+				score: 0,
+				frameCounter: 3,
+			}),
+		]);
+
+		expect(frames[0].score).toBeNull();
+		expect(frames[0].gameid).toBe(0);
+		expect(frames[1]).toBeNull();
+		expect(frames[2].gameid).toBe(1);
+		expect(frames[2].score).toBe(0);
+	});
 });
