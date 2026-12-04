@@ -471,7 +471,7 @@ export default class EDClient extends EventTarget {
 						.drain(this.#drainIdleMs, this.#drainMaxMs)
 						.catch(() => {});
 				} else {
-					await this.#cleanupConnection({ closePort: false });
+					await this.#cleanupConnection();
 				}
 
 				if (this.#running && this.#retryDelayMs > 0) {
@@ -483,7 +483,7 @@ export default class EDClient extends EventTarget {
 
 	async stop() {
 		this.#running = false;
-		await this.#cleanupConnection({ closePort: true });
+		await this.#cleanupConnection();
 		if (this.#loopPromise) {
 			await this.#loopPromise.catch(() => {});
 			this.#loopPromise = null;
@@ -508,7 +508,7 @@ export default class EDClient extends EventTarget {
 		}
 	}
 
-	async #cleanupConnection({ closePort = false } = {}) {
+	async #cleanupConnection() {
 		const conn = this.everdrive;
 		if (!conn) return;
 		this.everdrive = null;
@@ -523,11 +523,9 @@ export default class EDClient extends EventTarget {
 		try {
 			conn.writer.releaseLock();
 		} catch {}
-		if (closePort) {
-			try {
-				await conn.port.close();
-			} catch {}
-		}
+		try {
+			await conn.port.close();
+		} catch {}
 	}
 
 	async #acquirePort() {
@@ -665,6 +663,14 @@ export default class EDClient extends EventTarget {
 				.catch(() => {});
 		}
 
+		if (!port.readable || !port.writable) {
+			console.error(`${this.#profile.device} serial port streams unavailable`);
+			try {
+				await port.close();
+			} catch {}
+			return null;
+		}
+
 		const byteReader = new SerialByteReader(port.readable.getReader());
 		const writer = port.writable.getWriter();
 
@@ -693,7 +699,7 @@ export default class EDClient extends EventTarget {
 						if (event.target === port) {
 							console.warn(`${this.#profile.device} disconnected`);
 							this.#previousFrameCounter = null;
-							this.#cleanupConnection({ closePort: false });
+							this.#cleanupConnection();
 						}
 					};
 					this.#serial.addEventListener('disconnect', disconnectHandler);
@@ -715,6 +721,9 @@ export default class EDClient extends EventTarget {
 		await byteReader.close();
 		try {
 			writer.releaseLock();
+		} catch {}
+		try {
+			await port.close();
 		} catch {}
 		return null;
 	}

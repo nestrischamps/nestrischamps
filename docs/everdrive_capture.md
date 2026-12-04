@@ -37,6 +37,21 @@ NestrisChamps supports GymP2 natively—the external GymP2 Chrome extension shim
 
 ---
 
+## Linux Setup (Permissions & ModemManager)
+
+On Linux, the EverDrive N8 Pro enumerates as a USB CDC serial device (typically `/dev/ttyACM0`) and GymP2 USB (CH340, VID `0x1a86`, PID `0x7523`) enumerates as `/dev/ttyUSB0`, both typically owned by `root:dialout` with mode `0660`. If your user lacks permission to open the device, Chrome Web Serial will fail with `Failed to execute 'open' on 'SerialPort': Failed to open serial port.`. Additionally, `ModemManager` can probe newly attached `/dev/ttyACM*` devices with `AT` commands.
+
+To grant immediate session access via `udev` and tell `ModemManager` to ignore the EverDrive N8 Pro (no logout required):
+
+```sh
+echo 'SUBSYSTEM=="tty", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5740", MODE="0660", GROUP="plugdev", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"' | sudo tee /etc/udev/rules.d/99-everdrive.rules
+sudo udevadm control --reload-rules && sudo udevadm trigger /dev/ttyACM0
+```
+
+You can also add your user to the `dialout` group (`sudo usermod -aG dialout $USER`, which takes effect on your next login) for general serial port access (including GymP2 USB `/dev/ttyUSB*`).
+
+---
+
 ## Building or Updating the EverDrive Patch from Source
 
 The NestrisChamps-compatible EverDrive TetrisGYM patch lives in [`kirjavascript/TetrisGYM`](https://github.com/kirjavascript/TetrisGYM) on the `ed2ntc` branch. The currently bundled patch (`ed2ntc251013.bps`) corresponds to commit [`2ee85606e45eea749570a855fa66bcf357917917`](https://github.com/kirjavascript/TetrisGYM/tree/2ee85606e45eea749570a855fa66bcf357917917).
