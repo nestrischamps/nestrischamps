@@ -153,7 +153,11 @@ function findTail(buf, tail) {
 
 export async function getSerialPort(
 	deviceId = 'everdrive',
-	{ allowPrompt = true, serial = globalThis.navigator?.serial } = {}
+	{
+		allowPrompt = true,
+		forcePrompt = false,
+		serial = globalThis.navigator?.serial,
+	} = {}
 ) {
 	if (!serial) {
 		throw new Error('Web Serial API is not available');
@@ -162,11 +166,13 @@ export async function getSerialPort(
 	const profile =
 		SERIAL_DEVICE_PROFILES[deviceId] ?? SERIAL_DEVICE_PROFILES.everdrive;
 
-	const ports = await serial.getPorts();
+	if (!forcePrompt) {
+		const ports = await serial.getPorts();
 
-	if (ports.length) {
-		const serialPort = ports.find(port => profile.matchPort(port.getInfo()));
-		if (serialPort) return serialPort;
+		if (ports.length) {
+			const serialPort = ports.find(port => profile.matchPort(port.getInfo()));
+			if (serialPort) return serialPort;
+		}
 	}
 
 	if (!allowPrompt) {
@@ -494,6 +500,7 @@ export default class EDClient extends EventTarget {
 		try {
 			const port = await getSerialPort(this.#profile.id, {
 				allowPrompt: true,
+				forcePrompt: true,
 				serial: this.#serial,
 			});
 			if (!port) return false;

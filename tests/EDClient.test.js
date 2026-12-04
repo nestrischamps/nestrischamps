@@ -749,4 +749,62 @@ describe('EDClient', () => {
 		expect(frame.data).toHaveLength(GAME_FRAME_SIZE);
 		await client.stop();
 	});
+
+	it('prompts for a new port when forcePrompt is true and in requestPortAndStart() even when stale ports are authorized', async () => {
+		const stalePort = createMockPort({
+			info: { usbVendorId: 0x1a86, usbProductId: 0x7523 },
+		}).port;
+		const freshPort = createMockPort({
+			info: { usbVendorId: 0x1a86, usbProductId: 0x7523 },
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) rx.push(EVERDRIVE_TAIL);
+				else if (cmd[2] === 0x1a) rx.push(makeFrame(42));
+			},
+		}).port;
+
+		const serial = {
+			getPorts: jest.fn(async () => [stalePort]),
+			requestPort: jest.fn(async () => freshPort),
+			addEventListener: jest.fn(),
+			removeEventListener: jest.fn(),
+		};
+
+		const picked = await getSerialPort('gymp2_usb', {
+			forcePrompt: true,
+			serial,
+		});
+		expect(picked).toBe(freshPort);
+		expect(serial.getPorts).not.toHaveBeenCalled();
+		expect(serial.requestPort).toHaveBeenCalledWith({
+			filters: [SERIAL_DEVICE_PROFILES.gymp2_usb.filter],
+		});
+
+		serial.requestPort.mockClear();
+
+		const client = new EDClient(60, {
+			deviceId: 'gymp2_usb',
+			autoStart: false,
+			serial,
+			verifyTimeoutMs: 50,
+			frameTimeoutMs: 50,
+			infoTimeoutMs: 20,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+		});
+
+		const framePromise = new Promise(resolve => {
+			client.addEventListener('frame', e => resolve(e.detail), { once: true });
+		});
+
+		const started = await client.requestPortAndStart();
+		expect(started).toBe(true);
+		expect(serial.getPorts).not.toHaveBeenCalled();
+		expect(serial.requestPort).toHaveBeenCalledWith({
+			filters: [SERIAL_DEVICE_PROFILES.gymp2_usb.filter],
+		});
+
+		const frame = await framePromise;
+		expect(frame.data).toHaveLength(GAME_FRAME_SIZE);
+		await client.stop();
+	});
 });

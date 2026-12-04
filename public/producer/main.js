@@ -20,6 +20,7 @@ function initEverDriveCapture(config) {
 
 	const edClient = new EDClient(config.frame_rate || 60, {
 		deviceId: config.device_id,
+		autoStart: false,
 	});
 	const player = new EverdrivePlayer(config);
 
@@ -32,6 +33,8 @@ function initEverDriveCapture(config) {
 
 	capture.dropTab('calibration');
 	capture.showTab('results');
+
+	edClient.init();
 }
 
 async function initMultiViewerCapture(config) {
