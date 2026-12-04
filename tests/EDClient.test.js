@@ -40,31 +40,53 @@ function createPushStream() {
 }
 
 function createMockPort({ onWrite } = {}) {
-	const rx = createPushStream();
+	let isOpen = false;
+	let openCount = 0;
+	let currentRx = null;
 	const writes = [];
-	const openMock = jest.fn(async () => {});
+
+	const openMock = jest.fn(async () => {
+		if (isOpen) {
+			const err = new Error('The port is already open.');
+			err.name = 'InvalidStateError';
+			throw err;
+		}
+		isOpen = true;
+		openCount += 1;
+		const rx = createPushStream();
+		currentRx = rx;
+		port.readable = rx.stream;
+		port.writable = new WritableStream({
+			write(chunk) {
+				const copy = new Uint8Array(chunk);
+				writes.push(copy);
+				if (onWrite) {
+					onWrite(copy, rx, writes.length, openCount);
+				}
+			},
+		});
+	});
+
 	const closeMock = jest.fn(async () => {
-		try {
-			rx.close();
-		} catch {}
+		if (currentRx) {
+			try {
+				currentRx.close();
+			} catch {}
+			currentRx = null;
+		}
+		isOpen = false;
+		port.readable = null;
+		port.writable = null;
 	});
 
 	const port = {
 		open: openMock,
 		close: closeMock,
-		readable: rx.stream,
-		writable: new WritableStream({
-			write(chunk) {
-				const copy = new Uint8Array(chunk);
-				writes.push(copy);
-				if (onWrite) {
-					onWrite(copy, rx, writes.length);
-				}
-			},
-		}),
+		readable: null,
+		writable: null,
 	};
 
-	return { port, rx, writes, openMock, closeMock };
+	return { port, writes, openMock, closeMock };
 }
 
 describe('SerialByteReader', () => {
@@ -330,5 +352,89 @@ describe('EDClient', () => {
 			frameMs: 1000 / 60,
 		});
 		expect(emittedFrames[0].data).toHaveLength(GAME_FRAME_SIZE);
+	});
+
+	it('closes port on non-timeout stream error and reconnects cleanly with fresh streams', async () => {
+		let frameReqIndex = 0;
+		const emittedFrames = [];
+
+		const { port, openMock, closeMock } = createMockPort({
+			onWrite: (cmd, rx, _writeCount, openCount) => {
+				if (cmd[2] === 0x10) {
+					rx.push(EVERDRIVE_TAIL);
+					return;
+				}
+
+				frameReqIndex += 1;
+				if (openCount === 1) {
+					if (frameReqIndex === 1) {
+						rx.push(makeFrame(10));
+					} else {
+						// Non-timeout EOF error forces #cleanupConnection() and reconnect
+						rx.close();
+					}
+					return;
+				}
+
+				rx.push(makeFrame(10 + frameReqIndex));
+			},
+		});
+
+		const client = new EDClient(60, {
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			verifyTimeoutMs: 40,
+			frameTimeoutMs: 50,
+			drainIdleMs: 10,
+			drainMaxMs: 25,
+			retryDelayMs: 10,
+		});
+
+		const donePromise = new Promise(resolve => {
+			client.addEventListener('frame', event => {
+				emittedFrames.push(event.detail);
+				if (emittedFrames.length === 2) {
+					resolve();
+				}
+			});
+		});
+
+		const startPromise = client.start();
+		await donePromise;
+		await client.stop();
+		await startPromise;
+
+		expect(openMock).toHaveBeenCalledTimes(2);
+		expect(closeMock).toHaveBeenCalledTimes(2);
+		expect(emittedFrames).toHaveLength(2);
+		expect(emittedFrames[0].skipped).toBe(0);
+		expect(emittedFrames[1].skipped).toBe(0);
+	});
+
+	it('closes port cleanly when EverDrive verification fails after max attempts', async () => {
+		const { port, writes, openMock, closeMock } = createMockPort({
+			onWrite: () => {
+				// Ignore GET_STATUS writes so every verification attempt times out
+			},
+		});
+
+		const client = new EDClient(60, {
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			verifyTimeoutMs: 10,
+			frameTimeoutMs: 20,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+			retryDelayMs: 5,
+		});
+
+		await client.start();
+
+		expect(openMock).toHaveBeenCalledTimes(1);
+		expect(closeMock).toHaveBeenCalledTimes(1);
+		expect(writes).toHaveLength(10);
+		expect(client.everdrive).toBeNull();
 	});
 });
