@@ -400,7 +400,7 @@ describe('EDGameTracker', () => {
 		expect(frames[1].gameid).toBe(2);
 	});
 
-	it('does not emit active gameid 0 frames when connecting while already paused mid-game', () => {
+	it('avoids emitting gameid 0 while paused mid-game and adopts in-progress game on unpause', () => {
 		const tracker = new EDGameTracker();
 
 		const frames = captureFrames(tracker, [
@@ -412,7 +412,7 @@ describe('EDGameTracker', () => {
 				score: 50000,
 				frameCounter: 1,
 			}),
-			// Unpause mid-game -> must still ignore until a fresh game starts
+			// Unpause mid-game -> adopts the in-progress game with gameid 1
 			makeMemState({
 				gameModeState: GAME_MODE_STATE.PLAYING,
 				T: 20,
@@ -420,8 +420,76 @@ describe('EDGameTracker', () => {
 				score: 50000,
 				frameCounter: 2,
 			}),
-			// Fresh game starts with 1 piece -> gameid becomes 1
+			// Transition through init state into a fresh game -> gameid 2
 			makeMemState({
+				gameModeState: GAME_MODE_STATE.INIT_STATE,
+				T: 20,
+				I: 20,
+				frameCounter: 3,
+			}),
+			makeMemState({
+				gameModeState: GAME_MODE_STATE.PLAYING,
+				T: 1,
+				I: 0,
+				score: 0,
+				frameCounter: 4,
+			}),
+		]);
+
+		expect(frames[0]).toBeNull();
+		expect(frames[1].gameid).toBe(1);
+		expect(frames[1].score).toBe(50000);
+		expect(frames[2]).toBeNull();
+		expect(frames[3].gameid).toBe(2);
+		expect(frames[3].score).toBe(0);
+	});
+
+	it('adopts an in-progress game immediately when connecting mid-game during active play', () => {
+		const tracker = new EDGameTracker();
+
+		const frames = captureFrames(tracker, [
+			makeMemState({
+				gameModeState: GAME_MODE_STATE.PLAYING,
+				T: 20,
+				I: 20,
+				score: 50000,
+				frameCounter: 1,
+			}),
+			makeMemState({
+				gameModeState: GAME_MODE_STATE.PLAYING,
+				T: 21,
+				I: 20,
+				score: 50040,
+				frameCounter: 2,
+			}),
+		]);
+
+		expect(frames[0].gameid).toBe(1);
+		expect(frames[0].score).toBe(50000);
+		expect(frames[1].gameid).toBe(1);
+		expect(frames[1].score).toBe(50040);
+	});
+
+	it('still ignores stale piece counts on a menu-to-play transition until the new game resets', () => {
+		const tracker = new EDGameTracker();
+
+		const frames = captureFrames(tracker, [
+			makeMemState({
+				gameMode: 3,
+				gameModeState: 0,
+				T: 20,
+				I: 20,
+				frameCounter: 1,
+			}),
+			makeMemState({
+				gameMode: GAME_MODE.PLAY,
+				gameModeState: GAME_MODE_STATE.PLAYING,
+				T: 20,
+				I: 20,
+				frameCounter: 2,
+			}),
+			makeMemState({
+				gameMode: GAME_MODE.PLAY,
 				gameModeState: GAME_MODE_STATE.PLAYING,
 				T: 1,
 				I: 0,
@@ -431,7 +499,6 @@ describe('EDGameTracker', () => {
 		]);
 
 		expect(frames[0].score).toBeNull();
-		expect(frames[0].gameid).toBe(0);
 		expect(frames[1]).toBeNull();
 		expect(frames[2].gameid).toBe(1);
 		expect(frames[2].score).toBe(0);

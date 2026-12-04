@@ -239,6 +239,17 @@ export default class EDGameTracker extends EventTarget {
 		}
 
 		if (
+			this.gameid === 0 &&
+			mem.gameMode === GAME_MODE.PLAY &&
+			mem.gameModeState === GAME_MODE_STATE.PAUSE
+		) {
+			this.previousFrameFieldData = fieldUpdateData;
+			performance.mark('extract_data_end');
+			this.dispatchEvent(new CustomEvent('frame', { detail: null }));
+			return;
+		}
+
+		if (
 			mem.gameMode === GAME_MODE.PLAY &&
 			mem.gameModeState !== GAME_MODE_STATE.PAUSE
 		) {
@@ -247,20 +258,22 @@ export default class EDGameTracker extends EventTarget {
 				mem.gameStart != null &&
 				prev?.gameStart != null &&
 				mem.gameStart !== prev.gameStart;
-			const isEnteringGame =
-				this.gameid === 0 ||
-				!prev ||
-				prev.gameMode !== GAME_MODE.PLAY ||
-				prev.gameModeState <= GAME_MODE_STATE.INIT_STATE ||
+			const isNewGameTransition =
+				(prev && prev.gameMode !== GAME_MODE.PLAY) ||
+				(prev && prev.gameModeState <= GAME_MODE_STATE.INIT_STATE) ||
 				gameStartChanged;
 
-			if (isEnteringGame) {
+			if (isNewGameTransition) {
 				if (pieceSum !== 1) {
 					// new game detected BUT previous game data still in system, ignore frame
 					this._emitNullFrame(mem.frameCounter);
 					return;
 				}
 				// new game starts!
+				this.gameid += 1;
+				this.previousPieceLockField = null;
+			} else if (this.gameid === 0) {
+				// Connected mid-game (or unpaused after connecting while paused): adopt the in-progress game
 				this.gameid += 1;
 				this.previousPieceLockField = null;
 			}
