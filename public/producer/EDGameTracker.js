@@ -1,12 +1,11 @@
 import BinaryFrame from '/js/BinaryFrame.js';
-
-// Transform raw game data into NTC frame format
-const TILE_ID_TO_NTC_BLOCK_ID = new Map([
-	[0xef, 0],
-	[0x7b, 1],
-	[0x7d, 2],
-	[0x7c, 3],
-]);
+import {
+	GAME_MODE,
+	GAME_MODE_STATE,
+	PLAY_STATE,
+	decodeEDPacket,
+	isGymMemoryState,
+} from './MemoryFrame.js';
 
 const PIECE_ORIENTATION_TO_PIECE = [
 	'T',
@@ -72,16 +71,13 @@ export default class EDGameTracker extends EventTarget {
 		this.startTime = Date.now();
 		this.pieceSpawnDas = 16;
 		this.previousFrameFieldData = null;
+		this.previousPieceLockField = null;
 
 		this.maxFrameTimeDiff = 0;
 		this.totalFrameDropped = 0;
 
 		// bound methods
 		this.processFrame = this.processFrame.bind(this);
-	}
-
-	_bcdToDecimal(byte1, byte2) {
-		return byte2 * 100 + (byte1 >> 4) * 10 + (byte1 & 0xf);
 	}
 
 	// update field in place
@@ -106,7 +102,7 @@ export default class EDGameTracker extends EventTarget {
 
 			// clear blocks by symmetry from the center
 			const rowOffset = rowIdx * 10;
-			for (let offsetX = clearX + 1; offsetX--; ) {
+			for (let offsetX = clearX + 1; offsetX--;) {
 				field[rowOffset + 4 - offsetX] = 0; // clear left
 				field[rowOffset + 5 + offsetX] = 0; // clear right
 			}
@@ -114,7 +110,7 @@ export default class EDGameTracker extends EventTarget {
 	}
 
 	// return copy of the field array with current piece embedded and clear animation played
-	_updateField(fieldData) {
+	_updateField(memState) {
 		// playState:
 		// 1 - process piece movements
 		// 2 - lock tetrimino
@@ -128,149 +124,98 @@ export default class EDGameTracker extends EventTarget {
 		// always make a copy
 		let newField;
 
-		switch (fieldData.playState) {
-			case 1: // process piece movements
-			case 2: // lock tetrimino
-			case 8: // spawn next tetrimino
-			case 10: {
-				// ??
-				newField = fieldData.field
-					.slice()
-					.map(tile_id => TILE_ID_TO_NTC_BLOCK_ID.get(tile_id) ?? 0);
+		switch (memState.playState) {
+			case PLAY_STATE.ACTIVE:
+			case PLAY_STATE.LOCK:
+			case PLAY_STATE.SPAWN:
+			case PLAY_STATE.CURTAIN: {
+				newField = Array.from(memState.field);
 				this._embedCurrentPiece(
 					newField,
-					fieldData.tetriminoX,
-					fieldData.tetriminoY,
-					fieldData.tetriminoOrientation
+					memState.tetriminoX,
+					memState.tetriminoY,
+					memState.tetriminoOrientation
 				);
 				break;
 			}
 
-			case 3: {
-				// check for rows
-				return this.previousPieceLockField.slice();
+			case PLAY_STATE.CHECK_ROWS: {
+				return this.previousPieceLockField
+					? this.previousPieceLockField.slice()
+					: Array.from(memState.field);
 			}
 
-			case 4: {
-				// line clear animation
-				newField = this.previousPieceLockField.slice();
-				this._setClearAnimation(
-					newField,
-					fieldData.completedRowXClear,
-					fieldData.completedRows
-				);
+			case PLAY_STATE.CLEAR_ANIMATION: {
+				if (this.previousPieceLockField) {
+					newField = this.previousPieceLockField.slice();
+					this._setClearAnimation(
+						newField,
+						memState.completedRowXClear,
+						memState.completedRows
+					);
+				} else {
+					newField = Array.from(memState.field);
+				}
 				break;
 			}
 
 			default: {
-				newField = fieldData.field
-					.slice()
-					.map(tile_id => TILE_ID_TO_NTC_BLOCK_ID.get(tile_id) ?? 0);
+				newField = Array.from(memState.field);
 			}
 		}
 
 		return newField;
 	}
 
-	processFrame(frameBuffer) {
+	_emitNullFrame(frameCounter) {
+		if (this.previousFrameFieldData) {
+			// Adjust frame counter to carry on reporting dropped frames correctly
+			this.previousFrameFieldData.frameCounter = frameCounter;
+		}
+		performance.mark('extract_data_end');
+
+		// bit gross to send a null event... we do it to have the perf metric still work...
+		this.dispatchEvent(
+			new CustomEvent('frame', {
+				detail: null,
+			})
+		);
+	}
+
+	processFrame(frameInput) {
 		performance.mark('extract_data_start');
 
 		const ctime = Date.now() - this.startTime; // record ctime as early as possible
+		const mem = isGymMemoryState(frameInput)
+			? frameInput
+			: decodeEDPacket(frameInput);
 
-		const [
-			gameStartGameMode, // 0
-			gameModeStatePlayState,
-			completedRowXClear,
-			completedRow0,
-			completedRow1,
-			completedRow2,
-			completedRow3,
-			lines0,
-			lines1,
-			level,
-			score0, // 10
-			score1,
-			score2,
-			score3,
-			nextPieceOrientation,
-			tetriminoOrientation,
-			tetriminoX,
-			tetriminoY,
-			frameCounter0,
-			frameCounter1,
-			autoRepeatX, // 20
-			statsT0,
-			statsT1,
-			statsJ0,
-			statsJ1,
-			statsZ0,
-			statsZ1,
-			statsO0,
-			statsO1,
-			statsS0,
-			statsS1, // 30
-			statsL0,
-			statsL1,
-			statsI0,
-			statsI1,
-			...field // includes the tail
-		] = frameBuffer;
-
-		field.length = 200; // drops the tail
-
-		const _gameModeState = gameModeStatePlayState >> 4;
-		const playState = gameModeStatePlayState & 0xf;
-		const _gameStart = gameStartGameMode >> 4;
-		const gameMode = gameStartGameMode & 0xf;
-
-		const frameCounter = (frameCounter1 << 8) | frameCounter0;
-		const lines = this._bcdToDecimal(lines0, lines1);
-		const score = (score3 << 24) | (score2 << 16) | (score1 << 8) | score0;
-		const T = this._bcdToDecimal(statsT0, statsT1);
-		const J = this._bcdToDecimal(statsJ0, statsJ1);
-		const Z = this._bcdToDecimal(statsZ0, statsZ1);
-		const O = this._bcdToDecimal(statsO0, statsO1);
-		const S = this._bcdToDecimal(statsS0, statsS1);
-		const L = this._bcdToDecimal(statsL0, statsL1);
-		const I = this._bcdToDecimal(statsI0, statsI1);
 		const fieldUpdateData = {
-			gameMode,
+			gameStart: mem.gameStart,
+			gameMode: mem.gameMode,
+			gameModeState: mem.gameModeState,
 			ctime,
-			playState,
-			frameCounter,
-			completedRowXClear,
-			completedRows: [
-				completedRow0,
-				completedRow1,
-				completedRow2,
-				completedRow3,
-			],
-			tetriminoX,
-			tetriminoY,
-			tetriminoOrientation,
-			field,
-			lines,
-			score,
+			playState: mem.playState,
+			frameCounter: mem.frameCounter,
+			completedRowXClear: mem.completedRowXClear,
+			completedRows: mem.completedRows,
+			tetriminoX: mem.tetriminoX,
+			tetriminoY: mem.tetriminoY,
+			tetriminoOrientation: mem.tetriminoOrientation,
+			field: mem.field,
+			lines: mem.lines,
+			score: mem.score,
 		};
-
-		const ntcField = this._updateField(fieldUpdateData);
-
-		if (playState === 2) {
-			this.previousPieceLockField = ntcField;
-		} else if (playState === 8) {
-			// piece spawn, record das value
-			this.pieceSpawnDas = autoRepeatX;
-		}
 
 		if (this.previousFrameFieldData) {
 			let frameCounterDiff =
-				frameCounter - this.previousFrameFieldData.frameCounter;
+				mem.frameCounter - this.previousFrameFieldData.frameCounter;
 			if (frameCounterDiff < 0) frameCounterDiff += 1 << 16; // accounts for 16 bit rollover
 			if (frameCounterDiff !== 1) {
 				const framesDropped = frameCounterDiff - 1;
 				this.totalFrameDropped += framesDropped;
 				console.warn(
-					`Dropped ${framesDropped} frame(s): ${this.previousFrameFieldData.frameCounter} -> ${frameCounter}`
+					`Dropped ${framesDropped} frame(s): ${this.previousFrameFieldData.frameCounter} -> ${mem.frameCounter}`
 				);
 			}
 
@@ -280,32 +225,67 @@ export default class EDGameTracker extends EventTarget {
 			}
 		}
 
+		const pieceSum = mem.T + mem.J + mem.Z + mem.O + mem.S + mem.L + mem.I;
+
 		if (
-			gameMode === 4 &&
-			(!this.previousFrameFieldData ||
-				this.previousFrameFieldData.gameMode != 4)
+			mem.gameMode === GAME_MODE.PLAY &&
+			(mem.gameModeState === GAME_MODE_STATE.INIT_BACKGROUND ||
+				mem.gameModeState === GAME_MODE_STATE.INIT_STATE)
 		) {
-			if (T + J + Z + O + S + L + I !== 1) {
-				// new game detected BUT previous game data still in system, ignore frame
-				// we adjust some local state just a little to record things properly
-				if (this.previousFrameFieldData) {
-					// Adjust frame counter to carry on reporting dropped frames correctly
-					this.previousFrameFieldData.frameCounter = frameCounter;
+			this.previousFrameFieldData = fieldUpdateData;
+			performance.mark('extract_data_end');
+			this.dispatchEvent(new CustomEvent('frame', { detail: null }));
+			return;
+		}
+
+		if (
+			this.gameid === 0 &&
+			mem.gameMode === GAME_MODE.PLAY &&
+			mem.gameModeState === GAME_MODE_STATE.PAUSE
+		) {
+			this.previousFrameFieldData = fieldUpdateData;
+			performance.mark('extract_data_end');
+			this.dispatchEvent(new CustomEvent('frame', { detail: null }));
+			return;
+		}
+
+		if (
+			mem.gameMode === GAME_MODE.PLAY &&
+			mem.gameModeState !== GAME_MODE_STATE.PAUSE
+		) {
+			const prev = this.previousFrameFieldData;
+			const gameStartChanged =
+				mem.gameStart != null &&
+				prev?.gameStart != null &&
+				mem.gameStart !== prev.gameStart;
+			const isNewGameTransition =
+				(prev && prev.gameMode !== GAME_MODE.PLAY) ||
+				(prev && prev.gameModeState <= GAME_MODE_STATE.INIT_STATE) ||
+				gameStartChanged;
+
+			if (isNewGameTransition) {
+				if (pieceSum !== 1) {
+					// new game detected BUT previous game data still in system, ignore frame
+					this._emitNullFrame(mem.frameCounter);
+					return;
 				}
-				performance.mark('extract_data_end');
-
-				// bit gross to send a null event... we do it to have the perf metric still work...
-				this.dispatchEvent(
-					new CustomEvent('frame', {
-						detail: null,
-					})
-				);
-
-				return;
-			} else {
 				// new game starts!
 				this.gameid += 1;
+				this.previousPieceLockField = null;
+			} else if (this.gameid === 0) {
+				// Connected mid-game (or unpaused after connecting while paused): adopt the in-progress game
+				this.gameid += 1;
+				this.previousPieceLockField = null;
 			}
+		}
+
+		const ntcField = this._updateField(mem);
+
+		if (mem.playState === PLAY_STATE.LOCK) {
+			this.previousPieceLockField = ntcField;
+		} else if (mem.playState === PLAY_STATE.SPAWN) {
+			// piece spawn, record das value
+			this.pieceSpawnDas = mem.autoRepeatX;
 		}
 
 		const ntcFrameData = {
@@ -313,41 +293,50 @@ export default class EDGameTracker extends EventTarget {
 			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
 			gameid: this.gameid,
 			ctime,
-			lines,
-			level,
-			score,
-			T,
-			J,
-			Z,
-			O,
-			S,
-			L,
-			I,
-			preview: PIECE_ORIENTATION_TO_PIECE[nextPieceOrientation],
+			lines: mem.lines,
+			level: mem.level,
+			score: mem.score,
+			T: mem.T,
+			J: mem.J,
+			Z: mem.Z,
+			O: mem.O,
+			S: mem.S,
+			L: mem.L,
+			I: mem.I,
+			preview: PIECE_ORIENTATION_TO_PIECE[mem.nextPieceOrientation],
 			field: ntcField,
 
 			// das trainer data - should probably not report... might confuse views 😰
-			cur_piece: PIECE_ORIENTATION_TO_PIECE[tetriminoOrientation],
+			cur_piece: PIECE_ORIENTATION_TO_PIECE[mem.tetriminoOrientation],
 			cur_piece_das: this.pieceSpawnDas,
-			instant_das: autoRepeatX,
+			instant_das: mem.autoRepeatX,
 
 			// non NTC frame fields, but returned for informational display
-			_gameMode: gameMode,
-			_playState: playState,
-			_frameCounter: frameCounter,
-			_completedRowXClear: completedRowXClear,
-			_completedRow0: completedRow0,
-			_completedRow1: completedRow1,
-			_completedRow2: completedRow2,
-			_completedRow3: completedRow3,
-			_tetriminoX: tetriminoX,
-			_tetriminoY: tetriminoY,
-			_tetriminoOrientation: tetriminoOrientation,
-			_nextPieceOrientation: nextPieceOrientation,
+			_gameStart: mem.gameStart,
+			_gameMode: mem.gameMode,
+			_gameModeState: mem.gameModeState,
+			_playState: mem.playState,
+			_frameCounter: mem.frameCounter,
+			_completedRowXClear: mem.completedRowXClear,
+			_completedRow0: mem.completedRows[0],
+			_completedRow1: mem.completedRows[1],
+			_completedRow2: mem.completedRows[2],
+			_completedRow3: mem.completedRows[3],
+			_tetriminoX: mem.tetriminoX,
+			_tetriminoY: mem.tetriminoY,
+			_tetriminoOrientation: mem.tetriminoOrientation,
+			_nextPieceOrientation: mem.nextPieceOrientation,
 		};
 
+		if (mem.autoRepeatY != null) {
+			ntcFrameData._autoRepeatY = mem.autoRepeatY;
+		}
+
 		// Adjust the frame data if needed to account for pause, menu, etc...
-		if (gameMode != 4) {
+		if (
+			mem.gameMode !== GAME_MODE.PLAY ||
+			mem.gameModeState === GAME_MODE_STATE.PAUSE
+		) {
 			Object.assign(ntcFrameData, {
 				lines: null,
 				_lines: ntcFrameData.lines,
@@ -356,7 +345,7 @@ export default class EDGameTracker extends EventTarget {
 				score: null,
 				_score: ntcFrameData.score,
 				preview: null,
-				_preview: ntcFrameData.score,
+				_preview: ntcFrameData.preview,
 			});
 		}
 

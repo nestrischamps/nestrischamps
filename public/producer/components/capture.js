@@ -13,6 +13,19 @@ import { html } from '../StringUtils.js';
 const MARKUP = html`
 	<div id="capture" class="container is-fluid mt-5">
 		<div
+			id="serial_port_notice"
+			class="notification is-warning is-light is-hidden is-flex is-align-items-center is-justify-content-space-between"
+		>
+			<span id="serial_port_message"></span>
+			<button
+				type="button"
+				id="select_serial_port"
+				class="button is-primary is-small ml-3"
+			>
+				Select Port
+			</button>
+		</div>
+		<div
 			id="tabs"
 			class="tabs is-toggle is-toggle-rounded is-fullwidth is-medium"
 		>
@@ -53,6 +66,7 @@ const MARKUP = html`
 
 export class NTC_Producer_Capture extends NtcComponent {
 	#domrefs;
+	#driver;
 	#player;
 	#is_match_room;
 
@@ -62,6 +76,9 @@ export class NTC_Producer_Capture extends NtcComponent {
 		this.shadow.innerHTML = MARKUP;
 
 		this.#domrefs = {
+			serial_port_notice: this.shadow.getElementById('serial_port_notice'),
+			serial_port_message: this.shadow.getElementById('serial_port_message'),
+			select_serial_port: this.shadow.getElementById('select_serial_port'),
 			tabs: this.shadow.querySelectorAll('#tabs li'),
 			content: this.shadow.getElementById('content'),
 			tabContents: this.shadow.querySelectorAll('#content .tab-item'),
@@ -72,6 +89,12 @@ export class NTC_Producer_Capture extends NtcComponent {
 		};
 
 		this.#is_match_room = /^\/room\/u\//.test(new URL(location).pathname);
+
+		this.#domrefs.select_serial_port.addEventListener('click', async () => {
+			if (await this.#driver?.requestPortAndStart?.()) {
+				this.#domrefs.serial_port_notice.classList.add('is-hidden');
+			}
+		});
 
 		this.#initTabControls();
 	}
@@ -120,7 +143,18 @@ export class NTC_Producer_Capture extends NtcComponent {
 	}
 
 	async setDriver(driver) {
+		this.#driver = driver;
 		this.#domrefs.results.setDriver(driver);
+
+		driver.addEventListener('port_needed', ({ detail }) => {
+			const deviceName = detail?.profile?.device || 'serial device';
+			this.#domrefs.serial_port_message.textContent = `Permission required to connect to ${deviceName}.`;
+			this.#domrefs.serial_port_notice.classList.remove('is-hidden');
+		});
+
+		driver.addEventListener('frame', () => {
+			this.#domrefs.serial_port_notice.classList.add('is-hidden');
+		});
 	}
 
 	async setPlayer(player) {

@@ -15,7 +15,11 @@ import {
 } from '../constants.js';
 import loadPalettes from '../palettes.js';
 import { getFieldCoordinates, getCaptureCoordinates } from '../calibration.js';
-import { getEDSerialPort } from '../EDClient.js';
+import {
+	SERIAL_DEVICE_PROFILES,
+	getSerialPort,
+	isSerialDeviceId,
+} from '../EDClient.js';
 import {
 	saveConfig,
 	saveMultiviewerConfig,
@@ -79,7 +83,7 @@ const MARKUP = html`
 							</div>
 						</div>
 						<p class="help mode single">
-							Using an EverDrive N8 Pro?
+							Using an EverDrive N8 Pro or GymP2?
 							<a id="ed_info_link" href="#"
 								>Download ROM patch &amp; setup info</a
 							>.
@@ -204,11 +208,12 @@ const MARKUP = html`
 
 		<dialog id="ed_info_dialog">
 			<div class="box content">
-				<h3 class="title is-4">EverDrive N8 Pro Capture Setup</h3>
+				<h3 class="title is-4">Direct Memory Capture Setup</h3>
 				<p>
-					Direct USB capture requires a patched TetrisGYM ROM and a
-					Chromium-based browser (Web Serial API).
+					Direct capture requires a Chromium-based browser (Web Serial API) and
+					one of the supported hardware setups below.
 				</p>
+				<h4 class="title is-5">EverDrive N8 Pro (USB)</h4>
 				<ol>
 					<li>
 						Download the BPS patch:
@@ -226,8 +231,25 @@ const MARKUP = html`
 					<li>
 						Load the patched ROM onto the EverDrive N8 Pro, connect it via USB,
 						and select
-						<strong>Everdrive N8 Pro - Direct USB Capture</strong> in the device
+						<strong>EverDrive N8 Pro - Direct USB Capture</strong> in the device
 						dropdown.
+					</li>
+				</ol>
+				<h4 class="title is-5">GymP2 (USB or Bluetooth)</h4>
+				<ol>
+					<li>
+						Flash the GymP2 TetrisGYM ROM and the GymP2 ESP32 dongle firmware.
+					</li>
+					<li>
+						For <strong>USB</strong>, plug in the dongle and select
+						<strong>GymP2 - Direct USB Capture</strong>. For
+						<strong>Bluetooth</strong>, pair <strong>GymP2</strong> in your OS
+						Bluetooth settings first, then select
+						<strong>GymP2 - Bluetooth Capture</strong>.
+					</li>
+					<li>
+						If you previously installed the GymP2 Chrome extension shim, disable
+						or remove it before using native GymP2 capture.
 					</li>
 				</ol>
 				<div class="has-text-right">
@@ -443,8 +465,8 @@ export class NTC_Producer_Wizard extends NtcComponent {
 
 		const device_id = device_selector.value;
 
-		if (device_id === 'everdrive') {
-			this.#finalizeEverdriveConfig();
+		if (isSerialDeviceId(device_id)) {
+			this.#finalizeSerialConfig(device_id);
 			return;
 		} else {
 			this.#stopVideo();
@@ -463,7 +485,7 @@ export class NTC_Producer_Wizard extends NtcComponent {
 		}
 
 		video_container.classList[
-			device_id === 'everdrive' && device_id !== '' ? 'add' : 'remove'
+			isSerialDeviceId(device_id) && device_id !== '' ? 'add' : 'remove'
 		]('is-hidden');
 	};
 
@@ -680,21 +702,22 @@ export class NTC_Producer_Wizard extends NtcComponent {
 		this.#saveAndDispatchConfig(config);
 	}
 
-	async #finalizeEverdriveConfig() {
+	async #finalizeSerialConfig(device_id) {
+		const profile =
+			SERIAL_DEVICE_PROFILES[device_id] ?? SERIAL_DEVICE_PROFILES.everdrive;
+
 		try {
 			// We get the serial port NOW (i.e. on handling a user gesture)
 			// On very first interaction, that will prompt the user to agree to use serial
-			// Not doing it now would mean not able to auto-start the everdrive capture later on, and in particular on refresh
-			await getEDSerialPort();
+			// Not doing it now would mean not able to auto-start the capture later on, and in particular on refresh
+			await getSerialPort(device_id);
 		} catch (err) {
 			let msg = `Unexpected error requesting serial port: ${err.message}`;
 
 			if (err.name === 'NotFoundError') {
-				msg =
-					'EverDrive Device not found, or user did not select a prompt when prompted';
+				msg = `${profile.device} not found, or user did not select a port when prompted`;
 			} else if (err.name === 'SecurityError') {
-				msg =
-					'Security Error: Unable to access EverDrive device via Web Serial API';
+				msg = `Security Error: Unable to access ${profile.device} via Web Serial API`;
 			}
 
 			console.error(msg);
@@ -704,7 +727,8 @@ export class NTC_Producer_Wizard extends NtcComponent {
 		}
 
 		this.#saveAndDispatchConfig({
-			device_id: 'everdrive',
+			device_id,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
 			save: function () {
 				saveConfig(this);
 			},
@@ -742,7 +766,7 @@ export class NTC_Producer_Wizard extends NtcComponent {
 			device_id,
 		};
 
-		if (device_id === 'everdrive') {
+		if (isSerialDeviceId(device_id)) {
 			return config;
 		}
 
@@ -988,12 +1012,15 @@ export class NTC_Producer_Wizard extends NtcComponent {
 			});
 
 			if ('serial' in navigator) {
-				default_devices.splice(1, 0, {
-					label: 'Everdrive N8 Pro - Direct USB Capture',
-					deviceId: 'everdrive',
-				});
+				const serialDevices = Object.values(SERIAL_DEVICE_PROFILES).map(
+					profile => ({
+						label: profile.label,
+						deviceId: profile.id,
+					})
+				);
+				default_devices.splice(1, 0, ...serialDevices);
 			} else {
-				device_selector.after('(For EverDrive Capture, use Chrome)');
+				device_selector.after('(For EverDrive / GymP2 Capture, use Chrome)');
 			}
 		}
 

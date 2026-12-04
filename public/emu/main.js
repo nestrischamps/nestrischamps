@@ -1,5 +1,10 @@
 import { MarcFile, parseBPSFile } from '/emu/bps.js';
-import { address_maps, getDataAddresses } from '/emu/addresses.js';
+import {
+	address_maps,
+	EMU_CAPTURE_FIELDS,
+	getDataAddresses,
+	decodeMemoryValues,
+} from '/emu/addresses.js';
 import Connection from '/js/connection.js';
 import BinaryFrame from '/js/BinaryFrame.js';
 import EDGameTracker from '/producer/EDGameTracker.js';
@@ -40,7 +45,7 @@ let g_increase_frameskip_threshold = 0.01; // percent of missed samples
 let g_decrease_frameskip_headroom = 1.5; // percent of the time taken to render one frame
 
 let g_gymFile = null;
-let g_gym_addresses = getDataAddresses(address_maps.gym6);
+let g_gym_addresses = getDataAddresses(address_maps.gym6, EMU_CAPTURE_FIELDS);
 
 const g_connection = new Connection();
 const g_edGameTracker = new EDGameTracker();
@@ -194,7 +199,13 @@ function startWorker() {
 				g_rendered_frames.shift(); // and throw it away
 			}
 
-			g_edGameTracker.processFrame(e.data.mem_values);
+			g_edGameTracker.processFrame(
+				decodeMemoryValues(
+					e.data.mem_values,
+					address_maps.gym6,
+					EMU_CAPTURE_FIELDS
+				)
+			);
 		}
 
 		if (e.data.type == 'reportPerformance') {

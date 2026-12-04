@@ -1,5 +1,11 @@
 import { describe, it, expect, jest } from '@jest/globals';
-import EDClient, { SerialByteReader } from '../public/producer/EDClient.js';
+import EDClient, {
+	SerialByteReader,
+	SERIAL_DEVICE_PROFILES,
+	SPP_SERVICE_CLASS_ID,
+	getSerialPort,
+	isSerialDeviceId,
+} from '../public/producer/EDClient.js';
 
 const GAME_FRAME_SIZE = 237;
 const GAME_FRAME_TAIL = [0xaa, 0xaa];
@@ -39,19 +45,18 @@ function createPushStream() {
 	};
 }
 
-function createMockPort({ onWrite } = {}) {
+function createMockPort({
+	onWrite,
+	info = {},
+	openImpl,
+	alreadyOpen = false,
+} = {}) {
 	let isOpen = false;
 	let openCount = 0;
 	let currentRx = null;
 	const writes = [];
 
-	const openMock = jest.fn(async () => {
-		if (isOpen) {
-			const err = new Error('The port is already open.');
-			err.name = 'InvalidStateError';
-			throw err;
-		}
-		isOpen = true;
+	function attachStreams() {
 		openCount += 1;
 		const rx = createPushStream();
 		currentRx = rx;
@@ -65,7 +70,27 @@ function createMockPort({ onWrite } = {}) {
 				}
 			},
 		});
+	}
+
+	const openMock = jest.fn(async options => {
+		if (openImpl) {
+			await openImpl(options);
+			if (!isOpen) {
+				isOpen = true;
+				attachStreams();
+			}
+			return;
+		}
+		if (isOpen) {
+			const err = new Error('The port is already open.');
+			err.name = 'InvalidStateError';
+			throw err;
+		}
+		isOpen = true;
+		attachStreams();
 	});
+
+	const setSignalsMock = jest.fn(async () => {});
 
 	const closeMock = jest.fn(async () => {
 		if (currentRx) {
@@ -80,13 +105,20 @@ function createMockPort({ onWrite } = {}) {
 	});
 
 	const port = {
+		getInfo: () => info,
 		open: openMock,
+		setSignals: setSignalsMock,
 		close: closeMock,
 		readable: null,
 		writable: null,
 	};
 
-	return { port, writes, openMock, closeMock };
+	if (alreadyOpen) {
+		isOpen = true;
+		attachStreams();
+	}
+
+	return { port, writes, openMock, setSignalsMock, closeMock };
 }
 
 describe('SerialByteReader', () => {
@@ -436,5 +468,343 @@ describe('EDClient', () => {
 		expect(closeMock).toHaveBeenCalledTimes(1);
 		expect(writes).toHaveLength(10);
 		expect(client.everdrive).toBeNull();
+	});
+
+	it('reads exact byte counts with SerialByteReader.readBytes', async () => {
+		const { stream, push, close } = createPushStream();
+		const reader = new SerialByteReader(stream.getReader());
+
+		push([0x47, 0x50]);
+		push([0x32, 0x49, 0x03, 0x00, 0x61, 0x62, 0x63]);
+
+		const hdr = await reader.readBytes(6, 200);
+		expect(hdr).toEqual(new Uint8Array([0x47, 0x50, 0x32, 0x49, 0x03, 0x00]));
+		const body = await reader.readBytes(3, 200);
+		expect(body).toEqual(new Uint8Array([0x61, 0x62, 0x63]));
+
+		close();
+		await reader.close();
+	});
+
+	it('exposes device profiles and matches USB and Bluetooth SPP ports', async () => {
+		expect(isSerialDeviceId('everdrive')).toBe(true);
+		expect(isSerialDeviceId('gymp2_usb')).toBe(true);
+		expect(isSerialDeviceId('gymp2_bt')).toBe(true);
+		expect(isSerialDeviceId('window')).toBe(false);
+		expect(isSerialDeviceId('')).toBe(false);
+
+		const btShortPort = createMockPort({
+			info: { bluetoothServiceClassId: 0x1101 },
+		}).port;
+		const btUuidPort = createMockPort({
+			info: { bluetoothServiceClassId: SPP_SERVICE_CLASS_ID.toUpperCase() },
+		}).port;
+		const usbPort = createMockPort({
+			info: { usbVendorId: 0x1a86, usbProductId: 0x7523 },
+		}).port;
+
+		const serial = {
+			getPorts: jest.fn(async () => [usbPort, btUuidPort]),
+			requestPort: jest.fn(),
+		};
+
+		expect(await getSerialPort('gymp2_usb', { serial })).toBe(usbPort);
+		expect(await getSerialPort('gymp2_bt', { serial })).toBe(btUuidPort);
+		expect(
+			SERIAL_DEVICE_PROFILES.gymp2_bt.matchPort(btShortPort.getInfo())
+		).toBe(true);
+	});
+
+	it('configures gymp2_usb at 460800 baud, releases DTR/RTS, and probes GP2I firmware info', async () => {
+		const fwBanner = 'GymP2 dongle fw 0.5.17';
+		const fwBytes = new TextEncoder().encode(fwBanner);
+		let frameNum = 10;
+
+		const { port, openMock, setSignalsMock } = createMockPort({
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) {
+					rx.push(EVERDRIVE_TAIL);
+				} else if (cmd[2] === 0xf3) {
+					const hdr = new Uint8Array([
+						0x47,
+						0x50,
+						0x32,
+						0x49,
+						fwBytes.length & 0xff,
+						(fwBytes.length >> 8) & 0xff,
+					]);
+					rx.push(concatBytes(hdr, fwBytes));
+				} else if (cmd[2] === 0x1a) {
+					rx.push(makeFrame(frameNum++));
+				}
+			},
+		});
+
+		const client = new EDClient(60, {
+			deviceId: 'gymp2_usb',
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			verifyTimeoutMs: 50,
+			frameTimeoutMs: 50,
+			infoTimeoutMs: 50,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+			retryDelayMs: 10,
+		});
+
+		const firstFrame = await new Promise(resolve => {
+			client.addEventListener('frame', e => resolve(e.detail), { once: true });
+			client.start();
+		});
+
+		await client.stop();
+
+		expect(openMock).toHaveBeenCalledWith({
+			baudRate: 460800,
+			bufferSize: 8192,
+		});
+		expect(setSignalsMock).toHaveBeenCalledWith({
+			dataTerminalReady: false,
+			requestToSend: false,
+		});
+		expect(firstFrame.captureDetails).toEqual({
+			device: 'GymP2 (USB)',
+			mode: 'gymp2_usb',
+			frameRate: 60,
+			frameMs: 1000 / 60,
+			firmware: fwBanner,
+		});
+	});
+
+	it('handles GP2I info timeout gracefully without breaking gymp2_usb streaming', async () => {
+		let frameNum = 1;
+		const { port } = createMockPort({
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) {
+					rx.push(EVERDRIVE_TAIL);
+				} else if (cmd[2] === 0x1a) {
+					rx.push(makeFrame(frameNum++));
+				}
+				// cmd 0xf3 intentionally unanswered to test timeout fallback
+			},
+		});
+
+		const client = new EDClient(60, {
+			deviceId: 'gymp2_usb',
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			verifyTimeoutMs: 50,
+			frameTimeoutMs: 50,
+			infoTimeoutMs: 25,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+			retryDelayMs: 10,
+		});
+
+		const firstFrame = await new Promise(resolve => {
+			client.addEventListener('frame', e => resolve(e.detail), { once: true });
+			client.start();
+		});
+
+		await client.stop();
+		expect(firstFrame.captureDetails.firmware).toBeUndefined();
+		expect(firstFrame.data).toHaveLength(GAME_FRAME_SIZE);
+	});
+
+	it('retries gymp2_bt port.open() up to 3 times on transient errors and does not retry InvalidStateError', async () => {
+		let attempts = 0;
+		const { port, openMock } = createMockPort({
+			openImpl: async () => {
+				attempts++;
+				if (attempts < 3) {
+					throw new Error('RFCOMM connect timeout');
+				}
+			},
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) {
+					rx.push(EVERDRIVE_TAIL);
+				} else if (cmd[2] === 0xf3) {
+					rx.push([0x47, 0x50, 0x32, 0x49, 0x02, 0x00, 0x6f, 0x6b]);
+				} else if (cmd[2] === 0x1a) {
+					rx.push(makeFrame(1));
+				}
+			},
+		});
+
+		const client = new EDClient(60, {
+			deviceId: 'gymp2_bt',
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			openRetryDelayMs: 5,
+			verifyTimeoutMs: 50,
+			frameTimeoutMs: 50,
+			infoTimeoutMs: 50,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+		});
+
+		const firstFrame = await new Promise(resolve => {
+			client.addEventListener('frame', e => resolve(e.detail), { once: true });
+			client.start();
+		});
+
+		await client.stop();
+		expect(openMock).toHaveBeenCalledTimes(3);
+		expect(firstFrame.captureDetails.mode).toBe('gymp2_bt');
+		expect(firstFrame.captureDetails.firmware).toBe('ok');
+
+		// InvalidStateError should not retry open()
+		const invalidErr = new Error('Already open');
+		invalidErr.name = 'InvalidStateError';
+		const { port: alreadyOpenPort, openMock: invalidOpenMock } = createMockPort(
+			{
+				alreadyOpen: true,
+				openImpl: async () => {
+					throw invalidErr;
+				},
+				onWrite: (cmd, rx) => {
+					if (cmd[2] === 0x10) rx.push(EVERDRIVE_TAIL);
+					else if (cmd[2] === 0x1a) rx.push(makeFrame(2));
+				},
+			}
+		);
+
+		const client2 = new EDClient(60, {
+			deviceId: 'gymp2_bt',
+			autoStart: false,
+			getPort: async () => alreadyOpenPort,
+			serial: null,
+			openRetryDelayMs: 5,
+			verifyTimeoutMs: 50,
+			frameTimeoutMs: 50,
+			infoTimeoutMs: 20,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+		});
+
+		await new Promise(resolve => {
+			client2.addEventListener('frame', () => resolve(), { once: true });
+			client2.start();
+		});
+		await client2.stop();
+		expect(invalidOpenMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('dispatches port_needed when port request lacks permission and recovers via requestPortAndStart()', async () => {
+		const { port } = createMockPort({
+			info: { bluetoothServiceClassId: SPP_SERVICE_CLASS_ID },
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) rx.push(EVERDRIVE_TAIL);
+				else if (cmd[2] === 0x1a) rx.push(makeFrame(5));
+			},
+		});
+
+		let allowRequest = false;
+		const serial = {
+			getPorts: jest.fn(async () => []),
+			requestPort: jest.fn(async () => {
+				if (!allowRequest) {
+					const err = new Error('Must be handling a user gesture');
+					err.name = 'SecurityError';
+					throw err;
+				}
+				return port;
+			}),
+			addEventListener: jest.fn(),
+			removeEventListener: jest.fn(),
+		};
+
+		const client = new EDClient(60, {
+			deviceId: 'gymp2_bt',
+			autoStart: false,
+			serial,
+			verifyTimeoutMs: 50,
+			frameTimeoutMs: 50,
+			infoTimeoutMs: 20,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+		});
+
+		const portNeededEvents = [];
+		client.addEventListener('port_needed', e =>
+			portNeededEvents.push(e.detail)
+		);
+
+		await client.start();
+		expect(portNeededEvents).toHaveLength(1);
+		expect(portNeededEvents[0].profile.id).toBe('gymp2_bt');
+
+		allowRequest = true;
+		const framePromise = new Promise(resolve => {
+			client.addEventListener('frame', e => resolve(e.detail), { once: true });
+		});
+
+		const started = await client.requestPortAndStart();
+		expect(started).toBe(true);
+
+		const frame = await framePromise;
+		expect(frame.data).toHaveLength(GAME_FRAME_SIZE);
+		await client.stop();
+	});
+
+	it('prompts for a new port when forcePrompt is true and in requestPortAndStart() even when stale ports are authorized', async () => {
+		const stalePort = createMockPort({
+			info: { usbVendorId: 0x1a86, usbProductId: 0x7523 },
+		}).port;
+		const freshPort = createMockPort({
+			info: { usbVendorId: 0x1a86, usbProductId: 0x7523 },
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) rx.push(EVERDRIVE_TAIL);
+				else if (cmd[2] === 0x1a) rx.push(makeFrame(42));
+			},
+		}).port;
+
+		const serial = {
+			getPorts: jest.fn(async () => [stalePort]),
+			requestPort: jest.fn(async () => freshPort),
+			addEventListener: jest.fn(),
+			removeEventListener: jest.fn(),
+		};
+
+		const picked = await getSerialPort('gymp2_usb', {
+			forcePrompt: true,
+			serial,
+		});
+		expect(picked).toBe(freshPort);
+		expect(serial.getPorts).not.toHaveBeenCalled();
+		expect(serial.requestPort).toHaveBeenCalledWith({
+			filters: [SERIAL_DEVICE_PROFILES.gymp2_usb.filter],
+		});
+
+		serial.requestPort.mockClear();
+
+		const client = new EDClient(60, {
+			deviceId: 'gymp2_usb',
+			autoStart: false,
+			serial,
+			verifyTimeoutMs: 50,
+			frameTimeoutMs: 50,
+			infoTimeoutMs: 20,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+		});
+
+		const framePromise = new Promise(resolve => {
+			client.addEventListener('frame', e => resolve(e.detail), { once: true });
+		});
+
+		const started = await client.requestPortAndStart();
+		expect(started).toBe(true);
+		expect(serial.getPorts).not.toHaveBeenCalled();
+		expect(serial.requestPort).toHaveBeenCalledWith({
+			filters: [SERIAL_DEVICE_PROFILES.gymp2_usb.filter],
+		});
+
+		const frame = await framePromise;
+		expect(frame.data).toHaveLength(GAME_FRAME_SIZE);
+		await client.stop();
 	});
 });
