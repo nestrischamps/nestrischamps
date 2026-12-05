@@ -8,7 +8,7 @@ import {
 	isGymMemoryState,
 	embedCurrentPiece,
 	applyClearAnimation,
-} from './MemoryFrame.js';
+} from '../js/MemoryFrame.js';
 
 export default class EDGameTracker extends EventTarget {
 	constructor() {
@@ -143,7 +143,10 @@ export default class EDGameTracker extends EventTarget {
 			}
 		}
 
-		const pieceSum = mem.T + mem.J + mem.Z + mem.O + mem.S + mem.L + mem.I;
+		const hasPieceStats = mem.T != null;
+		const pieceSum = hasPieceStats
+			? mem.T + mem.J + mem.Z + mem.O + mem.S + mem.L + mem.I
+			: null;
 
 		if (
 			mem.gameMode === GAME_MODE.PLAY &&
@@ -182,7 +185,10 @@ export default class EDGameTracker extends EventTarget {
 				gameStartChanged;
 
 			if (isNewGameTransition) {
-				if (pieceSum !== 1) {
+				const staleNewGameState = hasPieceStats
+					? pieceSum !== 1
+					: mem.gameModeState !== GAME_MODE_STATE.PLAYING || mem.score !== 0;
+				if (staleNewGameState) {
 					// new game detected BUT previous game data still in system, ignore frame
 					this._emitNullFrame(mem.frameCounter);
 					return;

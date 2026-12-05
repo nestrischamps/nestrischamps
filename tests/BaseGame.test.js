@@ -1,4 +1,5 @@
 import BaseGame from '../public/views/BaseGame.js';
+import Board from '../public/views/Board.js';
 import BinaryFrame from '../public/js/BinaryFrame.js';
 
 describe('BaseGame', () => {
@@ -144,5 +145,50 @@ describe('BaseGame', () => {
 		game.setFrame(deadFrame);
 
 		expect(game.over).toBe(true);
+	});
+
+	it('uses pure locked stack from frame.memory.field when Board evaluates piece events', () => {
+		const stackWithTopRowsAndOverhang = Array(200).fill(0);
+		// Put a locked block in row 0 col 9, and leave row 1 empty, plus blocks at row 19
+		stackWithTopRowsAndOverhang[9] = 1;
+		stackWithTopRowsAndOverhang.fill(1, 190, 200);
+
+		const ocrBoard = new Board(stackWithTopRowsAndOverhang);
+		expect(ocrBoard.stats.top_idx).toBe(19); // OCR heuristic stops at empty row 18
+
+		const pureBoard = new Board(stackWithTopRowsAndOverhang, {
+			isPureStack: true,
+		});
+		expect(pureBoard.stats.top_idx).toBe(0);
+		expect(pureBoard.getField()[9]).toBe(1);
+
+		const initFrame = {
+			gameid: 1,
+			ctime: 1000,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			level: 18,
+			lines: 0,
+			score: 0,
+			T: 0,
+			preview: 'O',
+			cur_piece: 'T',
+			field: stackWithTopRowsAndOverhang,
+			memory: {
+				field: Uint8Array.from(stackWithTopRowsAndOverhang),
+			},
+		};
+
+		const pieceFrame = {
+			...initFrame,
+			ctime: 1016,
+			T: 1,
+		};
+
+		game.setFrame(initFrame);
+		game.setFrame(pieceFrame);
+		game.setFrame({ ...pieceFrame, ctime: 1033 });
+		expect(game.pieces).toHaveLength(1);
+		expect(game.pieces[0].board.top_idx).toBe(0);
+		expect(game.pieces[0].field[9]).toBe(1);
 	});
 });

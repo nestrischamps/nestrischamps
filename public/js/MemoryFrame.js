@@ -31,6 +31,12 @@ export const PLAY_STATE = {
 };
 
 export const ED_FRAME_COUNTER_OFFSET = 18;
+export const ED_V5_FRAME_SIZE = 75;
+export const ED_V5_RAW_FRAME_SIZE = 225;
+export const ED_V5_FRAME_TAIL = [0x55, 0xaa];
+export const ED_V5_FRAME_COUNTER_OFFSET = 19;
+
+const TILE_CODE_TO_NTC_BLOCK_ID = [0, 1, 2, 3];
 
 export const PIECE_ORIENTATION_TO_PIECE = [
 	'T',
@@ -111,6 +117,20 @@ export function mapPlayfieldTiles(rawTiles) {
 	return field;
 }
 
+export function unpackPackedPlayfield(packed) {
+	const field = new Uint8Array(200);
+	const byteLen = Math.min(packed.length, 50);
+	for (let i = 0; i < byteLen; i++) {
+		const byte = packed[i];
+		const base = i * 4;
+		field[base] = TILE_CODE_TO_NTC_BLOCK_ID[(byte >> 6) & 3];
+		field[base + 1] = TILE_CODE_TO_NTC_BLOCK_ID[(byte >> 4) & 3];
+		field[base + 2] = TILE_CODE_TO_NTC_BLOCK_ID[(byte >> 2) & 3];
+		field[base + 3] = TILE_CODE_TO_NTC_BLOCK_ID[byte & 3];
+	}
+	return field;
+}
+
 export function readEDFrameCounter(frameBuffer) {
 	return (
 		(frameBuffer[ED_FRAME_COUNTER_OFFSET + 1] << 8) |
@@ -118,7 +138,72 @@ export function readEDFrameCounter(frameBuffer) {
 	);
 }
 
+export function readEDV5FrameCounter(frameBuffer) {
+	return (
+		(frameBuffer[ED_V5_FRAME_COUNTER_OFFSET + 1] << 8) |
+		frameBuffer[ED_V5_FRAME_COUNTER_OFFSET]
+	);
+}
+
+export function decodeEDV5Packet(frameBuffer) {
+	const flags = frameBuffer[2];
+	const isRawField = frameBuffer.length === ED_V5_RAW_FRAME_SIZE;
+	const fieldSlice = frameBuffer.subarray
+		? frameBuffer.subarray(23, isRawField ? 223 : 73)
+		: frameBuffer.slice(23, isRawField ? 223 : 73);
+
+	return {
+		gameStart: frameBuffer[0] >> 4,
+		gameMode: frameBuffer[0] & 0xf,
+		gameModeState: frameBuffer[1] >> 4,
+		playState: frameBuffer[1] & 0xf,
+		isPal: Boolean(flags & 0x01),
+		isInvisible: Boolean(flags & 0x02),
+		noNextPiece: Boolean(flags & 0x04),
+		completedRowXClear: frameBuffer[3],
+		completedRows: [
+			frameBuffer[4],
+			frameBuffer[5],
+			frameBuffer[6],
+			frameBuffer[7],
+		],
+		lines: bcdToDecimal(frameBuffer[8], frameBuffer[9]),
+		level: frameBuffer[10],
+		score:
+			((frameBuffer[14] << 24) |
+				(frameBuffer[13] << 16) |
+				(frameBuffer[12] << 8) |
+				frameBuffer[11]) >>>
+			0,
+		nextPieceOrientation: frameBuffer[15],
+		tetriminoOrientation: frameBuffer[16],
+		tetriminoX: frameBuffer[17],
+		tetriminoY: frameBuffer[18],
+		frameCounter: readEDV5FrameCounter(frameBuffer),
+		autoRepeatX: frameBuffer[21],
+		autoRepeatY: null,
+		heldButtons: frameBuffer[22],
+		T: null,
+		J: null,
+		Z: null,
+		O: null,
+		S: null,
+		L: null,
+		I: null,
+		field: isRawField
+			? mapPlayfieldTiles(fieldSlice)
+			: unpackPackedPlayfield(fieldSlice),
+	};
+}
+
 export function decodeEDPacket(frameBuffer) {
+	if (
+		frameBuffer.length === ED_V5_FRAME_SIZE ||
+		frameBuffer.length === ED_V5_RAW_FRAME_SIZE
+	) {
+		return decodeEDV5Packet(frameBuffer);
+	}
+
 	const rawField = frameBuffer.subarray
 		? frameBuffer.subarray(35, 235)
 		: frameBuffer.slice(35, 235);
@@ -176,7 +261,7 @@ export function isGymMemoryState(value) {
 }
 
 // Mutates `field` in place to draw the active falling piece
-export function embedCurrentPiece(field, x, y, orientationId) {
+export function embedCurrentPiece(field, x, y, orientationId, colorOffset = 0) {
 	if (x == null || y == null) return;
 
 	const blockColor = PIECE_ORIENTATION_TO_NTC_BLOCK_COLOR[orientationId];
@@ -186,7 +271,7 @@ export function embedCurrentPiece(field, x, y, orientationId) {
 		([offsetX, offsetY]) => {
 			const index = (y + offsetY) * 10 + x + offsetX;
 			if (index < 0 || index >= 200) return;
-			field[index] = blockColor;
+			field[index] = blockColor + colorOffset;
 		}
 	);
 }
@@ -443,5 +528,94 @@ export class MemoryFrameProjector {
 			...this.pieceCounts,
 			field,
 		};
+	}
+}
+
+/**
+ * Direct-memory projector for Invisible Tetris views: renders the true `$0400`
+ * locked stack dimmed (`cell + 3`) while keeping the active falling piece bright (`1..3`).
+ */
+export class InvisibleV5Projector {
+	constructor() {
+		this.reset();
+	}
+
+	reset() {
+		this.gameid = null;
+		this.lastCtime = null;
+		this.previousLockField = null;
+	}
+
+	projectField(frame) {
+		const mem = frame.memory;
+
+		if (
+			frame.gameid !== this.gameid ||
+			(this.lastCtime !== null &&
+				frame.ctime != null &&
+				frame.ctime < this.lastCtime)
+		) {
+			this.reset();
+			this.gameid = frame.gameid;
+		}
+
+		if (frame.ctime != null) {
+			this.lastCtime = frame.ctime;
+		}
+
+		const dimmedField = Array.from(mem.field, cell => (cell ? cell + 3 : 0));
+
+		switch (mem.playState) {
+			case PLAY_STATE.ACTIVE:
+			case PLAY_STATE.SPAWN:
+			case PLAY_STATE.CURTAIN: {
+				const field = dimmedField.slice();
+				embedCurrentPiece(
+					field,
+					mem.tetriminoX,
+					mem.tetriminoY,
+					mem.tetriminoOrientation
+				);
+				return field;
+			}
+
+			case PLAY_STATE.LOCK: {
+				const locked = dimmedField.slice();
+				embedCurrentPiece(
+					locked,
+					mem.tetriminoX,
+					mem.tetriminoY,
+					mem.tetriminoOrientation,
+					3
+				);
+				this.previousLockField = locked;
+
+				const displayField = dimmedField.slice();
+				embedCurrentPiece(
+					displayField,
+					mem.tetriminoX,
+					mem.tetriminoY,
+					mem.tetriminoOrientation
+				);
+				return displayField;
+			}
+
+			case PLAY_STATE.CHECK_ROWS: {
+				return this.previousLockField
+					? this.previousLockField.slice()
+					: dimmedField;
+			}
+
+			case PLAY_STATE.CLEAR_ANIMATION: {
+				const field = this.previousLockField
+					? this.previousLockField.slice()
+					: dimmedField;
+				applyClearAnimation(field, mem.completedRowXClear, mem.completedRows);
+				return field;
+			}
+
+			default:
+				return dimmedField;
+		}
 	}
 }

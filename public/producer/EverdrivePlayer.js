@@ -1,7 +1,7 @@
 import { Player } from './Player.js';
 
 import EDGameTracker from './EDGameTracker.js';
-import { decodeEDPacket } from './MemoryFrame.js';
+import { decodeEDPacket } from '../js/MemoryFrame.js';
 
 export class EverdrivePlayer extends Player {
 	constructor(config, num = null) {

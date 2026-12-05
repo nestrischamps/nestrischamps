@@ -1,4 +1,4 @@
-import { bcdToDecimal, mapPlayfieldTiles } from '../producer/MemoryFrame.js';
+import { bcdToDecimal, mapPlayfieldTiles } from '../js/MemoryFrame.js';
 
 // Offsets extracted from
 // https://github.com/kirjavascript/TetrisGYM/blob/master/src/ram.asm
@@ -23,6 +23,8 @@ export const gym6_ram_map = {
 	autoRepeatY: [0x4e, 1], // autorepeatY
 	heldButtons: [0xf7, 1], // heldButtons_player1
 	noNextPiece: [0xdf, 1], // hideNextPiece
+	invisibleFlag: [0x63b, 1], // invisibleFlag
+	palFlag: [0x789, 1], // palFlag
 	stats: [0x3f0, 7 * 2], // statsByType
 	field: [0x400, 200], // playfield
 };
@@ -49,6 +51,8 @@ export const EMU_CAPTURE_FIELDS = [
 	'autoRepeatY',
 	'heldButtons',
 	'noNextPiece',
+	'invisibleFlag',
+	'palFlag',
 	'stats',
 	'field',
 ];
@@ -114,8 +118,8 @@ export function decodeMemoryValues(
 		autoRepeatX: raw.autoRepeatX,
 		autoRepeatY: raw.autoRepeatY ?? null,
 		heldButtons: raw.heldButtons ?? 0,
-		isPal: false,
-		isInvisible: false,
+		isPal: Boolean(raw.palFlag),
+		isInvisible: Boolean(raw.invisibleFlag),
 		noNextPiece: Boolean(raw.noNextPiece),
 		T: bcdToDecimal(raw.stats[0], raw.stats[1]),
 		J: bcdToDecimal(raw.stats[2], raw.stats[3]),

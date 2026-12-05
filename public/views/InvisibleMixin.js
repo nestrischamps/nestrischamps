@@ -1,3 +1,4 @@
+import { InvisibleV5Projector } from '/js/MemoryFrame.js';
 import { peek } from '/views/utils.js';
 
 const CLEAR_ANIMATION_FRAMES = 7;
@@ -108,11 +109,13 @@ function init() {
 	this.clear_animation_remaining_frames;
 	this.clear_animation_covered;
 	this.clearedRowsIndexes = [];
+	this.invisible_v5_projector = new InvisibleV5Projector();
 
 	reset.call(this);
 }
 
 function reset() {
+	this.invisible_v5_projector?.reset();
 	this.combined_board = Array(20)
 		.fill()
 		.map(_ => Array(10).fill(0));
@@ -137,6 +140,19 @@ function startClearAnimation(remaining_frames, board) {
 }
 
 function setFrame(frame) {
+	if (frame?.version === 5 && frame.memory) {
+		if (frame.gameid !== this.game_id) {
+			this.game_id = frame.gameid;
+			reset.call(this);
+		}
+
+		this._setFrame({
+			...frame,
+			field: this.invisible_v5_projector.projectField(frame),
+		});
+		return;
+	}
+
 	if (frame.gameid !== this.game_id) {
 		this.game_id = frame.gameid;
 		reset.call(this);

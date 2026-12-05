@@ -33,7 +33,7 @@ All multi-byte integers are **big-endian** (matching `BinaryFrame` V1–V4).
 ### 1. Self-Contained Frames (Not Cross-Frame Deltas)
 Every V5 frame is 100% self-contained: a live view joining mid-game, a reconnect after packet loss, or a seekable `.ngf` replay can decode any single 73-byte frame independently without reconstructing missing `vramRow` slices or waiting for the next piece spawn to learn `preview`.
 
-Hardware transports that split updates to save NES NMI cycles (such as `ed2ntc.asm` `CMD_SEND_COMPACT` `0x43`) belong on the producer driver side, reassembling into canonical `GymMemoryState` before encoding V5.
+Hardware-specific wire formats optimised for NES NMI cycles (`0x45` `CMD_SEND_V5_RAW` on EverDrive N8 Pro, `0x44` packed V5 on GymP2) belong on the producer driver side, reassembling into canonical `GymMemoryState` before encoding V5.
 
 ### 2. Pure Locked Stack vs. Rendered Field
 Unlike V4 (which stores the falling piece and clear animation baked into the 200-cell field), V5 stores the **pure `$0400` locked stack** separately from `(tetriminoX, tetriminoY, tetriminoOrientation)`. This preserves exact piece placement and rotation for tuck/spin analysis, accurate StackRabbit evaluation, and clean Invisible Tetris rendering.

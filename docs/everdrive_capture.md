@@ -20,7 +20,7 @@ NestrisChamps supports capturing game frames directly from an **EverDrive N8 Pro
 
 ### EverDrive N8 Pro (USB)
 
-1. Download the BPS patch from [`public/producer/ed2ntc251013.bps`](/producer/ed2ntc251013.bps) (available in the Producer wizard via the **Download ROM patch & setup info** link under **Capture Method / Device**).
+1. Download the BPS patch from [`public/producer/ed2ntc261205.bps`](/producer/ed2ntc261205.bps) (available in the Producer wizard via the **Download ROM patch & setup info** link under **Capture Method / Device**).
 2. Patch a clean NTSC NES Tetris ROM using [RomPatcher.js](https://www.marcrobledo.com/RomPatcher.js).
 3. Copy the patched ROM onto your EverDrive N8 Pro SD card and boot it on your console.
 4. Connect the EverDrive N8 Pro to your computer via USB.
@@ -54,7 +54,7 @@ You can also add your user to the `dialout` group (`sudo usermod -aG dialout $US
 
 ## Building or Updating the EverDrive Patch from Source
 
-The NestrisChamps-compatible EverDrive TetrisGYM patch lives in [`kirjavascript/TetrisGYM`](https://github.com/kirjavascript/TetrisGYM) on the `ed2ntc` branch. The currently bundled patch (`ed2ntc251013.bps`) corresponds to commit [`2ee85606e45eea749570a855fa66bcf357917917`](https://github.com/kirjavascript/TetrisGYM/tree/2ee85606e45eea749570a855fa66bcf357917917).
+The NestrisChamps-compatible EverDrive TetrisGYM patch lives in [`kirjavascript/TetrisGYM`](https://github.com/kirjavascript/TetrisGYM) on the `ed2ntc` branch. The currently bundled patch (`ed2ntc261205.bps`) corresponds to commit [`5f726c308d9a30c042d9949803b9406a9ad2b049`](https://github.com/timotheeg/TetrisGYM/tree/5f726c308d9a30c042d9949803b9406a9ad2b049) on `timotheeg/TetrisGYM` (pending upstream merge into `kirjavascript/TetrisGYM`).
 
 To rebuild or update the `.bps` file from source:
 
