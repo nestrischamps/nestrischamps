@@ -99,6 +99,7 @@ export default class Connection {
 
 	_handleClose() {
 		this._clearSocket();
+		this._memoryProjectors.clear();
 		this.broken = true;
 		this.onBreak();
 		setTimeout(this.connect, 5000); // TODO: exponential backoff

@@ -2,6 +2,7 @@ import { describe, it, expect, jest } from '@jest/globals';
 import BinaryFrame from '../public/js/BinaryFrame.js';
 import {
 	decodeEDPacket,
+	mapPlayfieldTiles,
 	encodeCompletedRows,
 	decodeCompletedRows,
 	isSameV5Frame,
@@ -787,7 +788,9 @@ describe('V5 Memory Frames & MemoryFrameProjector', () => {
 			},
 		});
 
-		// Curtain top-out ends game and produces report
+		// Curtain top-out using raw $4F curtain tiles ends game and produces report
+		const curtainField = mapPlayfieldTiles(new Uint8Array(200).fill(0x4f));
+		expect(curtainField).toEqual(new Uint8Array(200).fill(1));
 		sendV5({
 			ctime: 300,
 			memory: {
@@ -796,7 +799,7 @@ describe('V5 Memory Frames & MemoryFrameProjector', () => {
 				lines: 104,
 				level: 18,
 				tetriminoOrientation: 0x13,
-				field: Array(200).fill(1),
+				field: Array.from(curtainField),
 			},
 		});
 
@@ -807,5 +810,81 @@ describe('V5 Memory Frames & MemoryFrameProjector', () => {
 		expect(report.clears).toBe('4');
 		expect(report.pieces).toBe('TI');
 		expect(report.das_avg).toBe(14);
+	});
+
+	it('resets MemoryFrameProjector when ctime jumps backwards even with the same gameid', () => {
+		const projector = new MemoryFrameProjector();
+
+		// Player A on gameid=1 spawns with DAS=8, places a T, locks a row
+		projector.project(
+			BinaryFrame.parse(
+				BinaryFrame.encode(
+					makeV5Pojo({
+						gameid: 1,
+						ctime: 1000,
+						memory: {
+							playState: PLAY_STATE.SPAWN,
+							autoRepeatX: 8,
+							tetriminoOrientation: 2,
+						},
+					})
+				)
+			)
+		);
+		const playerAFrame = projector.project(
+			BinaryFrame.parse(
+				BinaryFrame.encode(
+					makeV5Pojo({
+						gameid: 1,
+						ctime: 1016,
+						memory: {
+							playState: PLAY_STATE.ACTIVE,
+							autoRepeatX: 8,
+							tetriminoOrientation: 2,
+						},
+					})
+				)
+			)
+		);
+		expect(playerAFrame.T).toBe(1);
+		expect(playerAFrame.cur_piece_das).toBe(8);
+
+		projector.project(
+			BinaryFrame.parse(
+				BinaryFrame.encode(
+					makeV5Pojo({
+						gameid: 1,
+						ctime: 1032,
+						memory: {
+							playState: PLAY_STATE.LOCK,
+							tetriminoOrientation: 0x13,
+							field: Array(200).fill(2),
+						},
+					})
+				)
+			)
+		);
+		expect(projector.previousPieceLockField).not.toBeNull();
+
+		// Player B takes same seat with gameid=1 and ctime=50 (< 1032): projector must reset
+		const playerBFrame = projector.project(
+			BinaryFrame.parse(
+				BinaryFrame.encode(
+					makeV5Pojo({
+						gameid: 1,
+						ctime: 50,
+						memory: {
+							playState: PLAY_STATE.ACTIVE,
+							autoRepeatX: 12,
+							tetriminoOrientation: 18, // I
+						},
+					})
+				)
+			)
+		);
+		expect(playerBFrame.T).toBe(0);
+		expect(playerBFrame.I).toBe(1);
+		expect(playerBFrame.cur_piece_das).toBe(16);
+		expect(projector.previousPieceLockField).toBeNull();
 	});
 });

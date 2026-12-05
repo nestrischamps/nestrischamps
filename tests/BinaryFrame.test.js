@@ -530,5 +530,87 @@ describe('BinaryFrame', () => {
 			expect(parsed.memory.tetriminoY).toBeNull();
 			expect(parsed.memory.completedRows).toEqual([16, 17, 18, 19]);
 		});
+
+		it('should reject unsupported V5 subtypes on encode', () => {
+			expect(() =>
+				BinaryFrame.encode({
+					version: 5,
+					subtype: 1,
+					player_num: 0,
+					gameid: 1,
+					ctime: 0,
+					memory: {
+						gameMode: GAME_MODE.PLAY,
+						gameModeState: GAME_MODE_STATE.PLAYING,
+						playState: PLAY_STATE.ACTIVE,
+						score: 0,
+						lines: 0,
+						level: 0,
+						field: Array(200).fill(0),
+					},
+				})
+			).toThrow(/Invalid V5 subtype/);
+		});
+
+		it('should enforce V5 23-byte minimum right-padded frame length preserving heldButtons', () => {
+			const encoded = BinaryFrame.encode({
+				version: 5,
+				subtype: 0,
+				player_num: 2,
+				gameid: 9,
+				ctime: 1234,
+				memory: {
+					gameMode: GAME_MODE.PLAY,
+					gameModeState: GAME_MODE_STATE.PLAYING,
+					playState: PLAY_STATE.ACTIVE,
+					score: 1000,
+					lines: 5,
+					level: 18,
+					heldButtons: 0b11001010,
+					field: Array(200).fill(0),
+				},
+			});
+
+			expect(() => BinaryFrame.parse(encoded.slice(0, 22))).toThrow(
+				'Invalid frame: too short'
+			);
+
+			const padded = BinaryFrame.parse(encoded.slice(0, 23));
+			expect(padded.memory.heldButtons).toBe(0b11001010);
+			expect(padded.memory.field).toEqual(Array(200).fill(0));
+		});
+
+		it('should null top-level stats during INIT_BACKGROUND and INIT_STATE while keeping raw memory', () => {
+			for (const state of [
+				GAME_MODE_STATE.INIT_BACKGROUND,
+				GAME_MODE_STATE.INIT_STATE,
+			]) {
+				const encoded = BinaryFrame.encode({
+					version: 5,
+					player_num: 0,
+					gameid: 3,
+					ctime: 500,
+					memory: {
+						gameMode: GAME_MODE.PLAY,
+						gameModeState: state,
+						playState: PLAY_STATE.ACTIVE,
+						score: 999999,
+						lines: 120,
+						level: 19,
+						nextPieceOrientation: 18,
+						field: Array(200).fill(0),
+					},
+				});
+
+				const parsed = BinaryFrame.parse(encoded);
+				expect(parsed.score).toBeNull();
+				expect(parsed.lines).toBeNull();
+				expect(parsed.level).toBeNull();
+				expect(parsed.preview).toBeNull();
+				expect(parsed.memory.score).toBe(999999);
+				expect(parsed.memory.lines).toBe(120);
+				expect(parsed.memory.level).toBe(19);
+			}
+		});
 	});
 });

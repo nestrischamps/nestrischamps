@@ -24,7 +24,7 @@ All multi-byte integers are **big-endian** (matching `BinaryFrame` V1–V4).
 | `20` | `7..0` | `tetriminoCell` | Active piece anchor `tetriminoY * 10 + tetriminoX` (`0..199`), or `255` when none / off-grid |
 | `21` | `7..3`<br>`2..0` | `clearBaseRow` (`0..19`, `31` = none)<br>`clearExtraMask` | Top-most clearing row (implicitly cleared) + 3-bit mask for `baseRow + 1`, `+2`, `+3` |
 | `22` | `7..0` | `heldButtons` | Raw NES controller byte (`$00F7`: `A,B,Sel,Start,U,D,L,R`; defaults to `0x00` if source ROM omits it) |
-| `23–72` | — | `field` (pure locked stack) | 200 playfield cells (`$0400..$04C7`) packed 4 cells per byte (2 bits/cell: `0` empty, `1` `$7B`, `2` `$7D`, `3` `$7C`), row-major top-to-bottom |
+| `23–72` | — | `field` (pure locked stack) | 200 playfield cells (`$0400..$04C7`) packed 4 cells per byte (2 bits/cell: `0` empty, `1` `$7B` / curtain `$4F`, `2` `$7D`, `3` `$7C`), row-major top-to-bottom |
 
 ---
 
@@ -38,7 +38,7 @@ Hardware transports that split updates to save NES NMI cycles (such as `ed2ntc.a
 ### 2. Pure Locked Stack vs. Rendered Field
 Unlike V4 (which stores the falling piece and clear animation baked into the 200-cell field), V5 stores the **pure `$0400` locked stack** separately from `(tetriminoX, tetriminoY, tetriminoOrientation)`. This preserves exact piece placement and rotation for tuck/spin analysis, accurate StackRabbit evaluation, and clean Invisible Tetris rendering.
 
-For backwards compatibility with existing renderers, `MemoryFrameProjector` (wired in `public/js/connection.js`, `public/views/replay.js`, `modules/Game.js`, and `modules/game_corrector.js`) reconstructs the legacy rendered `field`, `cur_piece_das`, and unlimited running `T..I` piece counts on top of `frame.memory`.
+For backwards compatibility with existing renderers, `MemoryFrameProjector` (wired in `public/js/connection.js`, `public/views/replay.js`, `modules/Game.js`, `modules/game_corrector.js`, and the CLI `.ngf` scripts in `scripts/`) reconstructs the legacy rendered `field`, `cur_piece_das`, and unlimited running `T..I` piece counts on top of `frame.memory`.
 
 ### 3. Producer Deduplication (`isSameV5Frame`)
 Because `frameCounter` increments at 60 Hz even when nothing changes on screen, producers (`Player.js` and `emu/main.js`) compare V5 frames with `isSameV5Frame()`—ignoring `ctime` and `frameCounter` while preserving the 1 fps heartbeat. When a frame *is* sent, it carries the current 16-bit `frameCounter` so `.ngf` archives remain compact while retaining frame-accurate timing on state changes.

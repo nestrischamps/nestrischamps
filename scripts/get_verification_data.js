@@ -1,5 +1,6 @@
 import fs from 'fs';
 import BinaryFrame from '../public/js/BinaryFrame.js';
+import { MemoryFrameProjector } from '../public/js/MemoryFrame.js';
 import BaseGame from '../public/views/BaseGame.js';
 import { peek } from '../public/views/utils.js';
 
@@ -31,13 +32,17 @@ export async function getReplayGame(gameid) {
 	const game = new BaseGame({});
 	game._gameid = gameid; // game has a client id, this records the server id too, can be used later on
 
+	const projector = version === 5 ? new MemoryFrameProjector() : null;
 	const then = Date.now();
 	let idx = 0;
 
 	console.log(`Populating game`);
 	while (idx < buffer.length) {
 		const binary_frame = buffer.slice(idx, idx + frame_size);
-		const frame_data = BinaryFrame.parse(binary_frame);
+		let frame_data = BinaryFrame.parse(binary_frame);
+		if (projector) {
+			frame_data = projector.project(frame_data);
+		}
 
 		raw_frames.push(frame_data);
 		game.setFrame(frame_data);
@@ -173,10 +178,11 @@ function getSrtTimestamp(elapsed) {
 
 	// generate all-frames report
 	console.log(`Writing frame report into file ${file_name}_frames.csv`);
+	const csv_keys = Object.keys(raw_frames[0]).filter(k => k !== 'memory');
 	const frames_csv = raw_frames.map(data => {
 		data.field = data.field.join('');
-		return Object.values(data);
+		return csv_keys.map(k => data[k]);
 	});
-	frames_csv.unshift(Object.keys(raw_frames[0]));
+	frames_csv.unshift(csv_keys);
 	fs.writeFile(`${file_name}_frames.csv`, frames_csv.join('\n'), noop);
 })();

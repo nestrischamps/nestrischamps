@@ -1,5 +1,6 @@
 export const TILE_ID_TO_NTC_BLOCK_ID = new Map([
 	[0xef, 0],
+	[0x4f, 1], // game-over curtain tile
 	[0x7b, 1],
 	[0x7d, 2],
 	[0x7c, 3],
@@ -328,6 +329,7 @@ export class MemoryFrameProjector {
 
 	reset() {
 		this.gameid = null;
+		this.lastCtime = null;
 		this.previousPieceLockField = null;
 		this.pieceSpawnDas = 16;
 		this.prevPlayState = null;
@@ -385,9 +387,18 @@ export class MemoryFrameProjector {
 
 		const mem = frame.memory;
 
-		if (frame.gameid !== this.gameid) {
+		if (
+			frame.gameid !== this.gameid ||
+			(this.lastCtime !== null &&
+				frame.ctime != null &&
+				frame.ctime < this.lastCtime)
+		) {
 			this.reset();
 			this.gameid = frame.gameid;
+		}
+
+		if (frame.ctime != null) {
+			this.lastCtime = frame.ctime;
 		}
 
 		const field = this._projectField(mem);
@@ -417,6 +428,7 @@ export class MemoryFrameProjector {
 
 		const isNotPlaying =
 			mem.gameMode !== GAME_MODE.PLAY ||
+			mem.gameModeState < GAME_MODE_STATE.PLAYING ||
 			mem.gameModeState === GAME_MODE_STATE.PAUSE;
 
 		return {

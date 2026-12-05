@@ -205,17 +205,21 @@ export default class BinaryFrame {
 	}
 
 	static _encodeV5(pojo) {
+		const subtype = pojo.subtype ?? 0;
+		if (!FRAME_SIZE_BY_VERSION[5][subtype]) {
+			throw new Error(`Invalid V5 subtype: ${subtype}`);
+		}
+
 		const mem = pojo.memory || pojo;
-		const buffer = new Uint8Array(FRAME_SIZE_BY_VERSION[5][0]);
+		const buffer = new Uint8Array(FRAME_SIZE_BY_VERSION[5][subtype]);
 		let bidx = 0;
 
 		const playerNum = pojo.player_num ?? 0;
 		const gameid = pojo.gameid ?? 0;
 		const ctime = pojo.ctime ?? 0;
-		const subtype = (pojo.subtype ?? 0) & 0b11;
 
 		// Byte 0: version (5) + 2-bit subtype
-		buffer[bidx++] = 0b10000000 | ((5 & 0b11111) << 2) | subtype;
+		buffer[bidx++] = 0b10000000 | ((5 & 0b11111) << 2) | (subtype & 0b11);
 
 		// Byte 1: player_num (5b) | is_pal (1b) | is_invisible (1b) | no_next_piece (1b)
 		buffer[bidx++] =
@@ -384,6 +388,7 @@ export default class BinaryFrame {
 
 		const isNotPlaying =
 			gameMode !== GAME_MODE.PLAY ||
+			gameModeState < GAME_MODE_STATE.PLAYING ||
 			gameModeState === GAME_MODE_STATE.PAUSE;
 		const curPiece =
 			PIECE_ORIENTATION_TO_PIECE[tetriminoOrientation] ?? null;
@@ -613,6 +618,7 @@ export default class BinaryFrame {
 			f = new Uint8Array(buffer_or_uintarray);
 		}
 
+		const version = BinaryFrame.getFrameVersion(f);
 		const normal_size = BinaryFrame.getFrameSize(f);
 
 		if (!normal_size) {
@@ -631,7 +637,9 @@ export default class BinaryFrame {
 		// The tail of the frame (field) may
 		// be omitted and will pad with zeros to compensate
 
-		if (f.length < normal_size - POSSIBLE_RIGHT_PADDING) {
+		const max_right_padding = version === 5 ? 50 : POSSIBLE_RIGHT_PADDING;
+
+		if (f.length < normal_size - max_right_padding) {
 			throw new Error('Invalid frame: too short');
 		}
 
