@@ -436,14 +436,14 @@ export default class BaseGame {
 	}
 
 	_isRowFull(field, rowIdx = 0) {
-		for (let colIdx = 10; colIdx--; ) {
+		for (let colIdx = 10; colIdx--;) {
 			if (!field[rowIdx * 10 + colIdx]) return false;
 		}
 		return true;
 	}
 
 	_isRowEmpty(field, rowIdx) {
-		for (let colIdx = 10; colIdx--; ) {
+		for (let colIdx = 10; colIdx--;) {
 			if (field[rowIdx * 10 + colIdx]) return false;
 		}
 		return true;
@@ -970,7 +970,9 @@ export default class BaseGame {
 	}
 
 	_recordPieceEvent(piece, data) {
-		const board = new Board(data.field);
+		const board = data.memory?.field
+			? new Board(data.memory.field, { isPureStack: true })
+			: new Board(data.field);
 		const evt = {
 			piece,
 			in_drought: this.data.i_droughts.cur >= DROUGHT_PANIC_THRESHOLD,

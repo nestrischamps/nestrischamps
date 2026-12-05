@@ -38,42 +38,61 @@ class Column {
 }
 
 export default class Board {
-	constructor(field) {
+	constructor(field, { isPureStack = false } = {}) {
 		this.rows = Array();
 
 		const columns = Array(10)
 			.fill()
 			.map(_ => []);
 
-		let top_seen = false;
 		let top_idx = 2;
 
-		for (let yidx = 20; yidx--; ) {
-			let row;
-
-			if (!top_seen) {
-				row = new Row(
-					field.slice(10 * yidx, 10 * yidx + 10),
-					20 - this.rows.length
+		if (isPureStack) {
+			for (let yidx = 0; yidx < 20; yidx++) {
+				const row = new Row(
+					Array.from(field.slice(10 * yidx, 10 * yidx + 10)),
+					yidx
 				);
 
-				if (row.isEmpty()) {
-					top_seen = true;
-					top_idx = yidx + 1;
-				}
-			} else {
-				// removes falling piece
-				row = new Row([0, 0, 0, 0, 0, 0, 0, 0, 0, 0], this.rows.length);
+				this.rows.push(row);
+
+				row.cells.forEach((value, idx) => {
+					columns[idx].push(value);
+				});
 			}
 
-			this.rows.unshift(row);
+			this.columns = columns.map((cells, idx) => new Column(cells, idx));
+			top_idx = Math.min(...this.columns.map(col => col.top_fill_idx));
+		} else {
+			let top_seen = false;
 
-			row.cells.forEach((value, idx) => {
-				columns[idx].unshift(value);
-			});
+			for (let yidx = 20; yidx--;) {
+				let row;
+
+				if (!top_seen) {
+					row = new Row(
+						field.slice(10 * yidx, 10 * yidx + 10),
+						20 - this.rows.length
+					);
+
+					if (row.isEmpty()) {
+						top_seen = true;
+						top_idx = yidx + 1;
+					}
+				} else {
+					// removes falling piece
+					row = new Row([0, 0, 0, 0, 0, 0, 0, 0, 0, 0], this.rows.length);
+				}
+
+				this.rows.unshift(row);
+
+				row.cells.forEach((value, idx) => {
+					columns[idx].unshift(value);
+				});
+			}
+
+			this.columns = columns.map((cells, idx) => new Column(cells, idx));
 		}
-
-		this.columns = columns.map((cells, idx) => new Column(cells, idx));
 
 		this.tetris_top_row = this.getTetrisTopRow();
 
@@ -86,7 +105,7 @@ export default class Board {
 	}
 
 	getTetrisTopRow() {
-		for (let idx = this.rows.length; idx-- > 4; ) {
+		for (let idx = this.rows.length; idx-- > 4;) {
 			// we check against 4 because for each row, we inspect the 3 rows below
 			const row = this.rows[idx];
 
@@ -130,7 +149,7 @@ export default class Board {
 		)
 			return false;
 
-		for (let idx = this.tetris_top_row.idx; idx--; ) {
+		for (let idx = this.tetris_top_row.idx; idx--;) {
 			let prev_row = this.rows[idx];
 
 			if (prev_row.well === 9) continue; // tetris well still going!

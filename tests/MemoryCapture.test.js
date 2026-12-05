@@ -2,15 +2,19 @@ import { describe, it, expect, jest } from '@jest/globals';
 import BinaryFrame from '../public/js/BinaryFrame.js';
 import {
 	decodeEDPacket,
+	decodeEDV5Packet,
+	unpackPackedPlayfield,
 	mapPlayfieldTiles,
 	encodeCompletedRows,
 	decodeCompletedRows,
 	isSameV5Frame,
 	MemoryFrameProjector,
+	InvisibleV5Projector,
 	GAME_MODE,
 	GAME_MODE_STATE,
 	PLAY_STATE,
 } from '../public/producer/MemoryFrame.js';
+import InvisibleMixin from '../public/views/InvisibleMixin.js';
 import {
 	gym6_ram_map,
 	EMU_CAPTURE_FIELDS,
@@ -206,6 +210,8 @@ describe('MemoryFrame & addresses', () => {
 			autoRepeatY: 2,
 			heldButtons: 0x82, // A + Left
 			noNextPiece: 1,
+			invisibleFlag: 1,
+			palFlag: 1,
 			stats: [1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0],
 			field: [[199, 0x7c]],
 		});
@@ -224,9 +230,66 @@ describe('MemoryFrame & addresses', () => {
 		expect(mem.autoRepeatY).toBe(2);
 		expect(mem.heldButtons).toBe(0x82);
 		expect(mem.noNextPiece).toBe(true);
+		expect(mem.isInvisible).toBe(true);
+		expect(mem.isPal).toBe(true);
 		expect(mem.T).toBe(1);
 		expect(mem.I).toBe(7);
 		expect(mem.field[199]).toBe(3);
+	});
+
+	it('decodes a 75-byte 0x44 V5 EverDrive packet including packed playfield, flags, and heldButtons', () => {
+		const buf = new Uint8Array(75);
+		buf[0] = (2 << 4) | GAME_MODE.PLAY;
+		buf[1] = (GAME_MODE_STATE.PLAYING << 4) | PLAY_STATE.ACTIVE;
+		buf[2] = 0b111; // isPal + isInvisible + noNextPiece
+		buf[3] = 3; // completedRowXClear
+		buf[4] = 18;
+		buf[5] = 19;
+		buf[8] = 0x30; // 130 lines BCD
+		buf[9] = 0x01;
+		buf[10] = 19;
+		// score = 1,500,000 (0x0016e360) LE
+		buf[11] = 0x60;
+		buf[12] = 0xe3;
+		buf[13] = 0x16;
+		buf[14] = 0x00;
+		buf[15] = 18; // I preview
+		buf[16] = 2; // T down
+		buf[17] = 5;
+		buf[18] = 6;
+		buf[19] = 0x34;
+		buf[20] = 0x12; // frameCounter = 0x1234
+		buf[21] = 15; // autoRepeatX
+		buf[22] = 0xc3; // heldButtons
+		// first 4 cells: [1, 2, 3, 0] -> 0b01_10_11_00 = 0x6c
+		buf[23] = 0x6c;
+		// last cell (199 -> byte 23+49=72, bits 1..0 = 3)
+		buf[72] = 0x03;
+		buf[73] = 0x55;
+		buf[74] = 0xaa;
+
+		const mem = decodeEDPacket(buf);
+
+		expect(mem).toEqual(decodeEDV5Packet(buf));
+		expect(mem.gameStart).toBe(2);
+		expect(mem.gameMode).toBe(GAME_MODE.PLAY);
+		expect(mem.gameModeState).toBe(GAME_MODE_STATE.PLAYING);
+		expect(mem.playState).toBe(PLAY_STATE.ACTIVE);
+		expect(mem.isPal).toBe(true);
+		expect(mem.isInvisible).toBe(true);
+		expect(mem.noNextPiece).toBe(true);
+		expect(mem.completedRowXClear).toBe(3);
+		expect(mem.completedRows).toEqual([18, 19, 0, 0]);
+		expect(mem.lines).toBe(130);
+		expect(mem.level).toBe(19);
+		expect(mem.score).toBe(1500000);
+		expect(mem.frameCounter).toBe(0x1234);
+		expect(mem.autoRepeatX).toBe(15);
+		expect(mem.heldButtons).toBe(0xc3);
+		expect(mem.T).toBeNull();
+		expect(mem.field.slice(0, 4)).toEqual(new Uint8Array([1, 2, 3, 0]));
+		expect(mem.field[199]).toBe(3);
+		expect(unpackPackedPlayfield(buf.subarray(23, 73))[0]).toBe(1);
 	});
 });
 
@@ -886,5 +949,120 @@ describe('V5 Memory Frames & MemoryFrameProjector', () => {
 		expect(playerBFrame.I).toBe(1);
 		expect(playerBFrame.cur_piece_das).toBe(16);
 		expect(projector.previousPieceLockField).toBeNull();
+	});
+
+	it('tracks 75-byte V5 packets in EDGameTracker without statsByType', () => {
+		const tracker = new EDGameTracker();
+		const mkV5Bytes = (opts = {}) => {
+			const buf = new Uint8Array(75);
+			buf[0] = ((opts.gameStart ?? 0) << 4) | GAME_MODE.PLAY;
+			buf[1] =
+				((opts.gameModeState ?? GAME_MODE_STATE.PLAYING) << 4) |
+				(opts.playState ?? PLAY_STATE.ACTIVE);
+			buf[2] = opts.flags ?? 0;
+			buf[8] = opts.lines ?? 0;
+			buf[10] = 18;
+			buf[11] = opts.score ?? 0;
+			buf[15] = 10;
+			buf[16] = 2;
+			buf[19] = (opts.frameCounter ?? 1) & 0xff;
+			buf[22] = opts.heldButtons ?? 0;
+			buf[73] = 0x55;
+			buf[74] = 0xaa;
+			return buf;
+		};
+
+		const events = [];
+		tracker.addEventListener('frame', e => events.push(e.detail));
+
+		// Start in init state then stale score -> ignored -> clean score 0 starts gameid 1
+		tracker.processFrame(
+			mkV5Bytes({
+				gameModeState: GAME_MODE_STATE.INIT_STATE,
+				frameCounter: 1,
+			})
+		);
+		tracker.processFrame(mkV5Bytes({ score: 40, frameCounter: 2 }));
+		tracker.processFrame(
+			mkV5Bytes({
+				score: 0,
+				flags: 0b111,
+				heldButtons: 0x08,
+				frameCounter: 3,
+			})
+		);
+
+		expect(events[0]).toBeNull();
+		expect(events[1]).toBeNull();
+		expect(events[2].gameid).toBe(1);
+		expect(events[2].version).toBe(5);
+		expect(events[2].memory.heldButtons).toBe(0x08);
+		expect(events[2].memory.is_pal).toBe(true);
+		expect(events[2].memory.is_invisible).toBe(true);
+		expect(events[2].memory.no_next_piece).toBe(true);
+	});
+
+	it('projects dimmed stack, bright active piece, and clear animation in InvisibleV5Projector and InvisibleMixin', () => {
+		const lockedStack = Array(200).fill(0);
+		lockedStack.fill(1, 190, 200);
+
+		const received = [];
+		const fakePlayer = {
+			setFrame(frame) {
+				received.push(frame);
+			},
+		};
+		InvisibleMixin(fakePlayer);
+
+		// Active O-piece at (5, 2): cells (4,2), (5,2), (4,3), (5,3)
+		const activeFrame = makeV5Pojo({
+			gameid: 7,
+			memory: {
+				playState: PLAY_STATE.ACTIVE,
+				tetriminoOrientation: 10, // O (color 1)
+				tetriminoX: 5,
+				tetriminoY: 2,
+				field: lockedStack,
+			},
+		});
+		fakePlayer.setFrame(activeFrame);
+
+		// Delivered immediately (no 3-frame OCR buffer delay)
+		expect(received).toHaveLength(1);
+		// Locked bottom row dimmed (1 + 3 = 4)
+		expect(received[0].field[190]).toBe(4);
+		// Active piece bright (1)
+		expect(received[0].field[2 * 10 + 4]).toBe(1);
+		expect(received[0].field[3 * 10 + 5]).toBe(1);
+
+		// Lock -> Clear animation on row 19
+		const lockFrame = makeV5Pojo({
+			gameid: 7,
+			memory: {
+				playState: PLAY_STATE.LOCK,
+				tetriminoOrientation: 10,
+				tetriminoX: 5,
+				tetriminoY: 17,
+				field: lockedStack,
+			},
+		});
+		const clearFrame = makeV5Pojo({
+			gameid: 7,
+			memory: {
+				playState: PLAY_STATE.CLEAR_ANIMATION,
+				completedRowXClear: 1,
+				completedRows: [19, 0, 0, 0],
+				field: Array(200).fill(0),
+			},
+		});
+		fakePlayer.setFrame(lockFrame);
+		fakePlayer.setFrame(clearFrame);
+
+		expect(received[2].field.slice(190, 200)).toEqual([
+			4, 4, 4, 0, 0, 0, 0, 4, 4, 4,
+		]);
+
+		const direct = new InvisibleV5Projector();
+		expect(direct.projectField(activeFrame)[190]).toBe(4);
 	});
 });
