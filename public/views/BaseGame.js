@@ -1,6 +1,7 @@
 // Minimum amount of game tracking to do server side to be able to report games
 import ArrayView from './ArrayView.js';
 import BinaryFrame from '../js/BinaryFrame.js';
+import { GAME_MODE_STATE, PLAY_STATE } from '../js/MemoryFrame.js';
 import Board from './Board.js';
 import { peek } from './utils.js';
 import {
@@ -186,6 +187,12 @@ export default class BaseGame {
 					this.curtain_falling = false;
 					this.onCurtainDown();
 				}
+			} else if (
+				frame.memory?.playState === PLAY_STATE.CURTAIN ||
+				frame.memory?.gameModeState === GAME_MODE_STATE.GAME_OVER
+			) {
+				this.no_curtain_top_out = true;
+				this.end();
 			} else if (this._isNoCurtainTopOut(frame)) {
 				this.no_curtain_top_out = true;
 				this.end();

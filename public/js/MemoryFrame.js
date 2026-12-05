@@ -337,6 +337,9 @@ export function decodeCompletedRows(baseRow, extraMask) {
 // Stateless best-effort field projection (embeds piece when active; no prior lock snapshot)
 export function projectMemoryFieldStateless(mem) {
 	const field = Array.from(mem.field);
+	if (mem.gameModeState === GAME_MODE_STATE.GAME_OVER) {
+		return field;
+	}
 	switch (mem.playState) {
 		case PLAY_STATE.ACTIVE:
 		case PLAY_STATE.LOCK:
@@ -430,6 +433,9 @@ export class MemoryFrameProjector {
 	}
 
 	_projectField(mem) {
+		if (mem.gameModeState === GAME_MODE_STATE.GAME_OVER) {
+			return Array.from(mem.field);
+		}
 		switch (mem.playState) {
 			case PLAY_STATE.ACTIVE:
 			case PLAY_STATE.LOCK:
@@ -564,6 +570,10 @@ export class InvisibleV5Projector {
 		}
 
 		const dimmedField = Array.from(mem.field, cell => (cell ? cell + 3 : 0));
+
+		if (mem.gameModeState === GAME_MODE_STATE.GAME_OVER) {
+			return dimmedField;
+		}
 
 		switch (mem.playState) {
 			case PLAY_STATE.ACTIVE:

@@ -8,6 +8,7 @@ import {
 	encodeCompletedRows,
 	decodeCompletedRows,
 	isSameV5Frame,
+	projectMemoryFieldStateless,
 	MemoryFrameProjector,
 	InvisibleV5Projector,
 	GAME_MODE,
@@ -1136,5 +1137,86 @@ describe('V5 Memory Frames & MemoryFrameProjector', () => {
 		expect(direct.previousLockField).not.toBeNull();
 		direct.projectField(makeV5Pojo({ ...activeFrame, ctime: 100 }));
 		expect(direct.previousLockField).toBeNull();
+	});
+
+	it('does not embed phantom piece during GAME_OVER wipe and ends server Game.js on V5 CURTAIN without 200 blocks', () => {
+		// Reproduces handlegameover.asm: playState=ACTIVE, gameModeState=GAME_OVER, wiped empty field
+		const wipeMem = {
+			gameMode: GAME_MODE.PLAY,
+			gameModeState: GAME_MODE_STATE.GAME_OVER,
+			playState: PLAY_STATE.ACTIVE,
+			tetriminoOrientation: 2, // T down
+			tetriminoX: 5,
+			tetriminoY: 0,
+			field: Array(200).fill(0),
+		};
+
+		expect(projectMemoryFieldStateless(wipeMem)).toEqual(Array(200).fill(0));
+
+		const projector = new MemoryFrameProjector();
+		expect(
+			projector.project(makeV5Pojo({ ctime: 100, memory: wipeMem })).field
+		).toEqual(Array(200).fill(0));
+
+		const invisibleProjector = new InvisibleV5Projector();
+		expect(
+			invisibleProjector.projectField(
+				makeV5Pojo({ ctime: 100, memory: wipeMem })
+			)
+		).toEqual(Array(200).fill(0));
+
+		const tracker = new EDGameTracker();
+		const emitted = [];
+		tracker.addEventListener('frame', e => emitted.push(e.detail));
+		tracker.processFrame(
+			makeMemState({
+				...wipeMem,
+				frameCounter: 1,
+				T: 1,
+				J: 0,
+				Z: 0,
+				O: 0,
+				S: 0,
+				L: 0,
+				I: 0,
+			})
+		);
+		expect(Array.from(emitted[0].field)).toEqual(Array(200).fill(0));
+
+		// Server Game.js ends cleanly on V5 CURTAIN even before curtain fills 200 blocks (qualFlag=0)
+		const serverGame = new Game(
+			{ id: 1, login: 'v5user', send: jest.fn() },
+			{}
+		);
+		serverGame.save_frame = false;
+		serverGame.recordGame = jest.fn(async () => {});
+
+		serverGame.setFrame(
+			BinaryFrame.encode(
+				makeV5Pojo({
+					ctime: 100,
+					memory: {
+						playState: PLAY_STATE.ACTIVE,
+						tetriminoOrientation: 2,
+					},
+				})
+			)
+		);
+		expect(serverGame.over).toBe(false);
+
+		serverGame.setFrame(
+			BinaryFrame.encode(
+				makeV5Pojo({
+					ctime: 116,
+					memory: {
+						gameModeState: GAME_MODE_STATE.GAME_OVER,
+						playState: PLAY_STATE.CURTAIN,
+						tetriminoOrientation: 0x13,
+						field: Array(200).fill(0),
+					},
+				})
+			)
+		);
+		expect(serverGame.over).toBe(true);
 	});
 });
