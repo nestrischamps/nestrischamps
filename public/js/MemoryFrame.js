@@ -32,6 +32,7 @@ export const PLAY_STATE = {
 
 export const ED_FRAME_COUNTER_OFFSET = 18;
 export const ED_V5_FRAME_SIZE = 75;
+export const ED_V5_RAW_FRAME_SIZE = 225;
 export const ED_V5_FRAME_TAIL = [0x55, 0xaa];
 export const ED_V5_FRAME_COUNTER_OFFSET = 19;
 
@@ -146,9 +147,10 @@ export function readEDV5FrameCounter(frameBuffer) {
 
 export function decodeEDV5Packet(frameBuffer) {
 	const flags = frameBuffer[2];
-	const packedField = frameBuffer.subarray
-		? frameBuffer.subarray(23, 73)
-		: frameBuffer.slice(23, 73);
+	const isRawField = frameBuffer.length === ED_V5_RAW_FRAME_SIZE;
+	const fieldSlice = frameBuffer.subarray
+		? frameBuffer.subarray(23, isRawField ? 223 : 73)
+		: frameBuffer.slice(23, isRawField ? 223 : 73);
 
 	return {
 		gameStart: frameBuffer[0] >> 4,
@@ -188,12 +190,17 @@ export function decodeEDV5Packet(frameBuffer) {
 		S: null,
 		L: null,
 		I: null,
-		field: unpackPackedPlayfield(packedField),
+		field: isRawField
+			? mapPlayfieldTiles(fieldSlice)
+			: unpackPackedPlayfield(fieldSlice),
 	};
 }
 
 export function decodeEDPacket(frameBuffer) {
-	if (frameBuffer.length === ED_V5_FRAME_SIZE) {
+	if (
+		frameBuffer.length === ED_V5_FRAME_SIZE ||
+		frameBuffer.length === ED_V5_RAW_FRAME_SIZE
+	) {
 		return decodeEDV5Packet(frameBuffer);
 	}
 

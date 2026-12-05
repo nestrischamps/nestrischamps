@@ -291,6 +291,39 @@ describe('MemoryFrame & addresses', () => {
 		expect(mem.field[199]).toBe(3);
 		expect(unpackPackedPlayfield(buf.subarray(23, 73))[0]).toBe(1);
 	});
+
+	it('decodes a 225-byte 0x45 V5_RAW EverDrive packet with unpacked $0400 tiles', () => {
+		const buf = new Uint8Array(225);
+		buf.fill(0xef, 23, 223);
+		buf[0] = (1 << 4) | GAME_MODE.PLAY;
+		buf[1] = (GAME_MODE_STATE.PLAYING << 4) | PLAY_STATE.ACTIVE;
+		buf[2] = 0b101; // isPal + noNextPiece
+		buf[10] = 29;
+		buf[11] = 0x80; // score
+		buf[19] = 0x22;
+		buf[20] = 0x11;
+		buf[22] = 0x40; // B held
+		buf[23] = 0x7b;
+		buf[24] = 0x7d;
+		buf[25] = 0x7c;
+		buf[222] = 0x7c;
+		buf[223] = 0x55;
+		buf[224] = 0xaa;
+
+		const mem = decodeEDPacket(buf);
+
+		expect(mem.gameStart).toBe(1);
+		expect(mem.isPal).toBe(true);
+		expect(mem.isInvisible).toBe(false);
+		expect(mem.noNextPiece).toBe(true);
+		expect(mem.level).toBe(29);
+		expect(mem.score).toBe(0x80);
+		expect(mem.frameCounter).toBe(0x1122);
+		expect(mem.heldButtons).toBe(0x40);
+		expect(mem.T).toBeNull();
+		expect(mem.field.slice(0, 4)).toEqual(new Uint8Array([1, 2, 3, 0]));
+		expect(mem.field[199]).toBe(3);
+	});
 });
 
 describe('EDGameTracker', () => {

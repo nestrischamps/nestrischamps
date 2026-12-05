@@ -2,6 +2,7 @@
 // Handle errors and reconnections
 import {
 	ED_V5_FRAME_SIZE,
+	ED_V5_RAW_FRAME_SIZE,
 	ED_V5_FRAME_TAIL,
 	readEDFrameCounter,
 	readEDV5FrameCounter,
@@ -28,6 +29,7 @@ export const SERIAL_DEVICE_PROFILES = {
 		verifyTimeoutMs: 500,
 		verifyAttempts: 10,
 		probeGymP2Info: false,
+		v5Protocol: 'v5_raw',
 	},
 	gymp2_usb: {
 		id: 'gymp2_usb',
@@ -45,6 +47,7 @@ export const SERIAL_DEVICE_PROFILES = {
 		verifyTimeoutMs: 400,
 		verifyAttempts: 20,
 		probeGymP2Info: true,
+		v5Protocol: 'v5',
 	},
 	gymp2_bt: {
 		id: 'gymp2_bt',
@@ -66,6 +69,7 @@ export const SERIAL_DEVICE_PROFILES = {
 		verifyTimeoutMs: 500,
 		verifyAttempts: 16,
 		probeGymP2Info: true,
+		v5Protocol: 'v5',
 	},
 };
 
@@ -77,10 +81,12 @@ const EVERDRIVE_CMD_GET_STATUS = 0x10;
 const EVERDRIVE_CMD_MEM_WR = 0x1a;
 const EVERDRIVE_CMD_SEND_STATS = 0x42;
 const EVERDRIVE_CMD_SEND_V5 = 0x44;
+const EVERDRIVE_CMD_SEND_V5_RAW = 0x45;
 const EVERDRIVE_ADDR_FIFO = 0x1810000;
 const GYMP2_CMD_INFO = 0xf3;
 const GAME_FRAME_SIZE = 237;
 const GAME_V5_FRAME_SIZE = ED_V5_FRAME_SIZE;
+const GAME_V5_RAW_FRAME_SIZE = ED_V5_RAW_FRAME_SIZE;
 const EVERDRIVE_TAIL = [0x00, 0xa5];
 const GAME_FRAME_TAIL = [0xaa, 0xaa];
 const GAME_V5_FRAME_TAIL = ED_V5_FRAME_TAIL;
@@ -132,6 +138,28 @@ function createFIFOCommand(cmdByte) {
 // ref: https://github.com/zohassadar/EDN8-PRO/blob/nestrischamps/edlink-n8/edlink-n8/Edio.cs#L622
 const SEND_STATS_CMD = createFIFOCommand(EVERDRIVE_CMD_SEND_STATS);
 const SEND_V5_CMD = createFIFOCommand(EVERDRIVE_CMD_SEND_V5);
+const SEND_V5_RAW_CMD = createFIFOCommand(EVERDRIVE_CMD_SEND_V5_RAW);
+
+const PROTOCOL_SPECS = {
+	v5: {
+		cmd: SEND_V5_CMD,
+		size: GAME_V5_FRAME_SIZE,
+		tail: GAME_V5_FRAME_TAIL,
+		readFrameCounter: readEDV5FrameCounter,
+	},
+	v5_raw: {
+		cmd: SEND_V5_RAW_CMD,
+		size: GAME_V5_RAW_FRAME_SIZE,
+		tail: GAME_V5_FRAME_TAIL,
+		readFrameCounter: readEDV5FrameCounter,
+	},
+	v1: {
+		cmd: SEND_STATS_CMD,
+		size: GAME_FRAME_SIZE,
+		tail: GAME_FRAME_TAIL,
+		readFrameCounter: readEDFrameCounter,
+	},
+};
 
 function createTimeoutError(message = 'Serial read timeout') {
 	const err = new Error(message);
@@ -428,7 +456,10 @@ export default class EDClient extends EventTarget {
 		this.requestFrameFromEverDrive = this.requestFrameFromEverDrive.bind(this);
 
 		this.#configuredProtocol = options.protocol ?? 'auto';
-		this.#activeProtocol = this.#configuredProtocol === 'v5' ? 'v5' : 'v1';
+		this.#activeProtocol =
+			this.#configuredProtocol in PROTOCOL_SPECS
+				? this.#configuredProtocol
+				: 'v1';
 
 		this.#captureDetails = {
 			device: this.#profile.device,
@@ -656,12 +687,13 @@ export default class EDClient extends EventTarget {
 		}
 	}
 
-	async probeV5Protocol(byteReader, writer) {
-		await writer.write(SEND_V5_CMD);
+	async probeV5Protocol(byteReader, writer, protocolName = 'v5') {
+		const spec = PROTOCOL_SPECS[protocolName];
+		await writer.write(spec.cmd);
 		try {
 			return await byteReader.readPacket(
-				GAME_V5_FRAME_SIZE,
-				GAME_V5_FRAME_TAIL,
+				spec.size,
+				spec.tail,
 				this.#v5ProbeTimeoutMs
 			);
 		} catch (err) {
@@ -743,10 +775,18 @@ export default class EDClient extends EventTarget {
 
 				let initialFrame = null;
 				if (this.#configuredProtocol === 'auto') {
-					initialFrame = await this.probeV5Protocol(byteReader, writer);
-					this.#activeProtocol = initialFrame ? 'v5' : 'v1';
+					const targetV5 = this.#profile.v5Protocol || 'v5';
+					initialFrame = await this.probeV5Protocol(
+						byteReader,
+						writer,
+						targetV5
+					);
+					this.#activeProtocol = initialFrame ? targetV5 : 'v1';
 				} else {
-					this.#activeProtocol = this.#configuredProtocol;
+					this.#activeProtocol =
+						this.#configuredProtocol in PROTOCOL_SPECS
+							? this.#configuredProtocol
+							: 'v1';
 				}
 				this.#captureDetails = {
 					...this.#captureDetails,
@@ -818,7 +858,7 @@ export default class EDClient extends EventTarget {
 		performance.clearMarks();
 		performance.clearMeasures();
 
-		const isV5 = this.#activeProtocol === 'v5';
+		const spec = PROTOCOL_SPECS[this.#activeProtocol] ?? PROTOCOL_SPECS.v1;
 		let frame = this.everdrive.initialFrame;
 		let frameTime;
 
@@ -830,14 +870,14 @@ export default class EDClient extends EventTarget {
 			performance.mark('edlink_comm_start');
 
 			// 1. send request
-			await this.everdrive.writer.write(isV5 ? SEND_V5_CMD : SEND_STATS_CMD);
+			await this.everdrive.writer.write(spec.cmd);
 
 			performance.mark('edlink_write_end');
 
 			// 2. read response
 			frame = await this.everdrive.byteReader.readPacket(
-				isV5 ? GAME_V5_FRAME_SIZE : GAME_FRAME_SIZE,
-				isV5 ? GAME_V5_FRAME_TAIL : GAME_FRAME_TAIL,
+				spec.size,
+				spec.tail,
 				this.#frameTimeoutMs
 			);
 			this.dataFrameBuffer = frame;
@@ -863,9 +903,7 @@ export default class EDClient extends EventTarget {
 			);
 		}
 
-		const frameCounter = isV5
-			? readEDV5FrameCounter(frame)
-			: readEDFrameCounter(frame);
+		const frameCounter = spec.readFrameCounter(frame);
 
 		let skipped = 0;
 		if (this.#previousFrameCounter !== null) {

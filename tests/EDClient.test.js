@@ -9,6 +9,7 @@ import EDClient, {
 
 const GAME_FRAME_SIZE = 237;
 const GAME_V5_FRAME_SIZE = 75;
+const GAME_V5_RAW_FRAME_SIZE = 225;
 const GAME_FRAME_TAIL = [0xaa, 0xaa];
 const GAME_V5_FRAME_TAIL = [0x55, 0xaa];
 const EVERDRIVE_TAIL = [0x00, 0xa5];
@@ -22,13 +23,21 @@ function makeFrame(frameCounter, fill = 0x11) {
 	return buf;
 }
 
-function makeV5Frame(frameCounter, fill = 0x11) {
-	const buf = new Uint8Array(GAME_V5_FRAME_SIZE).fill(fill);
+function makeV5Packet(frameCounter, size, fill = 0x11) {
+	const buf = new Uint8Array(size).fill(fill);
 	buf[19] = frameCounter & 0xff;
 	buf[20] = (frameCounter >> 8) & 0xff;
-	buf[GAME_V5_FRAME_SIZE - 2] = GAME_V5_FRAME_TAIL[0];
-	buf[GAME_V5_FRAME_SIZE - 1] = GAME_V5_FRAME_TAIL[1];
+	buf[size - 2] = GAME_V5_FRAME_TAIL[0];
+	buf[size - 1] = GAME_V5_FRAME_TAIL[1];
 	return buf;
+}
+
+function makeV5Frame(frameCounter, fill = 0x11) {
+	return makeV5Packet(frameCounter, GAME_V5_FRAME_SIZE, fill);
+}
+
+function makeV5RawFrame(frameCounter, fill = 0xef) {
+	return makeV5Packet(frameCounter, GAME_V5_RAW_FRAME_SIZE, fill);
 }
 
 function concatBytes(...arrays) {
@@ -832,7 +841,7 @@ describe('EDClient', () => {
 		await client.stop();
 	});
 
-	it('auto-negotiates 75-byte 0x44 V5 protocol, buffers initial probed frame, and tracks V5 rollover', async () => {
+	it('auto-negotiates 75-byte 0x44 V5 protocol for GymP2, buffers initial probed frame, and tracks rollover', async () => {
 		const counters = [0xffff, 0x0000, 0x0002];
 		let v5Idx = 0;
 		const seenFifoCommands = [];
@@ -854,10 +863,12 @@ describe('EDClient', () => {
 		});
 
 		const client = new EDClient(60, {
+			deviceId: 'gymp2_usb',
 			autoStart: false,
 			getPort: async () => port,
 			serial: null,
 			verifyTimeoutMs: 40,
+			infoTimeoutMs: 15,
 			v5ProbeTimeoutMs: 40,
 			frameTimeoutMs: 50,
 			drainIdleMs: 5,
@@ -883,5 +894,59 @@ describe('EDClient', () => {
 		expect(frames[0].skipped).toBe(0);
 		expect(frames[1].skipped).toBe(0);
 		expect(frames[2].skipped).toBe(1);
+	});
+
+	it('auto-negotiates 225-byte 0x45 V5_RAW protocol for EverDrive, buffers initial probed frame, and tracks rollover', async () => {
+		const counters = [0xffff, 0x0000, 0x0005];
+		let v5Idx = 0;
+		const seenFifoCommands = [];
+
+		const { port } = createMockPort({
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) {
+					rx.push(EVERDRIVE_TAIL);
+				} else if (cmd[2] === 0x1a) {
+					seenFifoCommands.push(cmd[13]);
+					if (cmd[13] === 0x45) {
+						const fc = counters[v5Idx++];
+						if (fc !== undefined) {
+							rx.push(makeV5RawFrame(fc));
+						}
+					}
+				}
+			},
+		});
+
+		const client = new EDClient(60, {
+			deviceId: 'everdrive',
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			verifyTimeoutMs: 40,
+			v5ProbeTimeoutMs: 40,
+			frameTimeoutMs: 50,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+		});
+
+		const frames = [];
+		const done = new Promise(resolve => {
+			client.addEventListener('frame', e => {
+				frames.push(e.detail);
+				if (frames.length === 3) resolve();
+			});
+		});
+
+		const startPromise = client.start();
+		await done;
+		await client.stop();
+		await startPromise;
+
+		expect(seenFifoCommands).toEqual([0x45, 0x45, 0x45]);
+		expect(frames[0].data).toHaveLength(GAME_V5_RAW_FRAME_SIZE);
+		expect(frames[0].captureDetails.protocol).toBe('v5_raw');
+		expect(frames[0].skipped).toBe(0);
+		expect(frames[1].skipped).toBe(0);
+		expect(frames[2].skipped).toBe(4);
 	});
 });
