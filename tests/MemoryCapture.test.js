@@ -1,6 +1,11 @@
-import { describe, it, expect } from '@jest/globals';
+import { describe, it, expect, jest } from '@jest/globals';
+import BinaryFrame from '../public/js/BinaryFrame.js';
 import {
 	decodeEDPacket,
+	encodeCompletedRows,
+	decodeCompletedRows,
+	isSameV5Frame,
+	MemoryFrameProjector,
 	GAME_MODE,
 	GAME_MODE_STATE,
 	PLAY_STATE,
@@ -12,6 +17,7 @@ import {
 	decodeMemoryValues,
 } from '../public/emu/addresses.js';
 import EDGameTracker from '../public/producer/EDGameTracker.js';
+import Game from '../modules/Game.js';
 
 function buildEDPacket(overrides = {}) {
 	const buf = new Uint8Array(237);
@@ -180,7 +186,7 @@ describe('MemoryFrame & addresses', () => {
 		);
 	});
 
-	it('decodes emulator memory values including gameModeState and autoRepeatY', () => {
+	it('decodes emulator memory values including gameModeState, autoRepeatY, heldButtons, and noNextPiece', () => {
 		const raw = buildEmuMemValues({
 			gameMode: 4,
 			gameModeState: 7,
@@ -197,6 +203,8 @@ describe('MemoryFrame & addresses', () => {
 			frameCounter: [0xcd, 0xab],
 			autoRepeatX: 11,
 			autoRepeatY: 2,
+			heldButtons: 0x82, // A + Left
+			noNextPiece: 1,
 			stats: [1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0],
 			field: [[199, 0x7c]],
 		});
@@ -213,6 +221,8 @@ describe('MemoryFrame & addresses', () => {
 		expect(mem.frameCounter).toBe(0xabcd);
 		expect(mem.autoRepeatX).toBe(11);
 		expect(mem.autoRepeatY).toBe(2);
+		expect(mem.heldButtons).toBe(0x82);
+		expect(mem.noNextPiece).toBe(true);
 		expect(mem.T).toBe(1);
 		expect(mem.I).toBe(7);
 		expect(mem.field[199]).toBe(3);
@@ -502,5 +512,300 @@ describe('EDGameTracker', () => {
 		expect(frames[1]).toBeNull();
 		expect(frames[2].gameid).toBe(1);
 		expect(frames[2].score).toBe(0);
+	});
+});
+
+describe('V5 Memory Frames & MemoryFrameProjector', () => {
+	function makeV5Pojo(overrides = {}) {
+		const memoryOverrides = overrides.memory || {};
+		return {
+			version: 5,
+			subtype: 0,
+			player_num: overrides.player_num ?? 0,
+			gameid: overrides.gameid ?? 1,
+			ctime: overrides.ctime ?? 1000,
+			memory: {
+				is_pal: false,
+				is_invisible: false,
+				no_next_piece: false,
+				reserved_flag: false,
+				gameMode: GAME_MODE.PLAY,
+				gameModeState: GAME_MODE_STATE.PLAYING,
+				playState: PLAY_STATE.ACTIVE,
+				frameCounter: 1,
+				score: 0,
+				lines: 0,
+				level: 18,
+				autoRepeatX: 16,
+				nextPieceOrientation: 10, // O
+				tetriminoOrientation: 2, // T down
+				tetriminoX: 5,
+				tetriminoY: 4,
+				completedRowXClear: 0,
+				completedRows: [0, 0, 0, 0],
+				heldButtons: 0,
+				field: Array(200).fill(0),
+				...memoryOverrides,
+			},
+		};
+	}
+
+	it('packs and unpacks completedRows across single, split-double, triple, tetris, and empty cases', () => {
+		const cases = [
+			[0, 0, 0, 0],
+			[18, 0, 0, 0],
+			[14, 0, 16, 0],
+			[12, 13, 0, 15],
+			[16, 17, 18, 19],
+		];
+
+		for (const input of cases) {
+			const { baseRow, extraMask } = encodeCompletedRows(input);
+			const decoded = decodeCompletedRows(baseRow, extraMask);
+			const expectedRows = new Set(input.filter(Boolean));
+			const actualRows = new Set(decoded.filter(Boolean));
+			expect(actualRows).toEqual(expectedRows);
+		}
+	});
+
+	it('deduplicates V5 frames while ignoring ctime and frameCounter', () => {
+		const a = makeV5Pojo({ ctime: 1000, memory: { frameCounter: 1 } });
+		const b = makeV5Pojo({ ctime: 1016, memory: { frameCounter: 2 } });
+		expect(isSameV5Frame(a, b)).toBe(true);
+
+		const changedBtn = makeV5Pojo({
+			ctime: 1033,
+			memory: { frameCounter: 3, heldButtons: 0x01 },
+		});
+		expect(isSameV5Frame(a, changedBtn)).toBe(false);
+
+		const changedPos = makeV5Pojo({
+			ctime: 1033,
+			memory: { frameCounter: 3, tetriminoX: 6 },
+		});
+		expect(isSameV5Frame(a, changedPos)).toBe(false);
+
+		const changedStack = makeV5Pojo({
+			ctime: 1033,
+			memory: {
+				frameCounter: 3,
+				field: Array.from({ length: 200 }, (_, i) => (i === 199 ? 1 : 0)),
+			},
+		});
+		expect(isSameV5Frame(a, changedStack)).toBe(false);
+	});
+
+	it('projects encoded V5 frames with clear animation, spawn DAS, and running piece counts', () => {
+		const projector = new MemoryFrameProjector();
+		const bottomRowStack = Array(200).fill(0);
+		bottomRowStack.fill(1, 190, 200);
+
+		const roundTrip = pojo =>
+			projector.project(BinaryFrame.parse(BinaryFrame.encode(pojo)));
+
+		// 1. Spawn T piece with DAS 14
+		const f1 = roundTrip(
+			makeV5Pojo({
+				gameid: 1,
+				memory: {
+					playState: PLAY_STATE.SPAWN,
+					autoRepeatX: 14,
+					tetriminoOrientation: 2, // T
+					tetriminoX: 5,
+					tetriminoY: 0,
+				},
+			})
+		);
+		expect(f1.cur_piece_das).toBe(14);
+		expect(f1.T).toBe(0);
+
+		// 2. Active T piece -> counts 1 T
+		const f2 = roundTrip(
+			makeV5Pojo({
+				gameid: 1,
+				memory: {
+					playState: PLAY_STATE.ACTIVE,
+					autoRepeatX: 10,
+					tetriminoOrientation: 2, // T
+					tetriminoX: 5,
+					tetriminoY: 4,
+				},
+			})
+		);
+		expect(f2.T).toBe(1);
+		expect(f2.cur_piece_das).toBe(14);
+
+		// 3. Pause and unpause while ACTIVE -> must NOT double-count T
+		const f3Pause = roundTrip(
+			makeV5Pojo({
+				gameid: 1,
+				memory: {
+					gameModeState: GAME_MODE_STATE.PAUSE,
+					playState: PLAY_STATE.ACTIVE,
+					tetriminoOrientation: 2,
+					tetriminoX: 5,
+					tetriminoY: 4,
+				},
+			})
+		);
+		expect(f3Pause.score).toBeNull();
+		expect(f3Pause.T).toBe(1);
+
+		const f4Unpause = roundTrip(
+			makeV5Pojo({
+				gameid: 1,
+				memory: {
+					gameModeState: GAME_MODE_STATE.PLAYING,
+					playState: PLAY_STATE.ACTIVE,
+					tetriminoOrientation: 2,
+					tetriminoX: 5,
+					tetriminoY: 4,
+				},
+			})
+		);
+		expect(f4Unpause.T).toBe(1);
+
+		// 4. Lock -> CheckRows -> ClearAnimation on row 19
+		roundTrip(
+			makeV5Pojo({
+				gameid: 1,
+				memory: {
+					playState: PLAY_STATE.LOCK,
+					tetriminoOrientation: 0x13,
+					tetriminoX: 255,
+					tetriminoY: 255,
+					field: bottomRowStack,
+				},
+			})
+		);
+
+		const fCheck = roundTrip(
+			makeV5Pojo({
+				gameid: 1,
+				memory: {
+					playState: PLAY_STATE.CHECK_ROWS,
+					tetriminoOrientation: 0x13,
+					tetriminoX: 255,
+					tetriminoY: 255,
+					field: Array(200).fill(0),
+				},
+			})
+		);
+		expect(fCheck.field.slice(190, 200)).toEqual(Array(10).fill(1));
+
+		const fClear = roundTrip(
+			makeV5Pojo({
+				gameid: 1,
+				memory: {
+					playState: PLAY_STATE.CLEAR_ANIMATION,
+					tetriminoOrientation: 0x13,
+					tetriminoX: 255,
+					tetriminoY: 255,
+					completedRowXClear: 1,
+					completedRows: [19, 0, 0, 0],
+					field: Array(200).fill(0),
+				},
+			})
+		);
+		expect(fClear.field.slice(190, 200)).toEqual([
+			1, 1, 1, 0, 0, 0, 0, 1, 1, 1,
+		]);
+
+		// 5. New gameid resets piece counts
+		const fNewGame = roundTrip(
+			makeV5Pojo({
+				gameid: 2,
+				memory: {
+					playState: PLAY_STATE.ACTIVE,
+					tetriminoOrientation: 18, // I
+					tetriminoX: 5,
+					tetriminoY: 2,
+				},
+			})
+		);
+		expect(fNewGame.T).toBe(0);
+		expect(fNewGame.I).toBe(1);
+	});
+
+	it('processes encoded V5 frames cleanly in server Game.js including scores >= 1.6M', () => {
+		const game = new Game({ id: 1, login: 'v5user', send: jest.fn() }, {});
+		game.save_frame = false;
+		game.recordGame = jest.fn(async () => {});
+
+		const sendV5 = overrides =>
+			game.setFrame(BinaryFrame.encode(makeV5Pojo(overrides)));
+
+		// Piece 1 (T) spawn -> active
+		sendV5({
+			ctime: 100,
+			memory: {
+				playState: PLAY_STATE.SPAWN,
+				autoRepeatX: 12,
+				score: 1700000,
+				lines: 100,
+				level: 18,
+				tetriminoOrientation: 2, // T
+				nextPieceOrientation: 18, // I
+			},
+		});
+		sendV5({
+			ctime: 116,
+			memory: {
+				playState: PLAY_STATE.ACTIVE,
+				autoRepeatX: 12,
+				score: 1700000,
+				lines: 100,
+				level: 18,
+				tetriminoOrientation: 2, // T
+				nextPieceOrientation: 18, // I
+			},
+		});
+
+		// Piece 2 (I) spawn -> active, with tetris score > 1.6M
+		sendV5({
+			ctime: 200,
+			memory: {
+				playState: PLAY_STATE.SPAWN,
+				autoRepeatX: 16,
+				score: 1722800,
+				lines: 104,
+				level: 18,
+				tetriminoOrientation: 18, // I
+				nextPieceOrientation: 10, // O
+			},
+		});
+		sendV5({
+			ctime: 216,
+			memory: {
+				playState: PLAY_STATE.ACTIVE,
+				autoRepeatX: 16,
+				score: 1722800,
+				lines: 104,
+				level: 18,
+				tetriminoOrientation: 18, // I
+				nextPieceOrientation: 10, // O
+			},
+		});
+
+		// Curtain top-out ends game and produces report
+		sendV5({
+			ctime: 300,
+			memory: {
+				playState: PLAY_STATE.CURTAIN,
+				score: 1722800,
+				lines: 104,
+				level: 18,
+				tetriminoOrientation: 0x13,
+				field: Array(200).fill(1),
+			},
+		});
+
+		expect(game.over).toBe(true);
+		const report = game.getReport();
+		expect(report.score).toBe(1722800);
+		expect(report.lines).toBe(104);
+		expect(report.clears).toBe('4');
+		expect(report.pieces).toBe('TI');
+		expect(report.das_avg).toBe(14);
 	});
 });

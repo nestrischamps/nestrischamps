@@ -1,4 +1,9 @@
 import BinaryFrame from '../public/js/BinaryFrame.js';
+import {
+	GAME_MODE,
+	GAME_MODE_STATE,
+	PLAY_STATE,
+} from '../public/js/MemoryFrame.js';
 
 describe('BinaryFrame', () => {
 	describe('encode and parse', () => {
@@ -393,6 +398,137 @@ describe('BinaryFrame', () => {
 				0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2,
 				0, 1, 2, 0, 1, 2, 0, 1,
 			]);
+		});
+
+		it('should round-trip a 73-byte version 5 memory frame with Rebirth-scale values and flags', () => {
+			const stack = Array.from({ length: 200 }, (_, i) =>
+				i >= 180 ? (i % 3) + 1 : 0
+			);
+			const original = {
+				version: 5,
+				subtype: 0,
+				player_num: 19,
+				gameid: 54321,
+				ctime: 98765432,
+				memory: {
+					is_pal: true,
+					is_invisible: true,
+					no_next_piece: true,
+					reserved_flag: true,
+					gameMode: GAME_MODE.PLAY,
+					gameModeState: GAME_MODE_STATE.PLAYING,
+					playState: PLAY_STATE.ACTIVE,
+					frameCounter: 0xbeef,
+					score: 0x90000010, // > 2.4 billion (unsigned 32-bit)
+					lines: 12345, // > 8191
+					level: 255,
+					autoRepeatX: 16,
+					nextPieceOrientation: 18, // I
+					tetriminoOrientation: 2, // T down
+					tetriminoX: 4,
+					tetriminoY: 5,
+					completedRowXClear: 3,
+					completedRows: [14, 0, 16, 0], // split double
+					heldButtons: 0b10100101,
+					field: stack,
+				},
+			};
+
+			const buffer = BinaryFrame.encode(original);
+
+			expect(buffer.length).toBe(73);
+			expect(BinaryFrame.getFrameVersion(buffer)).toBe(5);
+			expect(BinaryFrame.getFrameSize(buffer)).toBe(73);
+			expect(BinaryFrame.getCTime(buffer)).toBe(original.ctime);
+
+			// setPlayerIndex must preserve the 3 flag bits in byte 1
+			BinaryFrame.setPlayerIndex(buffer, 27);
+
+			const parsed = BinaryFrame.parse(buffer);
+
+			expect(parsed.version).toBe(5);
+			expect(parsed.subtype).toBe(0);
+			expect(parsed.game_type).toBe(BinaryFrame.GAME_TYPE.CLASSIC);
+			expect(parsed.player_num).toBe(27);
+			expect(parsed.gameid).toBe(54321);
+			expect(parsed.ctime).toBe(98765432);
+			expect(parsed.score).toBe(0x90000010);
+			expect(parsed.lines).toBe(12345);
+			expect(parsed.level).toBe(255);
+			expect(parsed.preview).toBe('I');
+			expect(parsed.cur_piece).toBe('T');
+			expect(parsed.instant_das).toBe(16);
+
+			expect(parsed.memory.is_pal).toBe(true);
+			expect(parsed.memory.is_invisible).toBe(true);
+			expect(parsed.memory.no_next_piece).toBe(true);
+			expect(parsed.memory.reserved_flag).toBe(true);
+			expect(parsed.memory.gameMode).toBe(GAME_MODE.PLAY);
+			expect(parsed.memory.gameModeState).toBe(GAME_MODE_STATE.PLAYING);
+			expect(parsed.memory.playState).toBe(PLAY_STATE.ACTIVE);
+			expect(parsed.memory.frameCounter).toBe(0xbeef);
+			expect(parsed.memory.score).toBe(0x90000010);
+			expect(parsed.memory.lines).toBe(12345);
+			expect(parsed.memory.level).toBe(255);
+			expect(parsed.memory.autoRepeatX).toBe(16);
+			expect(parsed.memory.nextPieceOrientation).toBe(18);
+			expect(parsed.memory.tetriminoOrientation).toBe(2);
+			expect(parsed.memory.tetriminoX).toBe(4);
+			expect(parsed.memory.tetriminoY).toBe(5);
+			expect(parsed.memory.completedRowXClear).toBe(3);
+			expect(parsed.memory.completedRows).toEqual([14, 0, 16, 0]);
+			expect(parsed.memory.heldButtons).toBe(0b10100101);
+			expect(parsed.memory.field).toEqual(stack);
+			// Stateless projection embeds the active T-down piece at (4, 5)
+			expect(parsed.field[5 * 10 + 4]).toBe(1);
+			expect(parsed.field[6 * 10 + 4]).toBe(1);
+		});
+
+		it('should encode out-of-bounds V5 piece coords as sentinel 255 and null top-level stats on pause', () => {
+			const original = {
+				version: 5,
+				player_num: 1,
+				gameid: 7,
+				ctime: 5000,
+				memory: {
+					is_pal: false,
+					is_invisible: false,
+					no_next_piece: false,
+					gameMode: GAME_MODE.PLAY,
+					gameModeState: GAME_MODE_STATE.PAUSE,
+					playState: PLAY_STATE.CLEAR_ANIMATION,
+					frameCounter: 100,
+					score: 40264954,
+					lines: 3000,
+					level: 100,
+					autoRepeatX: null,
+					nextPieceOrientation: 10, // O
+					tetriminoOrientation: 0x13, // none
+					tetriminoX: 255,
+					tetriminoY: 255,
+					completedRowXClear: 2,
+					completedRows: [16, 17, 18, 19],
+					heldButtons: 0,
+					field: Array(200).fill(0),
+				},
+			};
+
+			const buffer = BinaryFrame.encode(original);
+			const parsed = BinaryFrame.parse(buffer);
+
+			expect(parsed.score).toBeNull();
+			expect(parsed.lines).toBeNull();
+			expect(parsed.level).toBeNull();
+			expect(parsed.preview).toBeNull();
+			expect(parsed.cur_piece).toBeNull();
+			expect(parsed.instant_das).toBeNull();
+
+			expect(parsed.memory.score).toBe(40264954);
+			expect(parsed.memory.lines).toBe(3000);
+			expect(parsed.memory.level).toBe(100);
+			expect(parsed.memory.tetriminoX).toBeNull();
+			expect(parsed.memory.tetriminoY).toBeNull();
+			expect(parsed.memory.completedRows).toEqual([16, 17, 18, 19]);
 		});
 	});
 });

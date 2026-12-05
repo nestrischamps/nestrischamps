@@ -1,5 +1,6 @@
 // Minimum amount of game tracking to do server side to be able to report games
 import BinaryFrame from '../public/js/BinaryFrame.js';
+import { MemoryFrameProjector } from '../public/js/MemoryFrame.js';
 import ScoreDAO from '../daos/ScoreDAO.js';
 import { ulid } from 'ulid';
 
@@ -26,6 +27,7 @@ class Game {
 		this.data = null;
 		this.over = false;
 		this.num_frames = 0;
+		this.memory_projector = new MemoryFrameProjector();
 
 		this.save_frame = config.get('game.save_frames');
 
@@ -86,7 +88,9 @@ class Game {
 	}
 
 	setFrame(frame) {
-		const data = BinaryFrame.parse(frame);
+		const parsed = BinaryFrame.parse(frame);
+		const data =
+			parsed.version === 5 ? this.memory_projector.project(parsed) : parsed;
 
 		if (data.score === null || data.lines === null || data.level === null) {
 			// not in game
@@ -154,6 +158,8 @@ class Game {
 		} else {
 			if (data.score === 999999) {
 				this.pending_score = data.lines != this.data.lines;
+			} else if (data.score >= 1600000) {
+				this.pending_score = data.score != this.data.score;
 			} else {
 				const high_score = this.data.score / 1600000;
 
@@ -241,7 +247,7 @@ class Game {
 	}
 
 	_isRowEmpty(field, rowIdx) {
-		for (let colIdx = 10; colIdx--; ) {
+		for (let colIdx = 10; colIdx--;) {
 			if (field[rowIdx * 10 + colIdx]) return false;
 		}
 		return true;
@@ -368,7 +374,7 @@ class Game {
 		if (data.score === 999999 && this.data.score + line_score >= 999999) {
 			// Compute score beyond maxout
 			this.data.score += line_score;
-		} else if (data.score < this.data.score) {
+		} else if (data.score < this.data.score && data.score < 1600000) {
 			const num_wraps = Math.floor((this.data.score + line_score) / 1600000);
 
 			if (num_wraps >= 1) {
