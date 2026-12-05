@@ -1,6 +1,10 @@
 // Minimum amount of game tracking to do server side to be able to report games
 import BinaryFrame from '../public/js/BinaryFrame.js';
-import { MemoryFrameProjector } from '../public/js/MemoryFrame.js';
+import {
+	GAME_MODE_STATE,
+	MemoryFrameProjector,
+	PLAY_STATE,
+} from '../public/js/MemoryFrame.js';
 import ScoreDAO from '../daos/ScoreDAO.js';
 import { ulid } from 'ulid';
 
@@ -239,7 +243,11 @@ class Game {
 		}
 
 		// Check board for gameover event (curtain has fallen)
-		if (cur_num_blocks >= 200) {
+		if (
+			cur_num_blocks >= 200 ||
+			data.memory?.playState === PLAY_STATE.CURTAIN ||
+			data.memory?.gameModeState === GAME_MODE_STATE.GAME_OVER
+		) {
 			this.end();
 		} else if (this._isNoCurtainTopOut(data)) {
 			this.end();

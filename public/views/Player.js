@@ -1292,6 +1292,7 @@ export default class Player extends EventTarget {
 			this._renderLevel(last_frame);
 			this._renderLines(last_frame);
 			this._renderPiece(last_frame);
+			this._renderValidFrame(last_frame);
 		}
 	}
 
@@ -1743,7 +1744,7 @@ export default class Player extends EventTarget {
 
 		ctx.fillStyle = 'grey'; // '#686868';
 
-		for (let idx = max_pixels; idx--; ) {
+		for (let idx = max_pixels; idx--;) {
 			ctx.fillRect(idx * (pixel_size + 1), pos_y, pixel_size, pixel_size);
 		}
 
@@ -1755,7 +1756,7 @@ export default class Player extends EventTarget {
 		let to_draw = clear_events.slice(-1 * max_pixels),
 			len = to_draw.length;
 
-		for (let idx = len; idx--; ) {
+		for (let idx = len; idx--;) {
 			const { cleared, tetris_rate } = to_draw[idx];
 			const color = LINES[cleared] ? LINES[cleared].color : 'grey';
 

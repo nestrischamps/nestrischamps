@@ -42,6 +42,10 @@ export default class EDGameTracker extends EventTarget {
 		// always make a copy
 		let newField;
 
+		if (memState.gameModeState === GAME_MODE_STATE.GAME_OVER) {
+			return Array.from(memState.field);
+		}
+
 		switch (memState.playState) {
 			case PLAY_STATE.ACTIVE:
 			case PLAY_STATE.LOCK:
