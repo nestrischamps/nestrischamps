@@ -542,15 +542,25 @@ export class InvisibleV5Projector {
 
 	reset() {
 		this.gameid = null;
+		this.lastCtime = null;
 		this.previousLockField = null;
 	}
 
 	projectField(frame) {
 		const mem = frame.memory;
 
-		if (frame.gameid !== this.gameid) {
+		if (
+			frame.gameid !== this.gameid ||
+			(this.lastCtime !== null &&
+				frame.ctime != null &&
+				frame.ctime < this.lastCtime)
+		) {
 			this.reset();
 			this.gameid = frame.gameid;
+		}
+
+		if (frame.ctime != null) {
+			this.lastCtime = frame.ctime;
 		}
 
 		const dimmedField = Array.from(mem.field, cell => (cell ? cell + 3 : 0));

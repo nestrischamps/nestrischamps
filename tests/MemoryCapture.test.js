@@ -1033,6 +1033,39 @@ describe('V5 Memory Frames & MemoryFrameProjector', () => {
 		expect(events[2].memory.is_pal).toBe(true);
 		expect(events[2].memory.is_invisible).toBe(true);
 		expect(events[2].memory.no_next_piece).toBe(true);
+
+		// B-Type / non-zero starting lines starts cleanly while stale GAME_OVER (score=0) is rejected
+		const bTypeTracker = new EDGameTracker();
+		const bTypeEvents = [];
+		bTypeTracker.addEventListener('frame', e => bTypeEvents.push(e.detail));
+
+		bTypeTracker.processFrame(
+			mkV5Bytes({
+				gameModeState: GAME_MODE_STATE.INIT_STATE,
+				frameCounter: 10,
+			})
+		);
+		bTypeTracker.processFrame(
+			mkV5Bytes({
+				gameModeState: GAME_MODE_STATE.GAME_OVER,
+				lines: 0,
+				score: 0,
+				frameCounter: 11,
+			})
+		);
+		bTypeTracker.processFrame(
+			mkV5Bytes({
+				gameModeState: GAME_MODE_STATE.PLAYING,
+				lines: 0x25, // BCD 25
+				score: 0,
+				frameCounter: 12,
+			})
+		);
+
+		expect(bTypeEvents[0]).toBeNull();
+		expect(bTypeEvents[1]).toBeNull();
+		expect(bTypeEvents[2].gameid).toBe(1);
+		expect(bTypeEvents[2].lines).toBe(25);
 	});
 
 	it('projects dimmed stack, bright active piece, and clear animation in InvisibleV5Projector and InvisibleMixin', () => {
@@ -1097,5 +1130,11 @@ describe('V5 Memory Frames & MemoryFrameProjector', () => {
 
 		const direct = new InvisibleV5Projector();
 		expect(direct.projectField(activeFrame)[190]).toBe(4);
+
+		// Backwards ctime jump with the same gameid must clear previousLockField
+		direct.projectField(makeV5Pojo({ ...lockFrame, ctime: 2000 }));
+		expect(direct.previousLockField).not.toBeNull();
+		direct.projectField(makeV5Pojo({ ...activeFrame, ctime: 100 }));
+		expect(direct.previousLockField).toBeNull();
 	});
 });

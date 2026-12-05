@@ -438,6 +438,7 @@ export default class EDClient extends EventTarget {
 	#v5ProbeTimeoutMs;
 	#configuredProtocol;
 	#activeProtocol = 'v1';
+	#needsProtocolProbe = false;
 	#drainIdleMs;
 	#drainMaxMs;
 	#retryDelayMs;
@@ -526,6 +527,9 @@ export default class EDClient extends EventTarget {
 				this.#previousFrameCounter = null;
 
 				if (err.code === 'ETIMEDOUT' && this.everdrive) {
+					if (this.#configuredProtocol === 'auto') {
+						this.#needsProtocolProbe = true;
+					}
 					await this.everdrive.byteReader
 						.drain(this.#drainIdleMs, this.#drainMaxMs)
 						.catch(() => {});
@@ -687,6 +691,34 @@ export default class EDClient extends EventTarget {
 		}
 	}
 
+	#setActiveProtocol(protocolName) {
+		this.#activeProtocol = protocolName;
+		this.#captureDetails = {
+			...this.#captureDetails,
+			protocol: this.#activeProtocol,
+		};
+	}
+
+	async #negotiateProtocol(byteReader, writer) {
+		const targetV5 = this.#profile.v5Protocol || 'v5';
+		const v5Frame = await this.probeV5Protocol(byteReader, writer, targetV5);
+		if (v5Frame) {
+			this.#setActiveProtocol(targetV5);
+			this.#needsProtocolProbe = false;
+			return v5Frame;
+		}
+
+		const v1Frame = await this.probeV5Protocol(byteReader, writer, 'v1');
+		if (v1Frame) {
+			this.#setActiveProtocol('v1');
+			this.#needsProtocolProbe = false;
+			return v1Frame;
+		}
+
+		this.#needsProtocolProbe = true;
+		return null;
+	}
+
 	async probeV5Protocol(byteReader, writer, protocolName = 'v5') {
 		const spec = PROTOCOL_SPECS[protocolName];
 		await writer.write(spec.cmd);
@@ -775,23 +807,15 @@ export default class EDClient extends EventTarget {
 
 				let initialFrame = null;
 				if (this.#configuredProtocol === 'auto') {
-					const targetV5 = this.#profile.v5Protocol || 'v5';
-					initialFrame = await this.probeV5Protocol(
-						byteReader,
-						writer,
-						targetV5
-					);
-					this.#activeProtocol = initialFrame ? targetV5 : 'v1';
+					initialFrame = await this.#negotiateProtocol(byteReader, writer);
 				} else {
-					this.#activeProtocol =
+					this.#setActiveProtocol(
 						this.#configuredProtocol in PROTOCOL_SPECS
 							? this.#configuredProtocol
-							: 'v1';
+							: 'v1'
+					);
+					this.#needsProtocolProbe = false;
 				}
-				this.#captureDetails = {
-					...this.#captureDetails,
-					protocol: this.#activeProtocol,
-				};
 
 				let disconnectHandler = null;
 				if (this.#serial) {
@@ -858,7 +882,6 @@ export default class EDClient extends EventTarget {
 		performance.clearMarks();
 		performance.clearMeasures();
 
-		const spec = PROTOCOL_SPECS[this.#activeProtocol] ?? PROTOCOL_SPECS.v1;
 		let frame = this.everdrive.initialFrame;
 		let frameTime;
 
@@ -866,7 +889,21 @@ export default class EDClient extends EventTarget {
 			this.everdrive.initialFrame = null;
 			this.dataFrameBuffer = frame;
 			frameTime = performance.now();
+		} else if (
+			this.#needsProtocolProbe &&
+			this.#configuredProtocol === 'auto'
+		) {
+			frame = await this.#negotiateProtocol(
+				this.everdrive.byteReader,
+				this.everdrive.writer
+			);
+			if (!frame) {
+				throw createTimeoutError();
+			}
+			this.dataFrameBuffer = frame;
+			frameTime = performance.now();
 		} else {
+			const spec = PROTOCOL_SPECS[this.#activeProtocol] ?? PROTOCOL_SPECS.v1;
 			performance.mark('edlink_comm_start');
 
 			// 1. send request
@@ -903,6 +940,7 @@ export default class EDClient extends EventTarget {
 			);
 		}
 
+		const spec = PROTOCOL_SPECS[this.#activeProtocol] ?? PROTOCOL_SPECS.v1;
 		const frameCounter = spec.readFrameCounter(frame);
 
 		let skipped = 0;

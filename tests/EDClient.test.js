@@ -949,4 +949,123 @@ describe('EDClient', () => {
 		expect(frames[1].skipped).toBe(0);
 		expect(frames[2].skipped).toBe(4);
 	});
+
+	it('keeps re-probing on EverDrive when connected on SD menu and locks onto 0x45 once ROM boots', async () => {
+		let romBooted = false;
+		const seenFifoCommands = [];
+		let fc = 10;
+
+		const { port } = createMockPort({
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) {
+					rx.push(EVERDRIVE_TAIL);
+				} else if (cmd[2] === 0x1a) {
+					seenFifoCommands.push(cmd[13]);
+					if (romBooted && cmd[13] === 0x45) {
+						rx.push(makeV5RawFrame(fc++));
+					}
+				}
+			},
+		});
+
+		const client = new EDClient(60, {
+			deviceId: 'everdrive',
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			verifyTimeoutMs: 30,
+			v5ProbeTimeoutMs: 15,
+			frameTimeoutMs: 25,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+			retryDelayMs: 5,
+		});
+
+		const frames = [];
+		const done = new Promise(resolve => {
+			client.addEventListener('frame', e => {
+				frames.push(e.detail);
+				if (frames.length === 2) resolve();
+			});
+		});
+
+		// Delay ROM boot until after initial connect probe + at least one loop timeout
+		setTimeout(() => {
+			romBooted = true;
+		}, 90);
+
+		const startPromise = client.start();
+		await done;
+		await client.stop();
+		await startPromise;
+
+		expect(frames[0].data).toHaveLength(GAME_V5_RAW_FRAME_SIZE);
+		expect(frames[0].captureDetails.protocol).toBe('v5_raw');
+		expect(frames[1].data).toHaveLength(GAME_V5_RAW_FRAME_SIZE);
+		// Must have retried 0x45 during the menu/reset phase instead of sticking on 0x42
+		expect(
+			seenFifoCommands.filter(c => c === 0x45).length
+		).toBeGreaterThanOrEqual(2);
+	});
+
+	it('upgrades from v1 (0x42) to v5_raw (0x45) after a ROM reset timeout', async () => {
+		let useV5Rom = false;
+		let v1Count = 0;
+		const seenFifoCommands = [];
+
+		const { port } = createMockPort({
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) {
+					rx.push(EVERDRIVE_TAIL);
+				} else if (cmd[2] === 0x1a) {
+					seenFifoCommands.push(cmd[13]);
+					if (!useV5Rom && cmd[13] === 0x42) {
+						v1Count++;
+						if (v1Count <= 2) {
+							rx.push(makeFrame(v1Count));
+						} else {
+							// Simulate switching ROMs: next 0x42 times out, then 0x45 answers
+							useV5Rom = true;
+						}
+					} else if (useV5Rom && cmd[13] === 0x45) {
+						rx.push(makeV5RawFrame(50));
+					}
+				}
+			},
+		});
+
+		const client = new EDClient(60, {
+			deviceId: 'everdrive',
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			verifyTimeoutMs: 30,
+			v5ProbeTimeoutMs: 15,
+			frameTimeoutMs: 25,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+			retryDelayMs: 5,
+		});
+
+		const frames = [];
+		const done = new Promise(resolve => {
+			client.addEventListener('frame', e => {
+				frames.push(e.detail);
+				if (frames.length === 3) resolve();
+			});
+		});
+
+		const startPromise = client.start();
+		await done;
+		await client.stop();
+		await startPromise;
+
+		expect(frames[0].data).toHaveLength(GAME_FRAME_SIZE);
+		expect(frames[0].captureDetails.protocol).toBe('v1');
+		expect(frames[1].data).toHaveLength(GAME_FRAME_SIZE);
+		expect(frames[2].data).toHaveLength(GAME_V5_RAW_FRAME_SIZE);
+		expect(frames[2].captureDetails.protocol).toBe('v5_raw');
+		expect(frames[2].skipped).toBe(0);
+		expect(seenFifoCommands[seenFifoCommands.length - 1]).toBe(0x45);
+	});
 });

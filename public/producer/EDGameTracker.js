@@ -187,7 +187,7 @@ export default class EDGameTracker extends EventTarget {
 			if (isNewGameTransition) {
 				const staleNewGameState = hasPieceStats
 					? pieceSum !== 1
-					: mem.lines !== 0 || mem.score !== 0;
+					: mem.gameModeState !== GAME_MODE_STATE.PLAYING || mem.score !== 0;
 				if (staleNewGameState) {
 					// new game detected BUT previous game data still in system, ignore frame
 					this._emitNullFrame(mem.frameCounter);
