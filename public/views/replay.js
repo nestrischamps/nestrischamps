@@ -1,6 +1,7 @@
 import BaseGame from '/views/BaseGame.js';
 import QueryString from '/js/QueryString.js';
 import BinaryFrame from '/js/BinaryFrame.js';
+import { MemoryFrameProjector } from '/js/MemoryFrame.js';
 import { peek } from '/views/utils.js';
 
 function noop() {}
@@ -94,13 +95,17 @@ export async function getReplayGame(gameid) {
 	});
 	game._gameid = gameid; // game has a client id, this records the server id too, can be used later on
 
+	const projector = version === 5 ? new MemoryFrameProjector() : null;
 	const then = Date.now();
 	let idx = 0;
 
 	console.log(`Populating game`);
 	while (idx < buffer.length) {
 		const binary_frame = buffer.slice(idx, idx + frame_size);
-		const frame_data = BinaryFrame.parse(binary_frame);
+		let frame_data = BinaryFrame.parse(binary_frame);
+		if (projector) {
+			frame_data = projector.project(frame_data);
+		}
 		game.setFrame(frame_data);
 		idx += frame_size;
 	}

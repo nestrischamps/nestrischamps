@@ -1,7 +1,9 @@
 import BinaryFrame from '/js/BinaryFrame.js';
+import { MemoryFrameProjector } from '/js/MemoryFrame.js';
 
 export default class Connection {
 	constructor(uri = null, extra_search_params = null) {
+		this._memoryProjectors = new Map();
 		let url;
 
 		if (uri) {
@@ -80,7 +82,15 @@ export default class Connection {
 
 			this.onMessage(data);
 		} else if (event.data instanceof ArrayBuffer) {
-			const frame = BinaryFrame.parse(event.data);
+			let frame = BinaryFrame.parse(event.data);
+			if (frame.version === 5) {
+				let projector = this._memoryProjectors.get(frame.player_num);
+				if (!projector) {
+					projector = new MemoryFrameProjector();
+					this._memoryProjectors.set(frame.player_num, projector);
+				}
+				frame = projector.project(frame);
+			}
 			this.onMessage(['frame', frame.player_num, frame]);
 		} else {
 			console.log('Unknown message type');
@@ -89,6 +99,7 @@ export default class Connection {
 
 	_handleClose() {
 		this._clearSocket();
+		this._memoryProjectors.clear();
 		this.broken = true;
 		this.onBreak();
 		setTimeout(this.connect, 5000); // TODO: exponential backoff

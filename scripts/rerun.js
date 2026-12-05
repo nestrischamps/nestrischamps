@@ -2,6 +2,7 @@
 // npm run concat gameid1 gameid2 gameid3 [...]
 
 import BinaryFrame from '../public/js/BinaryFrame.js';
+import { MemoryFrameProjector } from '../public/js/MemoryFrame.js';
 import { peek } from '../public/views/utils.js';
 import BaseGame from '../public/views/BaseGame.js';
 import dbPool from '../modules/db.js';
@@ -30,6 +31,7 @@ export async function getGameFrames(gameid) {
 		frame_size,
 	});
 
+	const projector = version === 5 ? new MemoryFrameProjector() : null;
 	const then = Date.now();
 	let idx = 0;
 	const frames = [];
@@ -37,7 +39,10 @@ export async function getGameFrames(gameid) {
 	console.log(`Populating game`);
 	while (idx < buffer.length) {
 		const binary_frame = buffer.slice(idx, idx + frame_size);
-		const frame_data = BinaryFrame.parse(binary_frame);
+		let frame_data = BinaryFrame.parse(binary_frame);
+		if (projector) {
+			frame_data = projector.project(frame_data);
+		}
 		frames.push(frame_data);
 		idx += frame_size;
 	}

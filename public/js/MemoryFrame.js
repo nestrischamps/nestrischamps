@@ -1,0 +1,447 @@
+export const TILE_ID_TO_NTC_BLOCK_ID = new Map([
+	[0xef, 0],
+	[0x4f, 1], // game-over curtain tile
+	[0x7b, 1],
+	[0x7d, 2],
+	[0x7c, 3],
+]);
+
+export const GAME_MODE = {
+	PLAY: 4,
+};
+
+export const GAME_MODE_STATE = {
+	INIT_BACKGROUND: 0,
+	INIT_STATE: 1,
+	PLAYING: 2,
+	GAME_OVER: 3,
+	PAUSE: 7,
+};
+
+export const PLAY_STATE = {
+	ACTIVE: 1,
+	LOCK: 2,
+	CHECK_ROWS: 3,
+	CLEAR_ANIMATION: 4,
+	UPDATE_SCORE: 5,
+	B_TYPE_CHECK: 6,
+	GARBAGE: 7,
+	SPAWN: 8,
+	CURTAIN: 10,
+};
+
+export const ED_FRAME_COUNTER_OFFSET = 18;
+
+export const PIECE_ORIENTATION_TO_PIECE = [
+	'T',
+	'T',
+	'T',
+	'T',
+	'J',
+	'J',
+	'J',
+	'J',
+	'Z',
+	'Z',
+	'O',
+	'S',
+	'S',
+	'L',
+	'L',
+	'L',
+	'L',
+	'I',
+	'I',
+];
+
+export const PIECE_TO_SPAWN_ORIENTATION = {
+	T: 2,
+	J: 7,
+	Z: 8,
+	O: 10,
+	S: 11,
+	L: 14,
+	I: 18,
+};
+
+// prettier-ignore
+export const PIECE_ORIENTATION_TO_BLOCK_POSITIONS = [
+	[[-1, 0], [0, 0], [1, 0], [0, -1]],  // T up
+	[[0, -1], [0, 0], [1, 0], [0, 1]],  // T right
+	[[-1, 0], [0, 0], [1, 0], [0, 1]],  // T down (spawn)
+	[[0, -1], [-1, 0], [0, 0], [0, 1]],  // T left
+	[[0, -1], [0, 0], [-1, 1], [0, 1]],  // J left
+	[[-1, -1], [-1, 0], [0, 0], [1, 0]],  // J up
+	[[0, -1], [1, -1], [0, 0], [0, 1]],  // J right
+	[[-1, 0], [0, 0], [1, 0], [1, 1]],  // J down (spawn)
+	[[-1, 0], [0, 0], [0, 1], [1, 1]],  // Z horizontal (spawn)
+	[[1, -1], [0, 0], [1, 0], [0, 1]],  // Z vertical
+	[[-1, 0], [0, 0], [-1, 1], [0, 1]],  // O (spawn)
+	[[0, 0], [1, 0], [-1, 1], [0, 1]],  // S horizontal (spawn)
+	[[0, -1], [0, 0], [1, 0], [1, 1]],  // S vertical
+	[[0, -1], [0, 0], [0, 1], [1, 1]],  // L right
+	[[-1, 0], [0, 0], [1, 0], [-1, 1]],  // L down (spawn)
+	[[-1, -1], [0, -1], [0, 0], [0, 1]],  // L left
+	[[1, -1], [-1, 0], [0, 0], [1, 0]],  // L up
+	[[0, -2], [0, -1], [0, 0], [0, 1]],  // I vertical
+	[[-2, 0], [-1, 0], [0, 0], [1, 0]],  // I horizontal (spawn)
+];
+
+// prettier-ignore
+export const PIECE_ORIENTATION_TO_NTC_BLOCK_COLOR = [
+	1, 1, 1, 1, // T
+	2, 2, 2, 2, // J
+	3, 3, // Z
+	1, // O
+	2, 2, // S
+	3, 3, 3, 3, // L
+	1, 1 // I
+];
+
+export function bcdToDecimal(lowByte, highByte) {
+	return highByte * 100 + (lowByte >> 4) * 10 + (lowByte & 0xf);
+}
+
+export function mapPlayfieldTiles(rawTiles) {
+	const field = new Uint8Array(200);
+	const len = Math.min(rawTiles.length, 200);
+	for (let i = 0; i < len; i++) {
+		field[i] = TILE_ID_TO_NTC_BLOCK_ID.get(rawTiles[i]) ?? 0;
+	}
+	return field;
+}
+
+export function readEDFrameCounter(frameBuffer) {
+	return (
+		(frameBuffer[ED_FRAME_COUNTER_OFFSET + 1] << 8) |
+		frameBuffer[ED_FRAME_COUNTER_OFFSET]
+	);
+}
+
+export function decodeEDPacket(frameBuffer) {
+	const rawField = frameBuffer.subarray
+		? frameBuffer.subarray(35, 235)
+		: frameBuffer.slice(35, 235);
+
+	return {
+		gameStart: frameBuffer[0] >> 4,
+		gameMode: frameBuffer[0] & 0xf,
+		gameModeState: frameBuffer[1] >> 4,
+		playState: frameBuffer[1] & 0xf,
+		completedRowXClear: frameBuffer[2],
+		completedRows: [
+			frameBuffer[3],
+			frameBuffer[4],
+			frameBuffer[5],
+			frameBuffer[6],
+		],
+		lines: bcdToDecimal(frameBuffer[7], frameBuffer[8]),
+		level: frameBuffer[9],
+		score:
+			((frameBuffer[13] << 24) |
+				(frameBuffer[12] << 16) |
+				(frameBuffer[11] << 8) |
+				frameBuffer[10]) >>>
+			0,
+		nextPieceOrientation: frameBuffer[14],
+		tetriminoOrientation: frameBuffer[15],
+		tetriminoX: frameBuffer[16],
+		tetriminoY: frameBuffer[17],
+		frameCounter: readEDFrameCounter(frameBuffer),
+		autoRepeatX: frameBuffer[20],
+		autoRepeatY: null,
+		heldButtons: 0,
+		isPal: false,
+		isInvisible: false,
+		noNextPiece: false,
+		T: bcdToDecimal(frameBuffer[21], frameBuffer[22]),
+		J: bcdToDecimal(frameBuffer[23], frameBuffer[24]),
+		Z: bcdToDecimal(frameBuffer[25], frameBuffer[26]),
+		O: bcdToDecimal(frameBuffer[27], frameBuffer[28]),
+		S: bcdToDecimal(frameBuffer[29], frameBuffer[30]),
+		L: bcdToDecimal(frameBuffer[31], frameBuffer[32]),
+		I: bcdToDecimal(frameBuffer[33], frameBuffer[34]),
+		field: mapPlayfieldTiles(rawField),
+	};
+}
+
+export function isGymMemoryState(value) {
+	return Boolean(
+		value &&
+		typeof value === 'object' &&
+		!(value instanceof Uint8Array) &&
+		!Array.isArray(value) &&
+		'playState' in value
+	);
+}
+
+// Mutates `field` in place to draw the active falling piece
+export function embedCurrentPiece(field, x, y, orientationId) {
+	if (x == null || y == null) return;
+
+	const blockColor = PIECE_ORIENTATION_TO_NTC_BLOCK_COLOR[orientationId];
+	if (!blockColor) return;
+
+	PIECE_ORIENTATION_TO_BLOCK_POSITIONS[orientationId].forEach(
+		([offsetX, offsetY]) => {
+			const index = (y + offsetY) * 10 + x + offsetX;
+			if (index < 0 || index >= 200) return;
+			field[index] = blockColor;
+		}
+	);
+}
+
+// Mutates `field` in place to apply symmetric center-out line-clear animation
+export function applyClearAnimation(field, clearX, completedRows) {
+	if (!completedRows) return;
+	completedRows.forEach(rowIdx => {
+		if (!rowIdx) return;
+
+		const rowOffset = rowIdx * 10;
+		for (let offsetX = clearX + 1; offsetX--;) {
+			field[rowOffset + 4 - offsetX] = 0; // clear left
+			field[rowOffset + 5 + offsetX] = 0; // clear right
+		}
+	});
+}
+
+// Pack up to 4 completed row indices (1..19) into 5-bit baseRow + 3-bit extraMask
+export function encodeCompletedRows(completedRows) {
+	if (!completedRows || !completedRows.length) {
+		return { baseRow: 31, extraMask: 0 };
+	}
+
+	let baseRow = 31;
+	for (let i = 0; i < completedRows.length; i++) {
+		const row = completedRows[i];
+		if (row > 0 && row < 20 && row < baseRow) {
+			baseRow = row;
+		}
+	}
+
+	if (baseRow === 31) {
+		return { baseRow: 31, extraMask: 0 };
+	}
+
+	let extraMask = 0;
+	for (let i = 0; i < completedRows.length; i++) {
+		const row = completedRows[i];
+		const diff = row - baseRow;
+		if (diff >= 1 && diff <= 3) {
+			extraMask |= 1 << (diff - 1);
+		}
+	}
+
+	return { baseRow, extraMask };
+}
+
+// Unpack 5-bit baseRow + 3-bit extraMask back into a 4-element completedRows array
+export function decodeCompletedRows(baseRow, extraMask) {
+	if (baseRow == null || baseRow >= 20) {
+		return [0, 0, 0, 0];
+	}
+
+	return [
+		baseRow,
+		extraMask & 1 ? baseRow + 1 : 0,
+		extraMask & 2 ? baseRow + 2 : 0,
+		extraMask & 4 ? baseRow + 3 : 0,
+	];
+}
+
+// Stateless best-effort field projection (embeds piece when active; no prior lock snapshot)
+export function projectMemoryFieldStateless(mem) {
+	const field = Array.from(mem.field);
+	switch (mem.playState) {
+		case PLAY_STATE.ACTIVE:
+		case PLAY_STATE.LOCK:
+		case PLAY_STATE.SPAWN:
+		case PLAY_STATE.CURTAIN:
+			embedCurrentPiece(
+				field,
+				mem.tetriminoX,
+				mem.tetriminoY,
+				mem.tetriminoOrientation
+			);
+			break;
+	}
+	return field;
+}
+
+const V5_DEDUP_SCALAR_KEYS = [
+	'is_pal',
+	'is_invisible',
+	'no_next_piece',
+	'reserved_flag',
+	'gameMode',
+	'gameModeState',
+	'playState',
+	'score',
+	'lines',
+	'level',
+	'autoRepeatX',
+	'nextPieceOrientation',
+	'tetriminoOrientation',
+	'tetriminoX',
+	'tetriminoY',
+	'completedRowXClear',
+	'heldButtons',
+];
+
+// Compare two V5 frames for producer deduplication, ignoring `ctime` and `frameCounter`
+export function isSameV5Frame(a, b) {
+	if (!a || !b || !a.memory || !b.memory) return false;
+	if (a.gameid !== b.gameid) return false;
+
+	const ma = a.memory;
+	const mb = b.memory;
+
+	for (let i = 0; i < V5_DEDUP_SCALAR_KEYS.length; i++) {
+		const key = V5_DEDUP_SCALAR_KEYS[i];
+		if (ma[key] !== mb[key]) return false;
+	}
+
+	const rowsA = ma.completedRows || [];
+	const rowsB = mb.completedRows || [];
+	for (let i = 0; i < 4; i++) {
+		if ((rowsA[i] || 0) !== (rowsB[i] || 0)) return false;
+	}
+
+	const fieldA = ma.field;
+	const fieldB = mb.field;
+	if (!fieldA || !fieldB || fieldA.length !== fieldB.length) return false;
+	for (let i = 0; i < fieldA.length; i++) {
+		if (fieldA[i] !== fieldB[i]) return false;
+	}
+
+	return true;
+}
+
+/**
+ * Stateful per-player projector that enriches decoded V5 memory frames into
+ * legacy-compatible NTC frame objects (rendered clear animation, spawn DAS,
+ * running piece counts) while preserving the raw `frame.memory` payload.
+ */
+export class MemoryFrameProjector {
+	constructor() {
+		this.reset();
+	}
+
+	reset() {
+		this.gameid = null;
+		this.lastCtime = null;
+		this.previousPieceLockField = null;
+		this.pieceSpawnDas = 16;
+		this.prevPlayState = null;
+		this.pieceCounts = {
+			T: 0,
+			J: 0,
+			Z: 0,
+			O: 0,
+			S: 0,
+			L: 0,
+			I: 0,
+		};
+	}
+
+	_projectField(mem) {
+		switch (mem.playState) {
+			case PLAY_STATE.ACTIVE:
+			case PLAY_STATE.LOCK:
+			case PLAY_STATE.SPAWN:
+			case PLAY_STATE.CURTAIN: {
+				const field = Array.from(mem.field);
+				embedCurrentPiece(
+					field,
+					mem.tetriminoX,
+					mem.tetriminoY,
+					mem.tetriminoOrientation
+				);
+				return field;
+			}
+
+			case PLAY_STATE.CHECK_ROWS: {
+				return this.previousPieceLockField
+					? this.previousPieceLockField.slice()
+					: Array.from(mem.field);
+			}
+
+			case PLAY_STATE.CLEAR_ANIMATION: {
+				if (this.previousPieceLockField) {
+					const field = this.previousPieceLockField.slice();
+					applyClearAnimation(field, mem.completedRowXClear, mem.completedRows);
+					return field;
+				}
+				return Array.from(mem.field);
+			}
+
+			default:
+				return Array.from(mem.field);
+		}
+	}
+
+	project(frame) {
+		if (!frame || frame.version !== 5 || !frame.memory) {
+			return frame;
+		}
+
+		const mem = frame.memory;
+
+		if (
+			frame.gameid !== this.gameid ||
+			(this.lastCtime !== null &&
+				frame.ctime != null &&
+				frame.ctime < this.lastCtime)
+		) {
+			this.reset();
+			this.gameid = frame.gameid;
+		}
+
+		if (frame.ctime != null) {
+			this.lastCtime = frame.ctime;
+		}
+
+		const field = this._projectField(mem);
+
+		if (mem.playState === PLAY_STATE.LOCK) {
+			this.previousPieceLockField = field;
+		} else if (mem.playState === PLAY_STATE.SPAWN) {
+			this.pieceSpawnDas = mem.autoRepeatX ?? this.pieceSpawnDas;
+		}
+
+		const curPiece =
+			PIECE_ORIENTATION_TO_PIECE[mem.tetriminoOrientation] ?? null;
+		const previewPiece =
+			PIECE_ORIENTATION_TO_PIECE[mem.nextPieceOrientation] ?? null;
+
+		if (
+			mem.gameMode === GAME_MODE.PLAY &&
+			mem.gameModeState === GAME_MODE_STATE.PLAYING &&
+			mem.playState === PLAY_STATE.ACTIVE &&
+			this.prevPlayState !== PLAY_STATE.ACTIVE &&
+			curPiece
+		) {
+			this.pieceCounts[curPiece] += 1;
+		}
+
+		this.prevPlayState = mem.playState;
+
+		const isNotPlaying =
+			mem.gameMode !== GAME_MODE.PLAY ||
+			mem.gameModeState < GAME_MODE_STATE.PLAYING ||
+			mem.gameModeState === GAME_MODE_STATE.PAUSE;
+
+		return {
+			...frame,
+			score: isNotPlaying ? null : mem.score,
+			lines: isNotPlaying ? null : mem.lines,
+			level: isNotPlaying ? null : mem.level,
+			preview: isNotPlaying ? null : previewPiece,
+			cur_piece: curPiece,
+			cur_piece_das: this.pieceSpawnDas,
+			instant_das: mem.autoRepeatX,
+			...this.pieceCounts,
+			field,
+		};
+	}
+}

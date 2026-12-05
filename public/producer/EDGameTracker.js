@@ -3,65 +3,12 @@ import {
 	GAME_MODE,
 	GAME_MODE_STATE,
 	PLAY_STATE,
+	PIECE_ORIENTATION_TO_PIECE,
 	decodeEDPacket,
 	isGymMemoryState,
+	embedCurrentPiece,
+	applyClearAnimation,
 } from './MemoryFrame.js';
-
-const PIECE_ORIENTATION_TO_PIECE = [
-	'T',
-	'T',
-	'T',
-	'T',
-	'J',
-	'J',
-	'J',
-	'J',
-	'Z',
-	'Z',
-	'O',
-	'S',
-	'S',
-	'L',
-	'L',
-	'L',
-	'L',
-	'I',
-	'I',
-];
-
-// prettier-ignore
-const PIECE_ORIENTATION_TO_BLOCK_POSITIONS = [
-	[[-1, 0], [0, 0], [1, 0], [0, -1]],  // T up
-	[[0, -1], [0, 0], [1, 0], [0, 1]],  // T right
-	[[-1, 0], [0, 0], [1, 0], [0, 1]],  // T down (spawn)
-	[[0, -1], [-1, 0], [0, 0], [0, 1]],  // T left
-	[[0, -1], [0, 0], [-1, 1], [0, 1]],  // J left
-	[[-1, -1], [-1, 0], [0, 0], [1, 0]],  // J up
-	[[0, -1], [1, -1], [0, 0], [0, 1]],  // J right
-	[[-1, 0], [0, 0], [1, 0], [1, 1]],  // J down (spawn)
-	[[-1, 0], [0, 0], [0, 1], [1, 1]],  // Z horizontal (spawn)
-	[[1, -1], [0, 0], [1, 0], [0, 1]],  // Z vertical
-	[[-1, 0], [0, 0], [-1, 1], [0, 1]],  // O (spawn)
-	[[0, 0], [1, 0], [-1, 1], [0, 1]],  // S horizontal (spawn)
-	[[0, -1], [0, 0], [1, 0], [1, 1]],  // S vertical
-	[[0, -1], [0, 0], [0, 1], [1, 1]],  // L right
-	[[-1, 0], [0, 0], [1, 0], [-1, 1]],  // L down (spawn)
-	[[-1, -1], [0, -1], [0, 0], [0, 1]],  // L left
-	[[1, -1], [-1, 0], [0, 0], [1, 0]],  // L up
-	[[0, -2], [0, -1], [0, 0], [0, 1]],  // I vertical
-	[[-2, 0], [-1, 0], [0, 0], [1, 0]],  // I horizontal (spawn)
-];
-
-// prettier-ignore
-const PIECE_ORIENTATION_TO_NTC_BLOCK_COLOR = [
-	1, 1, 1, 1, // T
-	2, 2, 2, 2, // J
-	3, 3, // Z
-	1, // O
-	2, 2, // S
-	3, 3, 3, 3, // L
-	1, 1 // I
-];
 
 export default class EDGameTracker extends EventTarget {
 	constructor() {
@@ -78,35 +25,6 @@ export default class EDGameTracker extends EventTarget {
 
 		// bound methods
 		this.processFrame = this.processFrame.bind(this);
-	}
-
-	// update field in place
-	_embedCurrentPiece(field, x, y, orientationId) {
-		const blockColor = PIECE_ORIENTATION_TO_NTC_BLOCK_COLOR[orientationId];
-
-		if (!blockColor) return;
-
-		PIECE_ORIENTATION_TO_BLOCK_POSITIONS[orientationId].forEach(
-			([offsetX, offsetY]) => {
-				const index = (y + offsetY) * 10 + x + offsetX;
-				if (index < 0 || index >= 200) return;
-				field[index] = blockColor;
-			}
-		);
-	}
-
-	// update field in place
-	_setClearAnimation(field, clearX, completedRows) {
-		completedRows.forEach(rowIdx => {
-			if (!rowIdx) return;
-
-			// clear blocks by symmetry from the center
-			const rowOffset = rowIdx * 10;
-			for (let offsetX = clearX + 1; offsetX--;) {
-				field[rowOffset + 4 - offsetX] = 0; // clear left
-				field[rowOffset + 5 + offsetX] = 0; // clear right
-			}
-		});
 	}
 
 	// return copy of the field array with current piece embedded and clear animation played
@@ -130,7 +48,7 @@ export default class EDGameTracker extends EventTarget {
 			case PLAY_STATE.SPAWN:
 			case PLAY_STATE.CURTAIN: {
 				newField = Array.from(memState.field);
-				this._embedCurrentPiece(
+				embedCurrentPiece(
 					newField,
 					memState.tetriminoX,
 					memState.tetriminoY,
@@ -148,7 +66,7 @@ export default class EDGameTracker extends EventTarget {
 			case PLAY_STATE.CLEAR_ANIMATION: {
 				if (this.previousPieceLockField) {
 					newField = this.previousPieceLockField.slice();
-					this._setClearAnimation(
+					applyClearAnimation(
 						newField,
 						memState.completedRowXClear,
 						memState.completedRows
@@ -288,7 +206,11 @@ export default class EDGameTracker extends EventTarget {
 			this.pieceSpawnDas = mem.autoRepeatX;
 		}
 
+		const heldButtons = mem.heldButtons ?? 0;
+
 		const ntcFrameData = {
+			version: 5,
+			subtype: 0,
 			// classic data
 			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
 			gameid: this.gameid,
@@ -311,6 +233,29 @@ export default class EDGameTracker extends EventTarget {
 			cur_piece_das: this.pieceSpawnDas,
 			instant_das: mem.autoRepeatX,
 
+			memory: {
+				is_pal: Boolean(mem.isPal),
+				is_invisible: Boolean(mem.isInvisible),
+				no_next_piece: Boolean(mem.noNextPiece),
+				reserved_flag: false,
+				gameMode: mem.gameMode,
+				gameModeState: mem.gameModeState,
+				playState: mem.playState,
+				frameCounter: mem.frameCounter,
+				score: mem.score,
+				lines: mem.lines,
+				level: mem.level,
+				autoRepeatX: mem.autoRepeatX,
+				nextPieceOrientation: mem.nextPieceOrientation,
+				tetriminoOrientation: mem.tetriminoOrientation,
+				tetriminoX: mem.tetriminoX,
+				tetriminoY: mem.tetriminoY,
+				completedRowXClear: mem.completedRowXClear,
+				completedRows: mem.completedRows,
+				heldButtons,
+				field: mem.field,
+			},
+
 			// non NTC frame fields, but returned for informational display
 			_gameStart: mem.gameStart,
 			_gameMode: mem.gameMode,
@@ -326,6 +271,7 @@ export default class EDGameTracker extends EventTarget {
 			_tetriminoY: mem.tetriminoY,
 			_tetriminoOrientation: mem.tetriminoOrientation,
 			_nextPieceOrientation: mem.nextPieceOrientation,
+			_heldButtons: heldButtons,
 		};
 
 		if (mem.autoRepeatY != null) {

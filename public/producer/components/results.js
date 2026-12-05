@@ -67,7 +67,7 @@ export class NTC_Producer_Results extends NtcComponent {
 		const { frame_data } = this.#domrefs;
 
 		for (const [name, value] of Object.entries(data)) {
-			if (name === 'raw') continue;
+			if (name === 'raw' || name === 'memory') continue;
 
 			let dt = frame_data.querySelector(`dt._${name}`);
 			let dd;

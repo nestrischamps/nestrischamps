@@ -7,6 +7,7 @@ import {
 } from '/emu/addresses.js';
 import Connection from '/js/connection.js';
 import BinaryFrame from '/js/BinaryFrame.js';
+import { isSameV5Frame } from '/js/MemoryFrame.js';
 import EDGameTracker from '/producer/EDGameTracker.js';
 
 // ========== Global Application State ==========
@@ -99,25 +100,34 @@ g_edGameTracker.addEventListener('frame', ({ detail: data }) => {
 	if (!data) return;
 
 	// 6. transmit frame to NTC server if necessary
-	check_equal: do {
-		for (let key in data) {
-			if (key[0] === '_') continue;
-			if (key === 'ctime') continue;
-			if (key === 'field') {
-				if (!data.field.every((v, i) => last_frame.field[i] === v)) {
+	if (data.version === 5 && data.memory) {
+		if (
+			isSameV5Frame(data, last_frame) &&
+			data.ctime - last_frame.ctime < 1000
+		) {
+			return;
+		}
+	} else {
+		check_equal: do {
+			for (let key in data) {
+				if (key[0] === '_') continue;
+				if (key === 'ctime') continue;
+				if (key === 'field') {
+					if (!data.field.every((v, i) => last_frame.field[i] === v)) {
+						break check_equal;
+					}
+				} else if (data[key] != last_frame[key]) {
 					break check_equal;
 				}
-			} else if (data[key] != last_frame[key]) {
-				break check_equal;
 			}
-		}
 
-		// all fields equal, do a sanity check on time
-		if (data.ctime - last_frame.ctime >= 1000) break; // max 1fps heartbeat
+			// all fields equal, do a sanity check on time
+			if (data.ctime - last_frame.ctime >= 1000) break; // max 1fps heartbeat
 
-		// no need to send frame
-		return;
-	} while (false);
+			// no need to send frame
+			return;
+		} while (false);
+	}
 
 	last_frame = data;
 	g_connection.send(BinaryFrame.encode(data));

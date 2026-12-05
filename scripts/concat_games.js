@@ -2,6 +2,7 @@
 // npm run concat gameid1 gameid2 gameid3 [...]
 
 import BinaryFrame from '../public/js/BinaryFrame.js';
+import { MemoryFrameProjector } from '../public/js/MemoryFrame.js';
 import { peek } from '../public/views/utils.js';
 import { Upload } from '@aws-sdk/lib-storage';
 import { S3Client, DeleteObjectsCommand } from '@aws-sdk/client-s3';
@@ -100,6 +101,7 @@ export async function getGameFrames(gameid) {
 	});
 
 	const game = new BaseGame({});
+	const projector = new MemoryFrameProjector();
 	const firstClientGameId = peek(games[0].frames).gameid;
 
 	games
@@ -108,7 +110,7 @@ export async function getGameFrames(gameid) {
 		.forEach(frame => {
 			frame.gameid = firstClientGameId;
 			frame_stream.write(BinaryFrame.encode(frame));
-			game.setFrame(frame);
+			game.setFrame(frame.version === 5 ? projector.project(frame) : frame);
 		});
 
 	frame_stream.end();

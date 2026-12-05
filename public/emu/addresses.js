@@ -21,7 +21,8 @@ export const gym6_ram_map = {
 	frameCounter: [0xb1, 2], // frameCounter
 	autoRepeatX: [0x46, 1], // autorepeatX
 	autoRepeatY: [0x4e, 1], // autorepeatY
-	heldButtons: [0xb6, 1], // heldButtons
+	heldButtons: [0xf7, 1], // heldButtons_player1
+	noNextPiece: [0xdf, 1], // hideNextPiece
 	stats: [0x3f0, 7 * 2], // statsByType
 	field: [0x400, 200], // playfield
 };
@@ -46,6 +47,8 @@ export const EMU_CAPTURE_FIELDS = [
 	'frameCounter',
 	'autoRepeatX',
 	'autoRepeatY',
+	'heldButtons',
+	'noNextPiece',
 	'stats',
 	'field',
 ];
@@ -110,6 +113,10 @@ export function decodeMemoryValues(
 		frameCounter: (raw.frameCounter[1] << 8) | raw.frameCounter[0],
 		autoRepeatX: raw.autoRepeatX,
 		autoRepeatY: raw.autoRepeatY ?? null,
+		heldButtons: raw.heldButtons ?? 0,
+		isPal: false,
+		isInvisible: false,
+		noNextPiece: Boolean(raw.noNextPiece),
 		T: bcdToDecimal(raw.stats[0], raw.stats[1]),
 		J: bcdToDecimal(raw.stats[2], raw.stats[3]),
 		Z: bcdToDecimal(raw.stats[4], raw.stats[5]),

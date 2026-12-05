@@ -1,6 +1,7 @@
 import dbPool from './db.js';
 
 import BinaryFrame from '../public/js/BinaryFrame.js';
+import { MemoryFrameProjector } from '../public/js/MemoryFrame.js';
 import BaseGame from '../public/views/BaseGame.js';
 import { peek } from '../public/views/utils.js';
 
@@ -21,6 +22,10 @@ async function getGameFrames({ frame_file }) {
 	const blob = await response.blob();
 	const buffer = new Uint8Array(await blob.arrayBuffer());
 	const frame_size = BinaryFrame.getFrameSize(buffer);
+	const projector =
+		BinaryFrame.getFrameVersion(buffer) === 5
+			? new MemoryFrameProjector()
+			: null;
 
 	const raw_frames = [];
 
@@ -28,7 +33,10 @@ async function getGameFrames({ frame_file }) {
 
 	while (idx < buffer.length) {
 		const binary_frame = buffer.slice(idx, idx + frame_size);
-		const frame_data = BinaryFrame.parse(binary_frame);
+		let frame_data = BinaryFrame.parse(binary_frame);
+		if (projector) {
+			frame_data = projector.project(frame_data);
+		}
 
 		raw_frames.push({
 			binary: binary_frame,

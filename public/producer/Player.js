@@ -1,5 +1,6 @@
 import QueryString from '/js/QueryString.js';
 import BinaryFrame from '/js/BinaryFrame.js';
+import { isSameV5Frame } from '/js/MemoryFrame.js';
 import Connection from '/js/connection.js';
 
 import { peerServerOptions } from '/js/peerjsOptions.js';
@@ -82,29 +83,39 @@ export class Player extends EventTarget {
 		delete localData.raw;
 
 		// only send frame if changed
-		check_equal: do {
-			for (let key in localData) {
-				if (key == 'ctime') continue;
-				if (key.startsWith('_')) continue; // private field - never sent, so we don't compare it
-				if (key == 'field') {
-					if (
-						!localData.field.every((v, i) => this.#lastFrame.field[i] === v)
-					) {
+		if (localData.version === 5 && localData.memory) {
+			if (
+				isSameV5Frame(localData, this.#lastFrame) &&
+				localData.ctime - this.#lastFrame.ctime < HEART_BEAT_TIMEOUT
+			) {
+				return;
+			}
+		} else {
+			check_equal: do {
+				for (let key in localData) {
+					if (key == 'ctime') continue;
+					if (key.startsWith('_')) continue; // private field - never sent, so we don't compare it
+					if (key == 'field') {
+						if (
+							!localData.field.every((v, i) => this.#lastFrame.field[i] === v)
+						) {
+							break check_equal;
+						}
+					} else if (localData[key] != this.#lastFrame[key]) {
 						break check_equal;
 					}
-				} else if (localData[key] != this.#lastFrame[key]) {
-					break check_equal;
 				}
-			}
 
-			// all fields equal, do a sanity check on time
-			if (localData.ctime - this.#lastFrame.ctime >= HEART_BEAT_TIMEOUT) break; // even if there's no change, send a "heartbeat frame" at least every HEART_BEAT_TIMEOUT ms
+				// all fields equal, do a sanity check on time
+				if (localData.ctime - this.#lastFrame.ctime >= HEART_BEAT_TIMEOUT)
+					break; // even if there's no change, send a "heartbeat frame" at least every HEART_BEAT_TIMEOUT ms
 
-			// no need to send frame
-			return;
+				// no need to send frame
+				return;
 
-			// eslint-disable-next-line no-constant-condition
-		} while (false);
+				// eslint-disable-next-line no-constant-condition
+			} while (false);
+		}
 
 		this.#lastFrame = localData;
 
@@ -113,6 +124,12 @@ export class Player extends EventTarget {
 		} else {
 			// convert Uint8Array to normal array so it can be json-encoded properly
 			localData.field = [...localData.field];
+			if (localData.memory?.field) {
+				localData.memory = {
+					...localData.memory,
+					field: [...localData.memory.field],
+				};
+			}
 			this.#connection?.send(localData);
 		}
 	};
