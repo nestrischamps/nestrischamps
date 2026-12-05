@@ -6,7 +6,7 @@ import {
 	ED_V5_FRAME_TAIL,
 	readEDFrameCounter,
 	readEDV5FrameCounter,
-} from './MemoryFrame.js';
+} from '../js/MemoryFrame.js';
 
 const EVERDRIVE_N8_PRO = { usbVendorId: 0x0483, usbProductId: 0x5740 };
 const GYMP2_USB = { usbVendorId: 0x1a86, usbProductId: 0x7523 };

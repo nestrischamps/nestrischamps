@@ -1,4 +1,4 @@
-import { bcdToDecimal, mapPlayfieldTiles } from '../producer/MemoryFrame.js';
+import { bcdToDecimal, mapPlayfieldTiles } from '../js/MemoryFrame.js';
 
 // Offsets extracted from
 // https://github.com/kirjavascript/TetrisGYM/blob/master/src/ram.asm

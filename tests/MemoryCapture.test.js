@@ -13,7 +13,7 @@ import {
 	GAME_MODE,
 	GAME_MODE_STATE,
 	PLAY_STATE,
-} from '../public/producer/MemoryFrame.js';
+} from '../public/js/MemoryFrame.js';
 import InvisibleMixin from '../public/views/InvisibleMixin.js';
 import {
 	gym6_ram_map,

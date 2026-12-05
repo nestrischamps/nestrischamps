@@ -8,7 +8,7 @@ import {
 	isGymMemoryState,
 	embedCurrentPiece,
 	applyClearAnimation,
-} from './MemoryFrame.js';
+} from '../js/MemoryFrame.js';
 
 export default class EDGameTracker extends EventTarget {
 	constructor() {
