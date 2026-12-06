@@ -12,7 +12,9 @@ import {
 	readEDV5SliceFrameCounter,
 } from '../js/MemoryFrame.js';
 
-const EVERDRIVE_N8_PRO = { usbVendorId: 0x0483, usbProductId: 0x5740 };
+const EVERDRIVE_N8_PRO_GEN2 = { usbVendorId: 0x38df, usbProductId: 0x0017 };
+const EVERDRIVE_N8_PRO_GEN1 = { usbVendorId: 0x0483, usbProductId: 0x5740 };
+const EVERDRIVE_N8_PRO_FILTERS = [EVERDRIVE_N8_PRO_GEN2, EVERDRIVE_N8_PRO_GEN1];
 const GYMP2_USB = { usbVendorId: 0x1a86, usbProductId: 0x7523 };
 export const SPP_SERVICE_CLASS_ID = '00001101-0000-1000-8000-00805f9b34fb';
 
@@ -22,16 +24,22 @@ export const SERIAL_DEVICE_PROFILES = {
 		device: 'EverDrive N8 PRO',
 		mode: 'everdrive',
 		label: 'EverDrive N8 Pro - Direct USB Capture',
-		filter: EVERDRIVE_N8_PRO,
+		filter: EVERDRIVE_N8_PRO_GEN2,
+		filters: EVERDRIVE_N8_PRO_FILTERS,
 		matchPort: info =>
-			info.usbVendorId === EVERDRIVE_N8_PRO.usbVendorId &&
-			info.usbProductId === EVERDRIVE_N8_PRO.usbProductId,
+			EVERDRIVE_N8_PRO_FILTERS.some(
+				f =>
+					info.usbVendorId === f.usbVendorId &&
+					info.usbProductId === f.usbProductId
+			),
 		baudRate: 115200,
 		bufferSize: 8192,
 		releaseControlSignals: false,
 		openRetries: 1,
 		verifyTimeoutMs: 500,
 		verifyAttempts: 10,
+		sendSyncFlush: true,
+		probeEverDriveGen2: true,
 		probeGymP2Info: false,
 		probeOrder: ['v5_slice', 'v1'],
 	},
@@ -92,16 +100,21 @@ export const EVERDRIVE_CMD = {
 
 const EVERDRIVE_CMD_GET_STATUS = 0x10;
 const EVERDRIVE_CMD_MEM_WR = 0x1a;
+const EVERDRIVE_CMD_GET_STATUS2 = 0x40;
 const EVERDRIVE_CMD_SEND_STATS = EVERDRIVE_CMD.SEND_STATS;
 const EVERDRIVE_CMD_SEND_V5_SLICE = EVERDRIVE_CMD.SEND_V5_SLICE;
 const EVERDRIVE_CMD_SEND_V5 = EVERDRIVE_CMD.SEND_V5;
 const EVERDRIVE_ADDR_FIFO = 0x1810000;
+const EVERDRIVE_STATUS2_KEY = 0x5a;
+const EVERDRIVE_PROTOCOL_ID_N8 = 0x06;
+const EVERDRIVE_DEV_ID_N8_PRO = 0x17;
 const GYMP2_CMD_INFO = 0xf3;
 const GAME_FRAME_SIZE = 237;
 const GAME_V5_FRAME_SIZE = ED_V5_FRAME_SIZE;
-const EVERDRIVE_TAIL = [0x00, 0xa5];
+const EVERDRIVE_STATUS_KEY = [0xa5];
 const GAME_FRAME_TAIL = [0xaa, 0xaa];
 const GAME_V5_FRAME_TAIL = ED_V5_FRAME_TAIL;
+const SYNC_FLUSH_BYTES = new Uint8Array(66);
 
 const MAX_BUFFERED_BYTES = 8192;
 const FRAME_TIMEOUT_MS = 1000;
@@ -124,6 +137,10 @@ function getEDCommandHeader(command) {
 
 const GET_STATUS_CMD = new Uint8Array(
 	getEDCommandHeader(EVERDRIVE_CMD_GET_STATUS)
+);
+
+const GET_STATUS2_CMD = new Uint8Array(
+	getEDCommandHeader(EVERDRIVE_CMD_GET_STATUS2)
 );
 
 const GYMP2_INFO_CMD = new Uint8Array([
@@ -238,7 +255,7 @@ export async function getSerialPort(
 	}
 
 	return serial.requestPort({
-		filters: [profile.filter],
+		filters: profile.filters ?? [profile.filter],
 	});
 }
 
@@ -822,12 +839,23 @@ export default class EDClient extends EventTarget {
 		const writer = port.writable.getWriter();
 
 		try {
+			if (this.#profile.sendSyncFlush) {
+				await writer.write(SYNC_FLUSH_BYTES);
+			}
 			await byteReader.drain(this.#drainIdleMs, this.#drainMaxMs);
 			if (await this.verifyEDPort(byteReader, writer)) {
 				// Flush any extra status reply that arrived after boot/retry
 				await byteReader
 					.drain(this.#drainIdleMs, this.#drainMaxMs)
 					.catch(() => {});
+
+				if (this.#profile.probeEverDriveGen2) {
+					const fwGen = await this.probeEverDriveGen2(byteReader, writer);
+					this.#captureDetails = {
+						...this.#captureDetails,
+						firmwareGen: fwGen,
+					};
+				}
 
 				if (this.#profile.probeGymP2Info) {
 					const fwInfo = await this.probeGymP2Info(byteReader, writer);
@@ -888,18 +916,46 @@ export default class EDClient extends EventTarget {
 		return null;
 	}
 
+	async probeEverDriveGen2(byteReader, writer) {
+		try {
+			await writer.write(GET_STATUS2_CMD);
+			const resp = await byteReader.readBytes(
+				4,
+				Math.min(this.#infoTimeoutMs, 100)
+			);
+			if (
+				resp[0] === EVERDRIVE_STATUS2_KEY &&
+				resp[1] === EVERDRIVE_PROTOCOL_ID_N8 &&
+				resp[2] === EVERDRIVE_DEV_ID_N8_PRO
+			) {
+				return 'gen2';
+			}
+			await byteReader
+				.drain(this.#drainIdleMs, this.#drainMaxMs)
+				.catch(() => {});
+		} catch {
+			await byteReader
+				.drain(this.#drainIdleMs, this.#drainMaxMs)
+				.catch(() => {});
+		}
+		return 'gen1';
+	}
+
 	async verifyEDPort(byteReader, writer) {
-		// verify we have a real everdrive / GymP2 dongle by sending a GET_STATUS command
-		// (expecting [0x00, 0xA5] as response)
+		// Verify we have a real EverDrive / GymP2 dongle by sending GET_STATUS (0x10).
+		// Response is [statusByte, 0xA5], where statusByte may be non-zero on EverDrive
+		// (e.g. 0x05 FAT_NO_PATH after an SD card lookup).
 		for (let attempt = this.#verifyAttempts; attempt--;) {
 			await writer.write(GET_STATUS_CMD);
 			try {
-				await byteReader.readPacket(
-					EVERDRIVE_TAIL.length,
-					EVERDRIVE_TAIL,
+				const statusPacket = await byteReader.readPacket(
+					2,
+					EVERDRIVE_STATUS_KEY,
 					this.#verifyTimeoutMs
 				);
-				console.log('Everdrive verified!');
+				console.log(
+					`Everdrive verified! (status=0x${statusPacket[0].toString(16).padStart(2, '0')})`
+				);
 				return true;
 			} catch (err) {
 				console.error(`!Failed to read everdrive: ${err.message || err}`);
