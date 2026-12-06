@@ -418,6 +418,7 @@ describe('EDClient', () => {
 			frameRate: 60,
 			frameMs: 1000 / 60,
 			protocol: 'v1',
+			firmwareGen: 'gen1',
 		});
 		expect(emittedFrames[0].data).toHaveLength(GAME_FRAME_SIZE);
 	});
@@ -504,7 +505,10 @@ describe('EDClient', () => {
 
 		expect(openMock).toHaveBeenCalledTimes(1);
 		expect(closeMock).toHaveBeenCalledTimes(1);
-		expect(writes).toHaveLength(10);
+		// 1 initial 66-byte sync flush + 10 GET_STATUS verification attempts
+		expect(writes).toHaveLength(11);
+		expect(writes[0]).toHaveLength(66);
+		expect(writes.slice(1).every(w => w[2] === 0x10)).toBe(true);
 		expect(client.everdrive).toBeNull();
 	});
 
@@ -1328,5 +1332,89 @@ describe('EDClient', () => {
 		// Re-probed after frameType error and emitted a reset event even though protocol remained v5_slice
 		expect(seenFifoCommands).toContain(0x42);
 		expect(resetEvents.length).toBeGreaterThanOrEqual(2);
+	});
+
+	it('matches both Gen1 (0483:5740) and Gen2 (38df:0017) EverDrive USB VID:PIDs and sends sync flush + CMD_STATUS2 handshake', async () => {
+		const gen2Port = createMockPort({
+			info: { usbVendorId: 0x38df, usbProductId: 0x0017 },
+		}).port;
+		const gen1Port = createMockPort({
+			info: { usbVendorId: 0x0483, usbProductId: 0x5740 },
+		}).port;
+
+		const serialGen2 = {
+			getPorts: jest.fn(async () => [gen2Port]),
+			requestPort: jest.fn(),
+		};
+		const serialGen1 = {
+			getPorts: jest.fn(async () => [gen1Port]),
+			requestPort: jest.fn(),
+		};
+		const serialPrompt = {
+			getPorts: jest.fn(async () => []),
+			requestPort: jest.fn(async () => gen2Port),
+		};
+
+		expect(await getSerialPort('everdrive', { serial: serialGen2 })).toBe(
+			gen2Port
+		);
+		expect(await getSerialPort('everdrive', { serial: serialGen1 })).toBe(
+			gen1Port
+		);
+		await getSerialPort('everdrive', {
+			forcePrompt: true,
+			serial: serialPrompt,
+		});
+		expect(serialPrompt.requestPort).toHaveBeenCalledWith({
+			filters: [
+				{ usbVendorId: 0x38df, usbProductId: 0x0017 },
+				{ usbVendorId: 0x0483, usbProductId: 0x5740 },
+			],
+		});
+
+		const sawSyncFlush = [];
+		const sawCmds = [];
+		const { port } = createMockPort({
+			onWrite: (cmd, rx) => {
+				if (cmd.length === 66 && cmd.every(b => b === 0)) {
+					sawSyncFlush.push(cmd.length);
+				} else if (cmd[2] === 0x10) {
+					sawCmds.push(0x10);
+					rx.push(EVERDRIVE_TAIL);
+				} else if (cmd[2] === 0x40) {
+					sawCmds.push(0x40);
+					// Gen2 response: [0x5A, PROTOCOL_ID_N8=0x06, DEV_ID_N8_PRO=0x17, status=0x00]
+					rx.push(new Uint8Array([0x5a, 0x06, 0x17, 0x00]));
+				} else if (cmd[2] === 0x1a && cmd[13] === 0x43) {
+					sawCmds.push(0x43);
+					rx.push(makeV5SliceFrame(7));
+				}
+			},
+		});
+
+		const client = new EDClient(60, {
+			deviceId: 'everdrive',
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			verifyTimeoutMs: 30,
+			infoTimeoutMs: 25,
+			v5ProbeTimeoutMs: 25,
+			frameTimeoutMs: 40,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+			retryDelayMs: 5,
+		});
+
+		const frame = await new Promise(resolve => {
+			client.addEventListener('frame', e => resolve(e.detail), { once: true });
+			client.start();
+		});
+		await client.stop();
+
+		expect(sawSyncFlush).toEqual([66]);
+		expect(sawCmds.slice(0, 3)).toEqual([0x10, 0x40, 0x43]);
+		expect(frame.captureDetails.firmwareGen).toBe('gen2');
+		expect(frame.captureDetails.protocol).toBe('v5_slice');
 	});
 });
