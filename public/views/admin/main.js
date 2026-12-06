@@ -2132,13 +2132,15 @@ class PlayerSetupCard {
 		);
 
 		this.card.append(
-			header,
-			producerField,
-			userField,
-			nameField,
-			avatarField,
-			countryField,
-			this.vdoBox
+			...[
+				header,
+				producerField,
+				userField,
+				nameField,
+				avatarField,
+				countryField,
+				this.vdoBox,
+			].filter(Boolean)
 		);
 		this.column.append(this.card);
 	}
