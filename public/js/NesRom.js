@@ -56,11 +56,21 @@ export function clearStoredTetrisRom(storage = globalThis.localStorage) {
 	} catch {}
 }
 
+function toTightUint8Array(data) {
+	const u8 =
+		data instanceof Uint8Array
+			? data
+			: ArrayBuffer.isView(data)
+				? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+				: new Uint8Array(data);
+	return u8.byteOffset !== 0 || u8.byteLength !== u8.buffer.byteLength
+		? u8.slice()
+		: u8;
+}
+
 export function applyBpsPatch(romBytes, patchBytes) {
-	const romU8 =
-		romBytes instanceof Uint8Array ? romBytes : new Uint8Array(romBytes);
-	const patchU8 =
-		patchBytes instanceof Uint8Array ? patchBytes : new Uint8Array(patchBytes);
+	const romU8 = toTightUint8Array(romBytes);
+	const patchU8 = toTightUint8Array(patchBytes);
 
 	const romFile = new MarcFile(romU8);
 	const patchFile = new MarcFile(patchU8);
@@ -132,9 +142,20 @@ export async function pickRomFile({ accept = '.nes' } = {}) {
 		document.body.appendChild(input);
 
 		let settled = false;
+		let focusTimer = null;
+		const onFocus = () => {
+			if (focusTimer) clearTimeout(focusTimer);
+			focusTimer = setTimeout(() => {
+				if (!input.files?.length) {
+					finish(null);
+				}
+			}, 400);
+		};
 		const finish = result => {
 			if (settled) return;
 			settled = true;
+			if (focusTimer) clearTimeout(focusTimer);
+			window.removeEventListener('focus', onFocus);
 			input.remove();
 			resolve(result);
 		};
@@ -156,6 +177,7 @@ export async function pickRomFile({ accept = '.nes' } = {}) {
 		});
 
 		input.addEventListener('cancel', () => finish(null));
+		window.addEventListener('focus', onFocus, { once: true });
 		input.click();
 	});
 }

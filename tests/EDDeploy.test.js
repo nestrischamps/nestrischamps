@@ -34,8 +34,13 @@ function createMockEverDrivePort({
 	firmwareGen = 'gen2',
 	runningProtocol = null, // 'v5_slice' | 'v1' | null
 	existingDir = false,
+	dirMkErrorStatus = null,
+	fopnErrorStatus = null,
+	installErrorStatus = null,
 	failWriteAtBlock = -1,
 	verified = true,
+	disconnectOnMenuCheck = false,
+	failGetWriter = false,
 } = {}) {
 	let isOpen = false;
 	let currentRx = null;
@@ -167,12 +172,15 @@ function createMockEverDrivePort({
 					const lastCmd = commands[commands.length - 2]?.type;
 					let statusByte = 0x05;
 					if (lastCmd === 'DIR_MK') {
-						statusByte = existingDir ? 0x08 : 0x00;
-					} else if (
-						lastCmd === 'FOPN' ||
-						lastCmd === 'FWR_START' ||
-						lastCmd === 'FCLOSE'
-					) {
+						statusByte =
+							dirMkErrorStatus !== null
+								? dirMkErrorStatus
+								: existingDir
+									? 0x08
+									: 0x00;
+					} else if (lastCmd === 'FOPN') {
+						statusByte = fopnErrorStatus !== null ? fopnErrorStatus : 0x00;
+					} else if (lastCmd === 'FWR_START' || lastCmd === 'FCLOSE') {
 						statusByte = 0x00;
 					}
 					currentRx.push([statusByte, 0xa5]);
@@ -191,26 +199,41 @@ function createMockEverDrivePort({
 
 			if (cmd === 0x1a) {
 				if (rxBuf.length < 13) return;
+				const targetAddr =
+					(rxBuf[4] | (rxBuf[5] << 8) | (rxBuf[6] << 16) | (rxBuf[7] << 24)) >>>
+					0;
 				const len =
 					(rxBuf[8] |
 						(rxBuf[9] << 8) |
 						(rxBuf[10] << 16) |
 						(rxBuf[11] << 24)) >>>
 					0;
+				const pad = rxBuf[12];
 				if (rxBuf.length < 13 + len) return;
 				consume(13);
 				const payload = consume(len);
+				if (targetAddr !== 0x01810000 || pad !== 0x00) {
+					throw new Error(
+						`Invalid FIFO header: addr=0x${targetAddr.toString(16)}, pad=0x${pad.toString(16)}`
+					);
+				}
 
 				if (payload.length === 2 && payload[0] === 0x2a) {
 					const sub = String.fromCharCode(payload[1]);
 					commands.push({ type: 'MENU_CMD', sub });
-					if (sub === 't' && inMenu) {
-						currentRx.push([0x6b]); // 'k'
+					if (sub === 't') {
+						if (disconnectOnMenuCheck) {
+							currentRx.close();
+							currentRx = null;
+						} else if (inMenu) {
+							currentRx.push([0x6b]); // 'k'
+						}
 					}
 				} else if (
 					payload.length === 2 &&
 					installPathLen === null &&
-					commands.some(c => c.type === 'MENU_CMD' && c.sub === 'n')
+					commands[commands.length - 1]?.type === 'MENU_CMD' &&
+					commands[commands.length - 1]?.sub === 'n'
 				) {
 					installPathLen = payload[0] | (payload[1] << 8);
 					commands.push({ type: 'INSTALL_LEN', len: installPathLen });
@@ -221,7 +244,11 @@ function createMockEverDrivePort({
 					const path = new TextDecoder().decode(payload);
 					commands.push({ type: 'INSTALL_PATH', path });
 					installPathLen = null;
-					currentRx.push([0x00, 0x2a, 0x00]); // status=0, mapIdx=42
+					if (installErrorStatus !== null) {
+						currentRx.push([installErrorStatus]);
+					} else {
+						currentRx.push([0x00, 0x2a, 0x00]); // status=0, mapIdx=42
+					}
 				} else if (payload.length === 1 && payload[0] === 0x43) {
 					commands.push({ type: 'PROBE_43' });
 					if (runningProtocol === 'v5_slice') {
@@ -286,17 +313,24 @@ function createMockEverDrivePort({
 			const rx = createPushStream();
 			currentRx = rx;
 			port.readable = rx.stream;
-			port.writable = new WritableStream({
-				write(chunk) {
-					const copy = new Uint8Array(chunk);
-					writes.push(copy);
-					const combined = new Uint8Array(rxBuf.length + copy.length);
-					combined.set(rxBuf, 0);
-					combined.set(copy, rxBuf.length);
-					rxBuf = combined;
-					parseIncoming();
-				},
-			});
+			port.writable = failGetWriter
+				? {
+						locked: false,
+						getWriter: () => {
+							throw new Error('Writer unavailable');
+						},
+					}
+				: new WritableStream({
+						write(chunk) {
+							const copy = new Uint8Array(chunk);
+							writes.push(copy);
+							const combined = new Uint8Array(rxBuf.length + copy.length);
+							combined.set(rxBuf, 0);
+							combined.set(copy, rxBuf.length);
+							rxBuf = combined;
+							parseIncoming();
+						},
+					});
 		}),
 		close: jest.fn(async () => {
 			if (currentRx) {
@@ -374,7 +408,9 @@ describe('EDDeploy', () => {
 			runningProtocol: 'v5_slice',
 		});
 		const v5Res = await deployRomToEverDrive(v5Mock.port, rom, {
-			timeoutMs: 50,
+			verifyTimeoutMs: 30,
+			menuTimeoutMs: 25,
+			probeTimeoutMs: 30,
 			drainIdleMs: 5,
 			drainMaxMs: 10,
 		});
@@ -387,7 +423,9 @@ describe('EDDeploy', () => {
 			runningProtocol: 'v1',
 		});
 		const v1Res = await deployRomToEverDrive(v1Mock.port, rom, {
-			timeoutMs: 50,
+			verifyTimeoutMs: 30,
+			menuTimeoutMs: 25,
+			probeTimeoutMs: 30,
 			drainIdleMs: 5,
 			drainMaxMs: 10,
 		});
@@ -406,7 +444,9 @@ describe('EDDeploy', () => {
 				runningProtocol: null,
 			});
 			const res = await deployRomToEverDrive(mock.port, rom, {
-				timeoutMs: 30,
+				verifyTimeoutMs: 25,
+				menuTimeoutMs: 25,
+				probeTimeoutMs: 25,
 				drainIdleMs: 5,
 				drainMaxMs: 10,
 			});
@@ -417,7 +457,7 @@ describe('EDDeploy', () => {
 		const nonEdMock = createMockEverDrivePort({ verified: false });
 		const nonEdRes = await deployRomToEverDrive(nonEdMock.port, rom, {
 			attempts: 2,
-			timeoutMs: 15,
+			verifyTimeoutMs: 15,
 			drainIdleMs: 5,
 			drainMaxMs: 10,
 		});
@@ -442,5 +482,84 @@ describe('EDDeploy', () => {
 
 		expect(commands).toContainEqual({ type: 'FCLOSE' });
 		expect(port.close).toHaveBeenCalledTimes(1);
+	});
+
+	it('handles nested directories, FAT/install errors, disconnect during menu probe, and getWriter failure cleanup', async () => {
+		const rom = new Uint8Array(256).fill(0x11);
+
+		const nestedMock = createMockEverDrivePort({ inMenu: true });
+		const nestedRes = await deployRomToEverDrive(nestedMock.port, rom, {
+			sdPath: '/a/b/test.nes',
+			timeoutMs: 100,
+			installTimeoutMs: 100,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+		});
+		expect(nestedRes.status).toBe('launched');
+		expect(nestedMock.commands).toContainEqual({ type: 'DIR_MK', dir: 'a' });
+		expect(nestedMock.commands).toContainEqual({ type: 'DIR_MK', dir: 'a/b' });
+		expect(nestedMock.commands).toContainEqual({
+			type: 'FOPN',
+			path: 'a/b/test.nes',
+		});
+
+		const dirErrMock = createMockEverDrivePort({
+			inMenu: true,
+			dirMkErrorStatus: 0x01,
+		});
+		await expect(
+			deployRomToEverDrive(dirErrMock.port, rom, {
+				timeoutMs: 100,
+				drainIdleMs: 5,
+				drainMaxMs: 10,
+			})
+		).rejects.toThrow(/create SD directory/);
+		expect(dirErrMock.port.close).toHaveBeenCalledTimes(1);
+
+		const fopnErrMock = createMockEverDrivePort({
+			inMenu: true,
+			fopnErrorStatus: 0x04,
+		});
+		await expect(
+			deployRomToEverDrive(fopnErrMock.port, rom, {
+				timeoutMs: 100,
+				drainIdleMs: 5,
+				drainMaxMs: 10,
+			})
+		).rejects.toThrow(/open SD file/);
+		expect(fopnErrMock.port.close).toHaveBeenCalledTimes(1);
+
+		const installErrMock = createMockEverDrivePort({
+			inMenu: true,
+			installErrorStatus: 0x05,
+		});
+		await expect(
+			deployRomToEverDrive(installErrMock.port, rom, {
+				timeoutMs: 100,
+				installTimeoutMs: 100,
+				drainIdleMs: 5,
+				drainMaxMs: 10,
+			})
+		).rejects.toThrow(/app install error/);
+		expect(installErrMock.port.close).toHaveBeenCalledTimes(1);
+
+		const disconnectMock = createMockEverDrivePort({
+			disconnectOnMenuCheck: true,
+		});
+		await expect(
+			deployRomToEverDrive(disconnectMock.port, rom, {
+				verifyTimeoutMs: 30,
+				menuTimeoutMs: 30,
+				drainIdleMs: 5,
+				drainMaxMs: 10,
+			})
+		).rejects.toThrow(/closed/);
+		expect(disconnectMock.port.close).toHaveBeenCalledTimes(1);
+
+		const writerErrMock = createMockEverDrivePort({ failGetWriter: true });
+		await expect(deployRomToEverDrive(writerErrMock.port, rom)).rejects.toThrow(
+			/Writer unavailable/
+		);
+		expect(writerErrMock.port.close).toHaveBeenCalledTimes(1);
 	});
 });

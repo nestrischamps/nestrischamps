@@ -96,11 +96,18 @@ const MARKUP = html`
 	</div>
 `;
 
+function formatErrorMessage(err) {
+	const raw = String(err?.message || err || 'Unknown error');
+	return raw.endsWith('.') ? raw : `${raw}.`;
+}
+
 export class NTC_Producer_Capture extends NtcComponent {
 	#domrefs;
 	#driver;
 	#player;
 	#is_match_room;
+	#launchingEverdrive = false;
+	#everdriveLaunchError = false;
 
 	constructor() {
 		super();
@@ -189,33 +196,75 @@ export class NTC_Producer_Capture extends NtcComponent {
 			const deviceName = detail?.profile?.device || 'serial device';
 			this.#domrefs.serial_port_message.textContent = `Permission required to connect to ${deviceName}.`;
 			this.#domrefs.serial_port_notice.classList.remove('is-hidden');
+			if (!this.#launchingEverdrive) {
+				this.#domrefs.ed_launch_rom.disabled = false;
+			}
 		});
 
 		driver.addEventListener('menu_detected', () => {
-			this.#domrefs.ed_menu_message.textContent = `EverDrive N8 Pro is on the main menu. Launch ${ED2NTC_ROM_FILENAME} over USB?`;
+			if (this.#launchingEverdrive) return;
+			if (!this.#everdriveLaunchError) {
+				this.#domrefs.ed_menu_message.textContent = `EverDrive N8 Pro is on the main menu. Launch ${ED2NTC_ROM_FILENAME} over USB?`;
+			}
 			this.#domrefs.ed_launch_rom.disabled = false;
 			this.#domrefs.ed_menu_notice.classList.remove('is-hidden');
 		});
 
+		driver.addEventListener('menu_left', () => {
+			if (!this.#launchingEverdrive && !this.#everdriveLaunchError) {
+				this.#domrefs.ed_menu_notice.classList.add('is-hidden');
+			}
+		});
+
 		driver.addEventListener('frame', () => {
+			this.#everdriveLaunchError = false;
 			this.#domrefs.serial_port_notice.classList.add('is-hidden');
-			this.#domrefs.ed_menu_notice.classList.add('is-hidden');
-			this.#domrefs.ed_launch_rom.disabled = false;
+			if (!this.#launchingEverdrive) {
+				this.#domrefs.ed_menu_notice.classList.add('is-hidden');
+				this.#domrefs.ed_launch_rom.disabled = false;
+			}
 		});
 	}
 
 	#handleEverdriveLaunch = async () => {
+		if (this.#launchingEverdrive) return;
+		this.#launchingEverdrive = true;
+		this.#everdriveLaunchError = false;
+
 		const { ed_menu_notice, ed_menu_message, ed_launch_rom } = this.#domrefs;
 		ed_launch_rom.disabled = true;
 
 		let shouldRestartDriver = false;
 		try {
+			// Acquire port before async file picking/fetching so transient user activation is preserved
+			let port =
+				this.#driver?.everdrive?.port ??
+				(await getSerialPort('everdrive', { allowPrompt: false }));
+			if (!port) {
+				port = await getSerialPort('everdrive', { allowPrompt: true });
+			}
+			if (!port) {
+				this.#everdriveLaunchError = true;
+				ed_menu_message.textContent =
+					'EverDrive serial port was not selected. Try again.';
+				ed_launch_rom.disabled = false;
+				return;
+			}
+
 			let romBytes = loadStoredTetrisRom();
 			const hadStoredRom = Boolean(romBytes);
 			if (!romBytes) {
 				ed_menu_message.textContent =
 					'Select your clean NTSC NES Tetris (U) [!].nes ROM...';
-				const picked = await pickRomFile();
+				let picked;
+				try {
+					picked = await pickRomFile();
+				} catch (err) {
+					this.#everdriveLaunchError = true;
+					ed_menu_message.textContent = `Could not open ROM file: ${formatErrorMessage(err)} Try again.`;
+					ed_launch_rom.disabled = false;
+					return;
+				}
 				if (!picked) {
 					ed_menu_message.textContent = `EverDrive N8 Pro is on the main menu. Launch ${ED2NTC_ROM_FILENAME} over USB?`;
 					ed_launch_rom.disabled = false;
@@ -235,17 +284,8 @@ export class NTC_Producer_Capture extends NtcComponent {
 				if (err.code === 'CRC_MISMATCH' && hadStoredRom) {
 					clearStoredTetrisRom();
 				}
-				ed_menu_message.textContent = err.message;
-				ed_launch_rom.disabled = false;
-				return;
-			}
-
-			let port = await getSerialPort('everdrive', { allowPrompt: false });
-			if (!port) {
-				port = await getSerialPort('everdrive', { allowPrompt: true });
-			}
-			if (!port) {
-				ed_menu_message.textContent = 'EverDrive serial port was not selected.';
+				this.#everdriveLaunchError = true;
+				ed_menu_message.textContent = `${formatErrorMessage(err)} Try again.`;
 				ed_launch_rom.disabled = false;
 				return;
 			}
@@ -272,29 +312,32 @@ export class NTC_Producer_Capture extends NtcComponent {
 			if (result.status === 'launched') {
 				ed_menu_message.textContent = 'ROM launched! Starting capture...';
 				await sleep(300);
+				ed_launch_rom.disabled = false;
 			} else if (
 				result.status === 'running_v5_slice' ||
 				result.status === 'running_v1'
 			) {
 				ed_menu_notice.classList.add('is-hidden');
+				ed_launch_rom.disabled = false;
 			} else if (result.status === 'not_in_menu') {
+				this.#everdriveLaunchError = true;
 				ed_menu_message.textContent =
 					result.firmwareGen === 'gen1'
 						? 'USB launch requires EverDrive OS 25.x+. Please launch the ROM manually on your EverDrive.'
 						: 'Could not detect the EverDrive main menu. Return to the main menu on your console and try again.';
 				ed_launch_rom.disabled = false;
 			} else {
+				this.#everdriveLaunchError = true;
 				ed_menu_message.textContent =
-					'Could not verify EverDrive port. Reconnecting capture...';
+					'Could not verify EverDrive port. Try again.';
 				ed_launch_rom.disabled = false;
 			}
 		} catch (err) {
-			const detail = err.message?.endsWith('.')
-				? err.message
-				: `${err.message}.`;
-			ed_menu_message.textContent = `Launch failed: ${detail} Try again.`;
+			this.#everdriveLaunchError = true;
+			ed_menu_message.textContent = `Launch failed: ${formatErrorMessage(err)} Try again.`;
 			ed_launch_rom.disabled = false;
 		} finally {
+			this.#launchingEverdrive = false;
 			if (shouldRestartDriver) {
 				this.#driver?.init?.();
 			}

@@ -10,6 +10,7 @@ import {
 	clearStoredTetrisRom,
 	applyBpsPatch,
 	fetchAndApplyBpsPatch,
+	pickRomFile,
 } from '../public/js/NesRom.js';
 
 function crc32(bytes) {
@@ -152,5 +153,82 @@ describe('NesRom shared helpers', () => {
 		}
 		expect(caught).toBeTruthy();
 		expect(caught.code).toBe('CRC_MISMATCH');
+	});
+
+	it('handles subarrays with non-zero byteOffset, non-OK fetch responses, corrupt stored base64, and pickRomFile outcomes', async () => {
+		const src = new Uint8Array([0x10, 0x20, 0x30, 0x40]);
+		const dst = new Uint8Array([0x10, 0x99, 0x30, 0xfe]);
+		const patch = buildSyntheticBpsPatch(src, dst);
+
+		// Embed src and patch inside larger backing buffers at non-zero byteOffsets
+		const bigSrc = new Uint8Array(32).fill(0xaa);
+		bigSrc.set(src, 7);
+		const bigPatch = new Uint8Array(64).fill(0xbb);
+		bigPatch.set(patch, 13);
+
+		const patchedSubarray = applyBpsPatch(
+			bigSrc.subarray(7, 7 + src.length),
+			bigPatch.subarray(13, 13 + patch.length)
+		);
+		expect(patchedSubarray).toEqual(dst);
+
+		await expect(
+			fetchAndApplyBpsPatch(src, '/missing.bps', {
+				fetchImpl: async () => ({ ok: false, status: 404 }),
+			})
+		).rejects.toThrow(/404/);
+
+		const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const corruptStorage = {
+				getItem: () => '!!!not-base64!!!',
+			};
+			expect(loadStoredTetrisRom(corruptStorage)).toBeNull();
+		} finally {
+			warnSpy.mockRestore();
+		}
+
+		const prevWindow = globalThis.window;
+		try {
+			globalThis.window = {
+				showOpenFilePicker: async () => [
+					{
+						getFile: async () => ({
+							name: 'Tetris (U) [!].nes',
+							arrayBuffer: async () => src.buffer.slice(0),
+						}),
+					},
+				],
+			};
+			const picked = await pickRomFile();
+			expect(picked).toEqual({
+				name: 'Tetris (U) [!].nes',
+				bytes: src,
+			});
+
+			globalThis.window = {
+				showOpenFilePicker: async () => {
+					const err = new Error('User cancelled');
+					err.name = 'AbortError';
+					throw err;
+				},
+			};
+			expect(await pickRomFile()).toBeNull();
+
+			globalThis.window = {
+				showOpenFilePicker: async () => {
+					const err = new Error('Permission denied');
+					err.name = 'NotAllowedError';
+					throw err;
+				},
+			};
+			await expect(pickRomFile()).rejects.toThrow('Permission denied');
+		} finally {
+			if (prevWindow === undefined) {
+				delete globalThis.window;
+			} else {
+				globalThis.window = prevWindow;
+			}
+		}
 	});
 });

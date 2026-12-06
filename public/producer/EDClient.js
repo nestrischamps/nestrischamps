@@ -550,40 +550,44 @@ export default class EDClient extends EventTarget {
 	}
 
 	async #runLoop() {
-		while (this.#running) {
-			if (!this.everdrive) {
-				this.everdrive = await this.getEverDrive();
+		try {
+			while (this.#running) {
 				if (!this.everdrive) {
-					this.#running = false;
-					break;
-				}
-				this.startTime = performance.now();
-			}
-
-			try {
-				await this.requestFrameFromEverDrive();
-			} catch (err) {
-				if (!this.#running) break;
-
-				console.error(`Error reading from everdrive: ${err.message || err}`);
-				this.#previousFrameCounter = null;
-
-				if (err.code === 'ETIMEDOUT' && this.everdrive) {
-					this.dispatchEvent(new CustomEvent('reset'));
-					if (this.#configuredProtocol === 'auto') {
-						this.#needsProtocolProbe = true;
+					this.everdrive = await this.getEverDrive();
+					if (!this.everdrive || !this.#running) {
+						this.#running = false;
+						break;
 					}
-					await this.everdrive.byteReader
-						.drain(this.#drainIdleMs, this.#drainMaxMs)
-						.catch(() => {});
-				} else {
-					await this.#cleanupConnection();
+					this.startTime = performance.now();
 				}
 
-				if (this.#running && this.#retryDelayMs > 0) {
-					await sleep(this.#retryDelayMs);
+				try {
+					await this.requestFrameFromEverDrive();
+				} catch (err) {
+					if (!this.#running) break;
+
+					console.error(`Error reading from everdrive: ${err.message || err}`);
+					this.#previousFrameCounter = null;
+
+					if (err.code === 'ETIMEDOUT' && this.everdrive) {
+						this.dispatchEvent(new CustomEvent('reset'));
+						if (this.#configuredProtocol === 'auto') {
+							this.#needsProtocolProbe = true;
+						}
+						await this.everdrive.byteReader
+							.drain(this.#drainIdleMs, this.#drainMaxMs)
+							.catch(() => {});
+					} else {
+						await this.#cleanupConnection();
+					}
+
+					if (this.#running && this.#retryDelayMs > 0) {
+						await sleep(this.#retryDelayMs);
+					}
 				}
 			}
+		} finally {
+			await this.#cleanupConnection();
 		}
 	}
 
@@ -753,8 +757,8 @@ export default class EDClient extends EventTarget {
 	}
 
 	async probeEverDriveMenu(byteReader, writer) {
+		await writer.write(MENU_TEST_CMD);
 		try {
-			await writer.write(MENU_TEST_CMD);
 			const resp = await byteReader.readBytes(1, this.#v5ProbeTimeoutMs);
 			if (resp[0] === MENU_TEST_ACK) {
 				return true;
@@ -762,12 +766,16 @@ export default class EDClient extends EventTarget {
 			await byteReader
 				.drain(this.#drainIdleMs, this.#drainMaxMs)
 				.catch(() => {});
-		} catch {
-			await byteReader
-				.drain(this.#drainIdleMs, this.#drainMaxMs)
-				.catch(() => {});
+			return false;
+		} catch (err) {
+			if (err?.code === 'ETIMEDOUT') {
+				await byteReader
+					.drain(this.#drainIdleMs, this.#drainMaxMs)
+					.catch(() => {});
+				return false;
+			}
+			throw err;
 		}
-		return false;
 	}
 
 	async #negotiateProtocol(byteReader, writer) {
@@ -785,14 +793,21 @@ export default class EDClient extends EventTarget {
 			}
 		}
 
-		if (
-			this.#profile.id === 'everdrive' &&
-			(await this.probeEverDriveMenu(byteReader, writer))
-		) {
-			if (!this.#menuDetected) {
-				this.#menuDetected = true;
+		if (this.#profile.id === 'everdrive') {
+			const inMenu = await this.probeEverDriveMenu(byteReader, writer);
+			if (inMenu) {
+				if (!this.#menuDetected) {
+					this.#menuDetected = true;
+					this.dispatchEvent(
+						new CustomEvent('menu_detected', {
+							detail: { captureDetails: this.#captureDetails },
+						})
+					);
+				}
+			} else if (this.#menuDetected) {
+				this.#menuDetected = false;
 				this.dispatchEvent(
-					new CustomEvent('menu_detected', {
+					new CustomEvent('menu_left', {
 						detail: { captureDetails: this.#captureDetails },
 					})
 				);

@@ -3,6 +3,7 @@ import {
 	base64ToBytes,
 	loadStoredTetrisRom,
 	saveStoredTetrisRom,
+	clearStoredTetrisRom,
 	fetchAndApplyBpsPatch,
 	pickRomFile,
 } from '/js/NesRom.js';
@@ -765,13 +766,14 @@ function display_banner(cartridge_name) {
 // ========== NTC rom management ==========
 
 const patch_url = '/emu/TetrisGYM-6.0.0.bps';
+let g_setup_initialized = false;
 
 function initFirstTime() {
 	// Make the user to perform the only action that matters at this point: selecting the tetris rom
 	// Hide controls and banners
 	hideAllTabs();
 	document.querySelector('#fps-counter').style.display = 'none';
-	document.querySelector('.banner.active').classList.remove('active');
+	document.querySelector('.banner.active')?.classList.remove('active');
 
 	// show just the menu element we want
 	document.querySelector(
@@ -783,25 +785,49 @@ function initFirstTime() {
 
 	switchToTab('setup');
 
+	if (g_setup_initialized) return;
+	g_setup_initialized = true;
+
 	const button = document.querySelector('#setup button');
 
 	button.addEventListener('click', async () => {
-		document.querySelector('#setup .error').innerHTML = '&nbsp;';
+		const error = document.querySelector('#setup .error');
+		error.innerHTML = '&nbsp;';
 
-		const picked = await pickRomFile();
+		let picked;
+		try {
+			picked = await pickRomFile();
+		} catch (err) {
+			error.textContent = `Could not open ROM file: ${err.message}`;
+			return;
+		}
 		if (!picked) return;
 
 		patchVanillaRomAndStart(picked.bytes);
 	});
 }
 
-async function patchVanillaRomAndStart(romContent) {
+async function patchVanillaRomAndStart(
+	romContent,
+	{ fromStorage = false } = {}
+) {
 	try {
 		g_gymRomBytes = await fetchAndApplyBpsPatch(romContent, patch_url);
 	} catch (err) {
+		const isCrcMismatch =
+			err.code === 'CRC_MISMATCH' || err.message === 'error_crc_input';
+
+		if (fromStorage && isCrcMismatch) {
+			clearStoredTetrisRom();
+		}
+
+		if (!g_setup_initialized) {
+			initFirstTime();
+		}
+
 		const error = document.querySelector('#setup .error');
 
-		if (err.code === 'CRC_MISMATCH' || err.message === 'error_crc_input') {
+		if (isCrcMismatch) {
 			error.textContent = 'Checksum does not match, invalid rom provided.';
 		} else {
 			error.textContent = `Unexpected patch error: ${err.message}`;
@@ -830,7 +856,7 @@ function run() {
 	if (!vanillaRomBytes) {
 		initFirstTime();
 	} else {
-		patchVanillaRomAndStart(vanillaRomBytes);
+		patchVanillaRomAndStart(vanillaRomBytes, { fromStorage: true });
 	}
 }
 

@@ -106,7 +106,7 @@ export async function verifyEverDrive(
 	writer,
 	{
 		attempts = DEFAULT_VERIFY_ATTEMPTS,
-		timeoutMs = DEFAULT_VERIFY_TIMEOUT_MS,
+		verifyTimeoutMs = DEFAULT_VERIFY_TIMEOUT_MS,
 		drainIdleMs = DEFAULT_DRAIN_IDLE_MS,
 		drainMaxMs = DEFAULT_DRAIN_MAX_MS,
 	} = {}
@@ -121,13 +121,16 @@ export async function verifyEverDrive(
 			const resp = await byteReader.readPacket(
 				2,
 				EVERDRIVE_STATUS_KEY,
-				timeoutMs
+				verifyTimeoutMs
 			);
 			if (resp[1] === EVERDRIVE_STATUS_KEY[0]) {
 				verified = true;
 				break;
 			}
-		} catch {
+		} catch (err) {
+			if (err?.code !== 'ETIMEDOUT') {
+				throw err;
+			}
 			await byteReader.drain(drainIdleMs, drainMaxMs).catch(() => {});
 		}
 	}
@@ -139,9 +142,9 @@ export async function verifyEverDrive(
 	await byteReader.drain(drainIdleMs, drainMaxMs).catch(() => {});
 
 	let firmwareGen = 'gen1';
+	await writer.write(GET_STATUS2_CMD);
 	try {
-		await writer.write(GET_STATUS2_CMD);
-		const resp2 = await byteReader.readBytes(4, Math.min(timeoutMs, 100));
+		const resp2 = await byteReader.readBytes(4, Math.min(verifyTimeoutMs, 100));
 		if (
 			resp2[0] === EVERDRIVE_STATUS2_KEY &&
 			resp2[1] === EVERDRIVE_PROTOCOL_ID_N8 &&
@@ -149,7 +152,10 @@ export async function verifyEverDrive(
 		) {
 			firmwareGen = 'gen2';
 		}
-	} catch {
+	} catch (err) {
+		if (err?.code !== 'ETIMEDOUT') {
+			throw err;
+		}
 		await byteReader.drain(drainIdleMs, drainMaxMs).catch(() => {});
 	}
 
@@ -160,18 +166,22 @@ export async function testEverDriveMenu(
 	byteReader,
 	writer,
 	{
-		timeoutMs = DEFAULT_MENU_TIMEOUT_MS,
+		menuTimeoutMs = DEFAULT_MENU_TIMEOUT_MS,
 		drainIdleMs = DEFAULT_DRAIN_IDLE_MS,
 		drainMaxMs = DEFAULT_DRAIN_MAX_MS,
 	} = {}
 ) {
+	await writer.write(createFIFOCommand(MENU_CMD_TEST));
 	try {
-		await writer.write(createFIFOCommand(MENU_CMD_TEST));
-		const resp = await byteReader.readBytes(1, timeoutMs);
+		const resp = await byteReader.readBytes(1, menuTimeoutMs);
 		if (resp[0] === MENU_TEST_ACK) {
 			return true;
 		}
-	} catch {}
+	} catch (err) {
+		if (err?.code !== 'ETIMEDOUT') {
+			throw err;
+		}
+	}
 
 	await byteReader.drain(drainIdleMs, drainMaxMs).catch(() => {});
 	return false;
@@ -181,7 +191,7 @@ export async function probeRunningRom(
 	byteReader,
 	writer,
 	{
-		timeoutMs = DEFAULT_PROBE_TIMEOUT_MS,
+		probeTimeoutMs = DEFAULT_PROBE_TIMEOUT_MS,
 		drainIdleMs = DEFAULT_DRAIN_IDLE_MS,
 		drainMaxMs = DEFAULT_DRAIN_MAX_MS,
 	} = {}
@@ -190,7 +200,11 @@ export async function probeRunningRom(
 		const spec = PROTOCOL_SPECS[protocolName];
 		await writer.write(spec.cmd);
 		try {
-			const pkt = await byteReader.readPacket(spec.size, spec.tail, timeoutMs);
+			const pkt = await byteReader.readPacket(
+				spec.size,
+				spec.tail,
+				probeTimeoutMs
+			);
 			const valid = spec.validate
 				? spec.validate(pkt)
 				: pkt[pkt.length - 2] === spec.tail[0] &&
@@ -198,7 +212,11 @@ export async function probeRunningRom(
 			if (valid) {
 				return protocolName === 'v5_slice' ? 'running_v5_slice' : 'running_v1';
 			}
-		} catch {}
+		} catch (err) {
+			if (err?.code !== 'ETIMEDOUT') {
+				throw err;
+			}
+		}
 		await byteReader.drain(drainIdleMs, drainMaxMs).catch(() => {});
 	}
 	return null;
@@ -264,9 +282,9 @@ export async function uploadFileToSd(
 		);
 	}
 
-	const closeFile = async () => {
+	const closeFile = async (closeTimeoutMs = timeoutMs) => {
 		await writer.write(new Uint8Array(getEDCommandHeader(CMD_F_FCLOSE)));
-		return await readEdStatus(byteReader, writer, timeoutMs);
+		return await readEdStatus(byteReader, writer, closeTimeoutMs);
 	};
 
 	// 2. CMD_F_FWR (0xCC) with TxDataACK (1024-byte blocks)
@@ -302,7 +320,7 @@ export async function uploadFileToSd(
 			);
 		}
 	} catch (err) {
-		await closeFile().catch(() => {});
+		await closeFile(Math.min(timeoutMs, 500)).catch(() => {});
 		throw err;
 	}
 
@@ -368,20 +386,36 @@ export async function deployRomToEverDrive(port, romBytes, options = {}) {
 		throw new Error('EverDrive serial port streams unavailable');
 	}
 
-	const byteReader = new SerialByteReader(port.readable.getReader());
-	const writer = port.writable.getWriter();
+	if (port.readable.locked || port.writable.locked) {
+		throw new Error('EverDrive serial port streams are currently locked');
+	}
+
+	let byteReader = null;
+	let writer = null;
 
 	try {
+		byteReader = new SerialByteReader(port.readable.getReader());
+		writer = port.writable.getWriter();
+
 		const { verified, firmwareGen } = await verifyEverDrive(
 			byteReader,
 			writer,
-			options
+			{
+				attempts: options.attempts ?? DEFAULT_VERIFY_ATTEMPTS,
+				verifyTimeoutMs: options.verifyTimeoutMs ?? DEFAULT_VERIFY_TIMEOUT_MS,
+				drainIdleMs: options.drainIdleMs ?? DEFAULT_DRAIN_IDLE_MS,
+				drainMaxMs: options.drainMaxMs ?? DEFAULT_DRAIN_MAX_MS,
+			}
 		);
 		if (!verified) {
 			return { status: 'not_everdrive' };
 		}
 
-		const inMenu = await testEverDriveMenu(byteReader, writer, options);
+		const inMenu = await testEverDriveMenu(byteReader, writer, {
+			menuTimeoutMs: options.menuTimeoutMs ?? DEFAULT_MENU_TIMEOUT_MS,
+			drainIdleMs: options.drainIdleMs ?? DEFAULT_DRAIN_IDLE_MS,
+			drainMaxMs: options.drainMaxMs ?? DEFAULT_DRAIN_MAX_MS,
+		});
 		if (inMenu) {
 			await uploadFileToSd(byteReader, writer, sdPath, romBytes, {
 				onProgress,
@@ -400,7 +434,11 @@ export async function deployRomToEverDrive(port, romBytes, options = {}) {
 			};
 		}
 
-		const runningState = await probeRunningRom(byteReader, writer, options);
+		const runningState = await probeRunningRom(byteReader, writer, {
+			probeTimeoutMs: options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS,
+			drainIdleMs: options.drainIdleMs ?? DEFAULT_DRAIN_IDLE_MS,
+			drainMaxMs: options.drainMaxMs ?? DEFAULT_DRAIN_MAX_MS,
+		});
 		if (runningState) {
 			return {
 				status: runningState,
@@ -413,9 +451,11 @@ export async function deployRomToEverDrive(port, romBytes, options = {}) {
 			firmwareGen,
 		};
 	} finally {
-		await byteReader.close();
+		if (byteReader) {
+			await byteReader.close();
+		}
 		try {
-			writer.releaseLock();
+			writer?.releaseLock();
 		} catch {}
 		try {
 			await port.close();

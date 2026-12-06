@@ -44,6 +44,11 @@ function css_size(css_pixel_width) {
 	return parseFloat(css_pixel_width.replace(/px$/, ''));
 }
 
+function formatErrorMessage(err) {
+	const raw = String(err?.message || err || 'Unknown error');
+	return raw.endsWith('.') ? raw : `${raw}.`;
+}
+
 const MARKUP = html`
 	<div id="wizard" class="container" class="is-max-widescreen">
 		<fieldset id="step1">
@@ -328,6 +333,8 @@ export class NTC_Producer_Wizard extends NtcComponent {
 	#multiViewerGrid = '2x2';
 	#patchedEverdriveRom = null;
 	#deployingEverdrive = false;
+	#pickingRom = false;
+	#forcePortPrompt = false;
 
 	constructor() {
 		super();
@@ -549,6 +556,7 @@ export class NTC_Producer_Wizard extends NtcComponent {
 
 		everdrive_setup.classList.add('is-hidden');
 		rom_field.classList.remove('is-hidden');
+		this.#forcePortPrompt = false;
 
 		if (isSerialDeviceId(device_id)) {
 			this.#finalizeSerialConfig(device_id);
@@ -566,6 +574,12 @@ export class NTC_Producer_Wizard extends NtcComponent {
 					mode: this.#mode,
 					grid: this.#multiViewerGrid,
 				});
+			}
+
+			if (this.#domrefs.rom_selector.value !== '') {
+				this.#romSelectorChange();
+			} else {
+				this.#checkReadyToCalibrate();
 			}
 		}
 
@@ -823,10 +837,14 @@ export class NTC_Producer_Wizard extends NtcComponent {
 		const { ed_select_rom, ed_download_rom, ed_change_rom, ed_push_launch } =
 			this.#domrefs;
 
+		const busy = this.#deployingEverdrive || this.#pickingRom;
 		ed_select_rom.classList[ready ? 'add' : 'remove']('is-hidden');
 		ed_download_rom.classList[ready ? 'remove' : 'add']('is-hidden');
 		ed_change_rom.classList[ready ? 'remove' : 'add']('is-hidden');
-		ed_push_launch.disabled = !ready || this.#deployingEverdrive;
+		ed_select_rom.disabled = busy;
+		ed_change_rom.disabled = busy;
+		ed_download_rom.disabled = busy;
+		ed_push_launch.disabled = !ready || busy;
 	}
 
 	async #initEverdriveSetup() {
@@ -872,7 +890,7 @@ export class NTC_Producer_Wizard extends NtcComponent {
 				);
 			} else {
 				this.#setEdRomStatus(
-					`Unable to patch saved ROM: ${err.message}`,
+					`Unable to patch saved ROM: ${formatErrorMessage(err)}`,
 					'has-text-danger'
 				);
 			}
@@ -882,42 +900,54 @@ export class NTC_Producer_Wizard extends NtcComponent {
 	}
 
 	#handleSelectVanillaRom = async () => {
-		let picked;
-		try {
-			picked = await pickRomFile();
-		} catch (err) {
-			this.#setEdRomStatus(
-				`Could not open ROM file: ${err.message}`,
-				'has-text-danger'
-			);
-			return;
-		}
-		if (!picked) return;
-
-		this.#setEdRomStatus(`Patching ${picked.name}...`);
-		this.#updateEdRomButtons(false);
+		if (this.#pickingRom || this.#deployingEverdrive) return;
+		this.#pickingRom = true;
+		const prevPatched = this.#patchedEverdriveRom;
+		this.#updateEdRomButtons(Boolean(prevPatched));
 
 		try {
-			const patched = await fetchAndApplyBpsPatch(
-				picked.bytes,
-				ED2NTC_PATCH_URL
-			);
-			saveStoredTetrisRom(picked.bytes);
-			this.#patchedEverdriveRom = patched;
-			this.#setEdRomStatus(
-				`Ready: vanilla Tetris ROM (${picked.name}) saved in this browser and patched live to ${ED2NTC_ROM_FILENAME}.`,
-				'has-text-success'
-			);
-			this.#updateEdRomButtons(true);
-		} catch (err) {
-			this.#patchedEverdriveRom = null;
-			this.#updateEdRomButtons(false);
-			this.#setEdRomStatus(
-				err.code === 'CRC_MISMATCH'
-					? err.message
-					: `Patch failed: ${err.message}`,
-				'has-text-danger'
-			);
+			let picked;
+			try {
+				picked = await pickRomFile();
+			} catch (err) {
+				this.#setEdRomStatus(
+					`Could not open ROM file: ${formatErrorMessage(err)}`,
+					'has-text-danger'
+				);
+				return;
+			}
+			if (!picked) return;
+
+			this.#setEdRomStatus(`Patching ${picked.name}...`);
+
+			try {
+				const patched = await fetchAndApplyBpsPatch(
+					picked.bytes,
+					ED2NTC_PATCH_URL
+				);
+				const saved = saveStoredTetrisRom(picked.bytes);
+				this.#patchedEverdriveRom = patched;
+				this.#setEdRomStatus(
+					saved
+						? `Ready: vanilla Tetris ROM (${picked.name}) saved in this browser and patched live to ${ED2NTC_ROM_FILENAME}.`
+						: `Ready: ${picked.name} patched live to ${ED2NTC_ROM_FILENAME} (browser storage unavailable; you will need to upload it again after refreshing).`,
+					'has-text-success'
+				);
+			} catch (err) {
+				// Keep previous valid patched ROM intact if user was trying "Change ROM"
+				this.#patchedEverdriveRom = prevPatched;
+				const errText =
+					err.code === 'CRC_MISMATCH'
+						? err.message
+						: `Patch failed: ${formatErrorMessage(err)}`;
+				this.#setEdRomStatus(
+					prevPatched ? `${errText} Keeping previously loaded ROM.` : errText,
+					'has-text-danger'
+				);
+			}
+		} finally {
+			this.#pickingRom = false;
+			this.#updateEdRomButtons(Boolean(this.#patchedEverdriveRom));
 		}
 	};
 
@@ -934,16 +964,23 @@ export class NTC_Producer_Wizard extends NtcComponent {
 		} = this.#domrefs;
 
 		device_selector.disabled = busy;
-		ed_select_rom.disabled = busy;
-		ed_download_rom.disabled = busy;
-		ed_change_rom.disabled = busy;
+		ed_select_rom.disabled = busy || this.#pickingRom;
+		ed_download_rom.disabled = busy || this.#pickingRom;
+		ed_change_rom.disabled = busy || this.#pickingRom;
 		ed_capture_immediately.disabled = busy;
 		ed_show_upgrade_help.disabled = busy;
-		ed_push_launch.disabled = busy || !this.#patchedEverdriveRom;
+		ed_push_launch.disabled =
+			busy || this.#pickingRom || !this.#patchedEverdriveRom;
 	}
 
 	#handleEverdrivePushAndLaunch = async () => {
-		if (!this.#patchedEverdriveRom || this.#deployingEverdrive) return;
+		if (
+			!this.#patchedEverdriveRom ||
+			this.#deployingEverdrive ||
+			this.#pickingRom
+		) {
+			return;
+		}
 
 		this.#setEverdriveDeployBusy(true);
 		let finalized = false;
@@ -952,9 +989,11 @@ export class NTC_Producer_Wizard extends NtcComponent {
 			this.#setEdDeployStatus('Selecting EverDrive N8 Pro serial port...');
 			let port;
 			try {
-				port = await getSerialPort('everdrive');
+				port = await getSerialPort('everdrive', {
+					forcePrompt: this.#forcePortPrompt,
+				});
 			} catch (err) {
-				let msg = `Unexpected error requesting serial port: ${err.message}`;
+				let msg = `Unexpected error requesting serial port: ${formatErrorMessage(err)}`;
 				if (err.name === 'NotFoundError') {
 					msg = 'EverDrive N8 Pro not found, or no serial port was selected.';
 				} else if (err.name === 'SecurityError') {
@@ -988,26 +1027,30 @@ export class NTC_Producer_Wizard extends NtcComponent {
 			);
 
 			if (result.status === 'launched') {
+				this.#forcePortPrompt = false;
 				this.#setEdDeployStatus(
 					'ROM launched! Starting capture...',
 					'is-success'
 				);
 				await sleep(300);
-				finalized = true;
 				this.#saveAndDispatchEverdriveConfig();
+				finalized = true;
 			} else if (result.status === 'running_v5_slice') {
+				this.#forcePortPrompt = false;
 				this.#setEdDeployStatus(
 					'Warning: Gym with ED2NTC capture is already running, please select your course of action.',
 					'is-warning',
 					{ showRunningActions: true }
 				);
 			} else if (result.status === 'running_v1') {
+				this.#forcePortPrompt = false;
 				this.#setEdDeployStatus(
 					'Warning: Gym with older V1 ED2NTC capture is already running, please select your course of action.',
 					'is-warning',
 					{ showRunningActions: true }
 				);
 			} else if (result.status === 'not_in_menu') {
+				this.#forcePortPrompt = false;
 				if (result.firmwareGen === 'gen1') {
 					this.#setEdDeployStatus(
 						`USB auto-launch requires EverDrive OS 25.x+ (detected legacy firmware). Click "Download ${ED2NTC_ROM_FILENAME}" above, copy it to your SD card, start the ROM on your console, then click "Connect, Push ROM & Start Capture" again and choose "Capture immediately".`,
@@ -1020,17 +1063,16 @@ export class NTC_Producer_Wizard extends NtcComponent {
 					);
 				}
 			} else {
+				this.#forcePortPrompt = true;
 				this.#setEdDeployStatus(
 					'The selected port did not respond as an EverDrive N8 Pro. Check USB connection and console power. Try again.',
 					'is-danger'
 				);
 			}
 		} catch (err) {
-			const detail = err.message?.endsWith('.')
-				? err.message
-				: `${err.message}.`;
+			this.#forcePortPrompt = true;
 			this.#setEdDeployStatus(
-				`EverDrive deploy failed: ${detail} Try again.`,
+				`EverDrive deploy failed: ${formatErrorMessage(err)} Try again.`,
 				'is-danger'
 			);
 		} finally {
