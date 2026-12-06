@@ -111,7 +111,7 @@ const EVERDRIVE_DEV_ID_N8_PRO = 0x17;
 const GYMP2_CMD_INFO = 0xf3;
 const GAME_FRAME_SIZE = 237;
 const GAME_V5_FRAME_SIZE = ED_V5_FRAME_SIZE;
-const EVERDRIVE_TAIL = [0x00, 0xa5];
+const EVERDRIVE_STATUS_KEY = [0xa5];
 const GAME_FRAME_TAIL = [0xaa, 0xaa];
 const GAME_V5_FRAME_TAIL = ED_V5_FRAME_TAIL;
 const SYNC_FLUSH_BYTES = new Uint8Array(66);
@@ -942,17 +942,20 @@ export default class EDClient extends EventTarget {
 	}
 
 	async verifyEDPort(byteReader, writer) {
-		// verify we have a real everdrive / GymP2 dongle by sending a GET_STATUS command
-		// (expecting [0x00, 0xA5] as response)
+		// Verify we have a real EverDrive / GymP2 dongle by sending GET_STATUS (0x10).
+		// Response is [statusByte, 0xA5], where statusByte may be non-zero on EverDrive
+		// (e.g. 0x05 FAT_NO_PATH after an SD card lookup).
 		for (let attempt = this.#verifyAttempts; attempt--;) {
 			await writer.write(GET_STATUS_CMD);
 			try {
-				await byteReader.readPacket(
-					EVERDRIVE_TAIL.length,
-					EVERDRIVE_TAIL,
+				const statusPacket = await byteReader.readPacket(
+					2,
+					EVERDRIVE_STATUS_KEY,
 					this.#verifyTimeoutMs
 				);
-				console.log('Everdrive verified!');
+				console.log(
+					`Everdrive verified! (status=0x${statusPacket[0].toString(16).padStart(2, '0')})`
+				);
 				return true;
 			} catch (err) {
 				console.error(`!Failed to read everdrive: ${err.message || err}`);

@@ -1380,11 +1380,12 @@ describe('EDClient', () => {
 					sawSyncFlush.push(cmd.length);
 				} else if (cmd[2] === 0x10) {
 					sawCmds.push(0x10);
-					rx.push(EVERDRIVE_TAIL);
+					// Non-zero EverDrive status (e.g., 0x05 FAT_NO_PATH observed on fw 25.1123)
+					rx.push(new Uint8Array([0x05, 0xa5]));
 				} else if (cmd[2] === 0x40) {
 					sawCmds.push(0x40);
-					// Gen2 response: [0x5A, PROTOCOL_ID_N8=0x06, DEV_ID_N8_PRO=0x17, status=0x00]
-					rx.push(new Uint8Array([0x5a, 0x06, 0x17, 0x00]));
+					// Gen2 response: [0x5A, PROTOCOL_ID_N8=0x06, DEV_ID_N8_PRO=0x17, status=0x05]
+					rx.push(new Uint8Array([0x5a, 0x06, 0x17, 0x05]));
 				} else if (cmd[2] === 0x1a && cmd[13] === 0x43) {
 					sawCmds.push(0x43);
 					rx.push(makeV5SliceFrame(7));
