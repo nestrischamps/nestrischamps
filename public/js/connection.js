@@ -4,6 +4,7 @@ import { MemoryFrameProjector } from '/js/MemoryFrame.js';
 export default class Connection {
 	constructor(uri = null, extra_search_params = null) {
 		this._memoryProjectors = new Map();
+		this._reconnectTimer = null;
 		let url;
 
 		if (uri) {
@@ -72,9 +73,10 @@ export default class Connection {
 					}
 					case '_kick': {
 						const reason = data[1];
+						const onKicked = this.onKicked;
 						console.log('Socket kicked', reason);
 						this.close();
-						this.onKicked(reason);
+						onKicked?.(reason);
 						return;
 					}
 				}
@@ -102,7 +104,10 @@ export default class Connection {
 		this._memoryProjectors.clear();
 		this.broken = true;
 		this.onBreak();
-		setTimeout(this.connect, 5000); // TODO: exponential backoff
+		if (this._reconnectTimer) {
+			clearTimeout(this._reconnectTimer);
+		}
+		this._reconnectTimer = setTimeout(this.connect, 5000); // TODO: exponential backoff
 	}
 
 	_clearSocket() {
@@ -117,6 +122,10 @@ export default class Connection {
 	}
 
 	connect() {
+		if (this._reconnectTimer) {
+			clearTimeout(this._reconnectTimer);
+			this._reconnectTimer = null;
+		}
 		if (this.socket) {
 			this._clearSocket();
 		}
@@ -132,6 +141,10 @@ export default class Connection {
 	}
 
 	close() {
+		if (this._reconnectTimer) {
+			clearTimeout(this._reconnectTimer);
+			this._reconnectTimer = null;
+		}
 		this._clearSocket();
 
 		delete this.onBreak;

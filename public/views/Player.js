@@ -737,6 +737,14 @@ export default class Player extends EventTarget {
 		}
 	}
 
+	showCurtain() {
+		this._showCurtain();
+	}
+
+	hideCurtain() {
+		this._hideCurtain();
+	}
+
 	_showCurtain() {
 		if (!this.has_curtain) return;
 

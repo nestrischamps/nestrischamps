@@ -100,37 +100,65 @@ class TetrisCompetitionAPI {
 		this.resetVictories(false);
 	}
 
-	resetVictories(clear_field = true) {
-		this.victories = players.map(_p => 0);
+	_getTargetPlayerIndices(match_idx = null) {
+		if (match_idx === 0 || match_idx === 1) {
+			return [match_idx * 2, match_idx * 2 + 1].filter(
+				idx => idx < players.length
+			);
+		}
+		return players.map((_, idx) => idx);
+	}
 
-		players.forEach((player, idx) => {
+	_getTargetPlayers(match_idx = null) {
+		if (match_idx === 0 || match_idx === 1) {
+			return players.slice(match_idx * 2, match_idx * 2 + 2);
+		}
+		return players;
+	}
+
+	resetVictories(clear_field_or_match = true, match_idx = null) {
+		let clear_field = true;
+		let target_match = match_idx;
+
+		if (typeof clear_field_or_match === 'boolean') {
+			clear_field = clear_field_or_match;
+		} else if (clear_field_or_match === 0 || clear_field_or_match === 1) {
+			target_match = clear_field_or_match;
+		}
+
+		if (!this.victories) {
+			this.victories = players.map(_p => 0);
+		}
+
+		this._getTargetPlayerIndices(target_match).forEach(idx => {
+			this.victories[idx] = 0;
 			this._repaintVictories(idx);
-			if (clear_field) player.clearField();
+			if (clear_field) players[idx]?.clearField();
 		});
 	}
 
 	setId(player_idx, id) {
-		getPlayer(player_idx).setId(id);
+		getPlayer(player_idx)?.setId(id);
 	}
 
 	setPeerId(player_idx, peerid) {
-		getPlayer(player_idx).setPeerId(peerid);
+		getPlayer(player_idx)?.setPeerId(peerid);
 	}
 
 	setLogin(player_idx, login) {
-		getPlayer(player_idx).setLogin(login);
+		getPlayer(player_idx)?.setLogin(login);
 	}
 
 	setName(player_idx, name) {
-		getPlayer(player_idx).setName(name);
+		getPlayer(player_idx)?.setName(name);
 	}
 
 	setAvatar(player_idx, avatar_url) {
-		getPlayer(player_idx).setAvatar(avatar_url);
+		getPlayer(player_idx)?.setAvatar(avatar_url);
 	}
 
 	setVdoNinjaURL(player_idx, url) {
-		getPlayer(player_idx).setVdoNinjaURL(url);
+		getPlayer(player_idx)?.setVdoNinjaURL(url);
 	}
 
 	// Twitch like command aliases
@@ -143,11 +171,11 @@ class TetrisCompetitionAPI {
 	}
 
 	setCountryCode(player_idx, code) {
-		getPlayer(player_idx).setCountryCode(code);
+		getPlayer(player_idx)?.setCountryCode(code);
 	}
 
 	setCameraState(player_idx, camera_state) {
-		getPlayer(player_idx).setCameraState(camera_state);
+		getPlayer(player_idx)?.setCameraState(camera_state);
 	}
 
 	setFirstTo(num_games_to_win) {
@@ -176,6 +204,7 @@ class TetrisCompetitionAPI {
 		if (playerMap) {
 			player_idx = getPlayerIndexFromPlayerMap(player_idx);
 		}
+		if (player_idx < 0 || player_idx >= players.length) return;
 
 		players.forEach((player, pidx) => {
 			if (pidx === player_idx) {
@@ -191,11 +220,21 @@ class TetrisCompetitionAPI {
 	}
 
 	setGameOver(player_idx) {
-		getPlayer(player_idx).setGameOver();
+		getPlayer(player_idx)?.setGameOver();
 	}
 
 	cancelGameOver(player_idx) {
-		getPlayer(player_idx).cancelGameOver();
+		getPlayer(player_idx)?.cancelGameOver();
+	}
+
+	setCurtain(visible, match_idx = null) {
+		this._getTargetPlayers(match_idx).forEach(player => {
+			if (visible) {
+				player.showCurtain();
+			} else {
+				player.hideCurtain();
+			}
+		});
 	}
 
 	setCurtainLogo(url) {
@@ -203,27 +242,32 @@ class TetrisCompetitionAPI {
 	}
 
 	setReady(player_idx, ready = true) {
-		getPlayer(player_idx).setReady(ready);
+		getPlayer(player_idx)?.setReady(ready);
 	}
 
 	setHideProfileCardOnNextGame(do_hide) {
 		players.forEach(player => player.setHideProfileCardOnNextGame(do_hide));
 	}
 
-	startCountDown(seconds) {
-		players.forEach(player => player.startCountDown(seconds));
+	startCountDown(seconds = 5, match_idx = null) {
+		this._getTargetPlayers(match_idx).forEach(player =>
+			player.startCountDown(seconds)
+		);
 	}
 
-	clearFieldOverlays() {
-		players.forEach(player => player.clearFieldOverlays());
+	clearFieldOverlays(match_idx = null) {
+		this._getTargetPlayers(match_idx).forEach(player =>
+			player.clearFieldOverlays()
+		);
 	}
 
 	_repaintVictories(player_idx) {
 		const player = players[player_idx]; // direct access... not great
-		const victories = this.victories[player_idx];
-		const hearts = player.dom.hearts;
+		const hearts = player?.dom?.hearts;
 
 		if (!hearts?.childNodes) return;
+
+		const victories = this.victories[player_idx];
 
 		const newHearts = Array(this.first_to)
 			.fill()
@@ -251,7 +295,11 @@ class TetrisCompetitionAPI {
 	}
 
 	setSecondaryView() {
-		// Implemented conditionally in competition class below
+		this.setSecondary?.();
+	}
+
+	setPrimaryView() {
+		this.setPrimary?.();
 	}
 
 	setMatch() {
@@ -360,6 +408,12 @@ export class Competition {
 					this.peer.destroy();
 					this.peer = null;
 				}
+			};
+
+			this.API.setPrimary = () => {
+				if (!this.is_secondary) return;
+				this.is_secondary = false;
+				this.connection.onInit();
 			};
 
 			this.connection.onInit = () => {

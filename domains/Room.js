@@ -13,8 +13,18 @@ class Room extends EventEmitter {
 	}
 
 	addView(connection) {
+		if (
+			!connection ||
+			connection._closed ||
+			(connection.socket &&
+				connection.socket.readyState !== undefined &&
+				connection.socket.readyState !== 1)
+		) {
+			return false;
+		}
 		this.views.add(connection);
 		connection.once('close', () => this.removeView(connection));
+		return true;
 	}
 
 	removeView(connection) {

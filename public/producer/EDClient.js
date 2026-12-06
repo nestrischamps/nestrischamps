@@ -128,6 +128,46 @@ const DRAIN_MAX_MS = 150;
 const RETRY_DELAY_MS = 250;
 const OPEN_RETRY_DELAY_MS = 500;
 
+const COMMAND_COOLDOWNS_MS = {
+	seed: 300,
+	tag: 200,
+	input: 100,
+};
+
+const COALESCE_COMMAND_TYPES = new Set(['seed', 'tag']);
+
+/**
+ * Map a player tag character ('1'..'9', 'A'..'Z', '-') or raw byte (0..255)
+ * to the TetrisGYM CHR tile ID for $20F3 rendering ('0'..'9' -> 0x00..0x09, 'A'..'Z' -> 0x0A..0x23, '-' -> 0x24).
+ */
+export function charToNesTile(tag) {
+	if (tag == null || tag === '') {
+		return 0x00;
+	}
+	if (typeof tag === 'number') {
+		return Number.isInteger(tag) && tag >= 0 && tag <= 255 ? tag & 0xff : 0x00;
+	}
+	if (typeof tag !== 'string') {
+		return 0x00;
+	}
+	const trimmed = tag.trim().toUpperCase();
+	if (!trimmed) {
+		return 0x00;
+	}
+	const ch = trimmed[0];
+	const code = ch.charCodeAt(0);
+	if (code >= 48 && code <= 57) {
+		return code - 48; // '0'..'9' -> 0x00..0x09
+	}
+	if (code >= 65 && code <= 90) {
+		return code - 65 + 10; // 'A'..'Z' -> 0x0A..0x23
+	}
+	if (ch === '-') {
+		return 0x24;
+	}
+	return 0x00;
+}
+
 export function getEDCommandHeader(command) {
 	// prettier-ignore
 	return [
@@ -483,6 +523,9 @@ export default class EDClient extends EventTarget {
 	#openRetryDelayMs;
 	#serial;
 	#loopPromise = null;
+	#commandQueue = [];
+	#lastSentAt = new Map();
+	#lastCapabilitiesJson = null;
 
 	constructor(frameRate, options = {}) {
 		super();
@@ -528,10 +571,192 @@ export default class EDClient extends EventTarget {
 		if (options.autoStart ?? true) {
 			this.init();
 		}
+		this.#lastCapabilitiesJson = JSON.stringify(this.getCapabilities());
 	}
 
 	get captureDetails() {
 		return this.#captureDetails;
+	}
+
+	getCapabilities() {
+		const isSlice = this.#activeProtocol === 'v5_slice';
+		const isEverdrive = this.#profile.id === 'everdrive';
+		const isGymP2 =
+			this.#profile.id === 'gymp2_usb' || this.#profile.id === 'gymp2_bt';
+		const connected = Boolean(this.everdrive);
+		const commandReady =
+			connected &&
+			isSlice &&
+			!this.#needsProtocolProbe &&
+			!this.#menuDetected &&
+			(isEverdrive || isGymP2);
+
+		return {
+			capture_type: this.#profile.id,
+			protocol: connected ? this.#activeProtocol : null,
+			firmware_gen: this.#captureDetails?.firmwareGen ?? null,
+			remote_calibration: false,
+			can_set_seed: commandReady,
+			can_set_player_tag: commandReady,
+			can_send_input: commandReady,
+		};
+	}
+
+	#emitCapabilitiesIfChanged() {
+		const caps = this.getCapabilities();
+		const json = JSON.stringify(caps);
+		if (json === this.#lastCapabilitiesJson) return;
+		this.#lastCapabilitiesJson = json;
+		this.dispatchEvent(
+			new CustomEvent('capabilities_changed', {
+				detail: caps,
+			})
+		);
+	}
+
+	#rejectPendingCommands(err) {
+		if (!this.#commandQueue.length) return;
+		const pending = this.#commandQueue;
+		this.#commandQueue = [];
+		for (const entry of pending) {
+			entry.reject(err);
+		}
+	}
+
+	#enqueueCommand(type, payload) {
+		return new Promise((resolve, reject) => {
+			if (COALESCE_COMMAND_TYPES.has(type)) {
+				const remaining = [];
+				for (const existing of this.#commandQueue) {
+					if (existing.type === type) {
+						existing.resolve({ ok: true, coalesced: true });
+					} else {
+						remaining.push(existing);
+					}
+				}
+				this.#commandQueue = remaining;
+			}
+			this.#commandQueue.push({ type, payload, resolve, reject });
+		});
+	}
+
+	sendSeed(seedHex) {
+		if (!this.getCapabilities().can_set_seed) {
+			return Promise.reject(
+				new Error('Seed command requires an active v5_slice connection')
+			);
+		}
+		if (typeof seedHex !== 'string' || !/^[0-9a-fA-F]{6}$/.test(seedHex)) {
+			return Promise.reject(
+				new Error('Invalid seed hex: expected 6 hex characters')
+			);
+		}
+		const payload = new Uint8Array([
+			EVERDRIVE_CMD.SET_SEED,
+			parseInt(seedHex.slice(0, 2), 16),
+			parseInt(seedHex.slice(2, 4), 16),
+			parseInt(seedHex.slice(4, 6), 16),
+		]);
+		return this.#enqueueCommand('seed', payload);
+	}
+
+	sendPlayerTag(tag) {
+		if (!this.getCapabilities().can_set_player_tag) {
+			return Promise.reject(
+				new Error('Player tag command requires an active v5_slice connection')
+			);
+		}
+		const tileByte = charToNesTile(tag);
+		const payload = new Uint8Array([EVERDRIVE_CMD.SET_PLAYER_TAG, tileByte]);
+		return this.#enqueueCommand('tag', payload);
+	}
+
+	sendInput(buttonMask) {
+		if (!this.getCapabilities().can_send_input) {
+			return Promise.reject(
+				new Error('Send input command requires an active v5_slice connection')
+			);
+		}
+		if (!Number.isInteger(buttonMask) || buttonMask < 0 || buttonMask > 255) {
+			return Promise.reject(
+				new Error('Invalid button mask: expected integer 0..255')
+			);
+		}
+		const payload = new Uint8Array([
+			EVERDRIVE_CMD.SEND_INPUT,
+			buttonMask & 0xff,
+		]);
+		return this.#enqueueCommand('input', payload);
+	}
+
+	async #drainCommandQueue() {
+		if (
+			!this.everdrive ||
+			!this.#running ||
+			this.#commandQueue.length === 0 ||
+			this.#activeProtocol !== 'v5_slice' ||
+			(this.#needsProtocolProbe && this.#configuredProtocol === 'auto')
+		) {
+			return;
+		}
+
+		const deferred = [];
+		try {
+			while (this.#commandQueue.length > 0) {
+				if (
+					!this.everdrive ||
+					!this.#running ||
+					this.#activeProtocol !== 'v5_slice'
+				) {
+					break;
+				}
+				const entry = this.#commandQueue.shift();
+				const now = performance.now();
+				const cooldown = COMMAND_COOLDOWNS_MS[entry.type] ?? 0;
+				const lastSent = this.#lastSentAt.get(entry.type);
+				if (lastSent !== undefined && now - lastSent < cooldown) {
+					deferred.push(entry);
+					continue;
+				}
+				try {
+					await this.everdrive.writer.write(createFIFOCommand(entry.payload));
+					this.#lastSentAt.set(entry.type, performance.now());
+					entry.resolve({ ok: true });
+				} catch (err) {
+					entry.reject(err);
+					throw err;
+				}
+			}
+		} finally {
+			if (deferred.length > 0) {
+				if (
+					!this.everdrive ||
+					!this.#running ||
+					this.#activeProtocol !== 'v5_slice'
+				) {
+					const err = new Error(
+						!this.everdrive || !this.#running
+							? 'Disconnected'
+							: 'Console commands require v5_slice protocol'
+					);
+					for (const entry of deferred) {
+						entry.reject(err);
+					}
+				} else {
+					for (let i = deferred.length - 1; i >= 0; i--) {
+						const entry = deferred[i];
+						if (
+							COALESCE_COMMAND_TYPES.has(entry.type) &&
+							this.#commandQueue.some(q => q.type === entry.type)
+						) {
+							entry.resolve({ ok: true, coalesced: true });
+						} else {
+							this.#commandQueue.unshift(entry);
+						}
+					}
+				}
+			}
+		}
 	}
 
 	async init() {
@@ -559,9 +784,11 @@ export default class EDClient extends EventTarget {
 						break;
 					}
 					this.startTime = performance.now();
+					this.#emitCapabilitiesIfChanged();
 				}
 
 				try {
+					await this.#drainCommandQueue();
 					await this.requestFrameFromEverDrive();
 				} catch (err) {
 					if (!this.#running) break;
@@ -573,6 +800,7 @@ export default class EDClient extends EventTarget {
 						this.dispatchEvent(new CustomEvent('reset'));
 						if (this.#configuredProtocol === 'auto') {
 							this.#needsProtocolProbe = true;
+							this.#emitCapabilitiesIfChanged();
 						}
 						await this.everdrive.byteReader
 							.drain(this.#drainIdleMs, this.#drainMaxMs)
@@ -593,6 +821,7 @@ export default class EDClient extends EventTarget {
 
 	async stop() {
 		this.#running = false;
+		this.#rejectPendingCommands(new Error('Disconnected'));
 		await this.#cleanupConnection();
 		if (this.#loopPromise) {
 			await this.#loopPromise.catch(() => {});
@@ -608,10 +837,11 @@ export default class EDClient extends EventTarget {
 				serial: this.#serial,
 			});
 			if (!port) return false;
-			this.#pendingPort = port;
-			if (!this.#running) {
-				this.init();
+			if (this.#running) {
+				await this.stop();
 			}
+			this.#pendingPort = port;
+			this.init();
 			return true;
 		} catch (err) {
 			console.error(`Failed to acquire serial port: ${err.message || err}`);
@@ -624,6 +854,14 @@ export default class EDClient extends EventTarget {
 		if (!conn) return;
 		this.everdrive = null;
 		this.#menuDetected = false;
+		this.#needsProtocolProbe = false;
+		this.#activeProtocol =
+			this.#configuredProtocol in PROTOCOL_SPECS
+				? this.#configuredProtocol
+				: 'v1';
+		this.#lastSentAt.clear();
+		this.#rejectPendingCommands(new Error('Disconnected'));
+		this.#emitCapabilitiesIfChanged();
 
 		if (this.#serial && conn.disconnectHandler) {
 			this.#serial.removeEventListener('disconnect', conn.disconnectHandler);
@@ -748,11 +986,19 @@ export default class EDClient extends EventTarget {
 			protocol: this.#activeProtocol,
 		};
 		if (changed) {
+			if (protocolName !== 'v5_slice') {
+				this.#rejectPendingCommands(
+					new Error('Console commands require v5_slice protocol')
+				);
+			}
 			this.dispatchEvent(
 				new CustomEvent('reset', {
 					detail: { protocol: protocolName },
 				})
 			);
+		}
+		if (this.everdrive) {
+			this.#emitCapabilitiesIfChanged();
 		}
 	}
 
@@ -787,8 +1033,9 @@ export default class EDClient extends EventTarget {
 				protocolName
 			);
 			if (frame) {
-				this.#setActiveProtocol(protocolName);
 				this.#needsProtocolProbe = false;
+				this.#menuDetected = false;
+				this.#setActiveProtocol(protocolName);
 				return frame;
 			}
 		}
@@ -798,6 +1045,7 @@ export default class EDClient extends EventTarget {
 			if (inMenu) {
 				if (!this.#menuDetected) {
 					this.#menuDetected = true;
+					if (this.everdrive) this.#emitCapabilitiesIfChanged();
 					this.dispatchEvent(
 						new CustomEvent('menu_detected', {
 							detail: { captureDetails: this.#captureDetails },
@@ -806,6 +1054,7 @@ export default class EDClient extends EventTarget {
 				}
 			} else if (this.#menuDetected) {
 				this.#menuDetected = false;
+				if (this.everdrive) this.#emitCapabilitiesIfChanged();
 				this.dispatchEvent(
 					new CustomEvent('menu_left', {
 						detail: { captureDetails: this.#captureDetails },
@@ -815,6 +1064,7 @@ export default class EDClient extends EventTarget {
 		}
 
 		this.#needsProtocolProbe = true;
+		if (this.everdrive) this.#emitCapabilitiesIfChanged();
 		return null;
 	}
 
@@ -1003,7 +1253,9 @@ export default class EDClient extends EventTarget {
 		// Response is [statusByte, 0xA5], where statusByte may be non-zero on EverDrive
 		// (e.g. 0x05 FAT_NO_PATH after an SD card lookup).
 		for (let attempt = this.#verifyAttempts; attempt--;) {
+			if (!this.#running) return false;
 			await writer.write(GET_STATUS_CMD);
+			if (!this.#running) return false;
 			try {
 				const statusPacket = await byteReader.readPacket(
 					2,
@@ -1016,6 +1268,7 @@ export default class EDClient extends EventTarget {
 				return true;
 			} catch (err) {
 				console.error(`!Failed to read everdrive: ${err.message || err}`);
+				if (!this.#running) return false;
 				await byteReader
 					.drain(this.#drainIdleMs, this.#drainMaxMs)
 					.catch(() => {});
