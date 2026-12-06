@@ -63,6 +63,7 @@ class MatchRoom extends Room {
 		super(owner);
 
 		this.producers = new Set(); // users
+		this.secret_views = new Set(); // secret view connections
 		this.admin = null;
 		this.roomid = roomid || '_default';
 		this.last_view = null;
@@ -71,6 +72,7 @@ class MatchRoom extends Room {
 			bestof: 5,
 			concurrent_2_matches: undefined, // undefined|true|false
 			layout_capabilities: getLayoutCapabilities(null),
+			connected_views: [],
 			selected_match: null, // 0|1|null
 			curtain_logo: null, // url to image or null
 			curtains: [false, false],
@@ -268,10 +270,92 @@ class MatchRoom extends Room {
 		// TODO: anything to send to the views?
 	}
 
+	_parseConnectionViewMeta(connection) {
+		const meta = { ...(connection?.meta || {}) };
+		if ('_concurrent_2_matches' in meta) {
+			meta._concurrent_2_matches =
+				meta._concurrent_2_matches === true ||
+				meta._concurrent_2_matches === 'true';
+		}
+		if ('_players' in meta) {
+			meta._players = parseInt(meta._players, 10);
+		}
+		return meta;
+	}
+
+	_recomputeViewsState() {
+		const prevViewsJson = JSON.stringify(this.state.connected_views);
+		const prevLayoutJson = JSON.stringify(this.state.layout_capabilities);
+		const prevConcurrent = this.state.concurrent_2_matches;
+
+		const connectedViews = [];
+		const secretCaps = [];
+
+		for (const conn of this.views) {
+			const meta = this._parseConnectionViewMeta(conn);
+			const caps = getLayoutCapabilities(meta._layout, meta);
+			const isSecret = this.secret_views.has(conn);
+			connectedViews.push({
+				layout: caps.layout,
+				topology: caps.topology,
+				players: caps.players,
+				match: meta.match ?? null,
+				is_primary: conn === this.last_view,
+				is_secret: isSecret,
+			});
+			if (isSecret) {
+				secretCaps.push(caps);
+			}
+		}
+
+		let nextCaps;
+		if (!this.last_view || secretCaps.length === 0) {
+			nextCaps = getLayoutCapabilities(null);
+		} else {
+			const lastCaps = getLayoutCapabilities(
+				this.last_view.meta?._layout,
+				this._parseConnectionViewMeta(this.last_view)
+			);
+			const compatibleCaps = secretCaps.filter(
+				c => c.topology === lastCaps.topology
+			);
+			const featureSources =
+				compatibleCaps.length > 0 ? compatibleCaps : [lastCaps];
+			nextCaps = {
+				...lastCaps,
+				supports_runways: featureSources.some(c => c.supports_runways),
+				supports_focus: featureSources.some(c => c.supports_focus),
+				supports_hearts: featureSources.some(c => c.supports_hearts !== false),
+				custom_curtain: featureSources.some(c => c.custom_curtain),
+			};
+		}
+
+		this.state.connected_views = connectedViews;
+		this.state.layout_capabilities = nextCaps;
+
+		if (secretCaps.length > 0) {
+			if (this.state.concurrent_2_matches !== nextCaps.concurrent_2_matches) {
+				this.state.concurrent_2_matches = nextCaps.concurrent_2_matches;
+				this.state.selected_match = null;
+			}
+		} else {
+			this.state.concurrent_2_matches = undefined;
+			this.state.selected_match = null;
+		}
+
+		return (
+			JSON.stringify(connectedViews) !== prevViewsJson ||
+			JSON.stringify(nextCaps) !== prevLayoutJson ||
+			this.state.concurrent_2_matches !== prevConcurrent
+		);
+	}
+
 	addView(connection, is_secret_view = true) {
 		super.addView(connection);
 
 		if (is_secret_view) {
+			this.secret_views.add(connection);
+
 			if (this.last_view) {
 				this.last_view.send(['setSecondaryView']);
 			}
@@ -281,31 +365,12 @@ class MatchRoom extends Room {
 			this.producers.forEach(user => {
 				user.getProducer().send(['setViewPeerId', this.last_view.id]);
 			});
+		}
 
-			const view_meta = this.getViewMeta();
+		let stateChanged = this._recomputeViewsState();
 
-			// type cast known view meta data
-			if ('_concurrent_2_matches' in view_meta) {
-				view_meta._concurrent_2_matches =
-					view_meta._concurrent_2_matches === true ||
-					view_meta._concurrent_2_matches === 'true';
-			}
-			if ('_players' in view_meta) {
-				view_meta._players = parseInt(view_meta._players, 10);
-			}
-
-			const layoutCaps = getLayoutCapabilities(view_meta._layout, view_meta);
-			const prevLayoutJson = JSON.stringify(this.state.layout_capabilities);
-			this.state.layout_capabilities = layoutCaps;
-
-			let stateChanged = JSON.stringify(layoutCaps) !== prevLayoutJson;
-
-			if (this.state.concurrent_2_matches !== layoutCaps.concurrent_2_matches) {
-				this.state.concurrent_2_matches = layoutCaps.concurrent_2_matches;
-				this.state.selected_match = null;
-				stateChanged = true;
-			}
-
+		if (is_secret_view) {
+			const layoutCaps = this.state.layout_capabilities;
 			const targetPlayers = Math.min(
 				Math.max(
 					layoutCaps.players || 2,
@@ -338,10 +403,10 @@ class MatchRoom extends Room {
 				}
 				stateChanged = true;
 			}
+		}
 
-			if (stateChanged) {
-				this.sendStateToAdmin();
-			}
+		if (stateChanged) {
+			this.sendStateToAdmin();
 		}
 
 		if (this.state.concurrent_2_matches) {
@@ -416,13 +481,20 @@ class MatchRoom extends Room {
 
 	removeView(connection) {
 		super.removeView(connection);
+		this.secret_views.delete(connection);
 
 		if (connection === this.last_view) {
-			this.last_view = null;
+			this.last_view = [...this.secret_views].at(-1) || null;
 
 			this.producers.forEach(user => {
-				user.getProducer().send(['setViewPeerId', null]);
+				user
+					.getProducer()
+					.send(['setViewPeerId', this.last_view ? this.last_view.id : null]);
 			});
+		}
+
+		if (this._recomputeViewsState()) {
+			this.sendStateToAdmin();
 		}
 	}
 
@@ -578,9 +650,22 @@ class MatchRoom extends Room {
 			return;
 		}
 
+		const prevSlot = this.state.players[p_num];
+		const preMappedOnBehalf =
+			!old_player_id && p_id && prevSlot?.on_behalf_of_user
+				? {
+						login: prevSlot.login,
+						display_name: prevSlot.display_name,
+						country_code: prevSlot.country_code,
+						profile_image_url: prevSlot.profile_image_url,
+						on_behalf_of_user: prevSlot.on_behalf_of_user,
+					}
+				: {};
+
 		this.state.players[p_num] = _.cloneDeep({
 			...getBasePlayerData(),
 			...player_data,
+			...preMappedOnBehalf,
 			victories: 0,
 			ready: false,
 			game_over: false,
@@ -591,6 +676,13 @@ class MatchRoom extends Room {
 					? this.state.players[p_num].camera
 					: { mirror: false },
 		});
+
+		if (user && preMappedOnBehalf.on_behalf_of_user) {
+			user.on_behalf_of_user = {
+				id: preMappedOnBehalf.on_behalf_of_user,
+				display_name: preMappedOnBehalf.display_name,
+			};
+		}
 
 		const peerid = user ? user.getProducer().getPeerId() : '';
 
@@ -667,9 +759,10 @@ class MatchRoom extends Room {
 
 		if (!/^[1-9]\d*$/.test(user_id)) return;
 
-		const player = this.state.players[p_num];
-		const player_data = await UserDAO.getUserById(player.id);
 		const user_data = await UserDAO.getUserById(user_id, true);
+		if (!user_data) return;
+
+		const player = this.state.players[p_num];
 
 		Object.assign(player, {
 			login: user_data.login,
@@ -678,12 +771,26 @@ class MatchRoom extends Room {
 			on_behalf_of_user: user_id,
 		});
 
-		// warning: this adds state to the global player object. As in, it reaches out of the matchroom and into the whole process
-		// it's dirty but sort of fine to do, since a user can only have a single producer at a time
-		player_data.on_behalf_of_user = {
-			id: user_id,
-			display_name: user_data.display_name,
-		};
+		// Only update global producer user's on_behalf_of_user when a valid producer is currently assigned to this slot.
+		// If unassigned, the mapping stays on the slot and attaches automatically in setPlayer() when a producer is assigned.
+		if (player.id && /^[1-9]\d*$/.test(String(player.id))) {
+			const player_data = await UserDAO.getUserById(player.id);
+			if (player_data) {
+				// warning: this adds state to the global player object. As in, it reaches out of the matchroom and into the whole process
+				// it's dirty but sort of fine to do, since a user can only have a single producer at a time
+				player_data.on_behalf_of_user = {
+					id: user_id,
+					display_name: user_data.display_name,
+				};
+			}
+			const assignedProducer = this.getProducer(player.id);
+			if (assignedProducer) {
+				assignedProducer.on_behalf_of_user = {
+					id: user_id,
+					display_name: user_data.display_name,
+				};
+			}
+		}
 
 		this.sendToViews(['setLogin', p_num, user_data.login]);
 		this.sendToViews(['setDisplayName', p_num, user_data.display_name]);
@@ -691,13 +798,10 @@ class MatchRoom extends Room {
 
 		// only update the avatar if supplied
 		if (!/^\s*$/.test(user_data.profile_image_url)) {
-			this.state.players[p_num].profile_image_url = user_data.profile_image_url;
+			const cleanAvatar = sanitizeAssetUrl(user_data.profile_image_url);
+			this.state.players[p_num].profile_image_url = cleanAvatar;
 
-			this.sendToViews([
-				'setProfileImageURL',
-				p_num,
-				user_data.profile_image_url,
-			]);
+			this.sendToViews(['setProfileImageURL', p_num, cleanAvatar]);
 		}
 	}
 
@@ -1328,6 +1432,7 @@ class MatchRoom extends Room {
 			this.admin = null;
 		}
 
+		this.secret_views.clear();
 		if (this.last_view) {
 			this.last_view.removeAllListeners();
 			this.last_view = null;

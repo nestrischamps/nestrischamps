@@ -1,8 +1,9 @@
 import EventEmitter from 'events';
-import { describe, it, expect, beforeEach } from '@jest/globals';
+import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import MatchRoom from '../domains/MatchRoom.js';
 import Producer from '../domains/Producer.js';
 import BinaryFrame from '../public/js/BinaryFrame.js';
+import UserDAO from '../daos/UserDAO.js';
 import { getLayoutCapabilities } from '../modules/layout_capabilities.js';
 
 class MockConnection extends EventEmitter {
@@ -471,5 +472,117 @@ describe('MatchRoom', () => {
 		expect(p2.conn.sent).not.toContainEqual(['dropPlayer']);
 		expect(room.state.focused_player).toBe(1);
 		expect(view.sent).toContainEqual(['setPeerId', 3, '']);
+	});
+
+	it('supports setPlayerOnBehalfOfUser on unassigned slots and preserves pre-mapping on producer assignment', async () => {
+		const view = new MockConnection('view1', owner, { _layout: 'ctm_1080' });
+		room.addView(view, true);
+
+		const p1 = makeMockUser('501', 'station1');
+		room.addProducer(p1.user);
+
+		const spy = jest
+			.spyOn(UserDAO, 'getUserById')
+			.mockImplementation(async id => {
+				if (String(id) === '2001') {
+					return {
+						id: '2001',
+						login: 'guest_pro',
+						display_name: 'Guest Pro',
+						country_code: 'JP',
+						profile_image_url: 'https://example.com/guest.png',
+					};
+				}
+				return null;
+			});
+
+		try {
+			// Slot 0 has NO assigned producer (player.id === ''); must NOT call UserDAO.getUserById('')
+			await expect(
+				room.handleAdminMessage(['setPlayerOnBehalfOfUser', 0, '2001'])
+			).resolves.toBeUndefined();
+
+			expect(spy).toHaveBeenCalledTimes(1);
+			expect(spy).toHaveBeenCalledWith('2001', true);
+			expect(room.state.players[0].id).toBe('');
+			expect(room.state.players[0].login).toBe('guest_pro');
+			expect(room.state.players[0].display_name).toBe('Guest Pro');
+			expect(room.state.players[0].country_code).toBe('JP');
+			expect(room.state.players[0].on_behalf_of_user).toBe('2001');
+			expect(view.sent).toContainEqual(['setDisplayName', 0, 'Guest Pro']);
+
+			// Now assign station1 producer into slot 0 -> pre-mapped user metadata & qual mapping must stay attached!
+			room.setPlayer(0, '501');
+			expect(room.state.players[0].id).toBe('501');
+			expect(room.state.players[0].login).toBe('guest_pro');
+			expect(room.state.players[0].display_name).toBe('Guest Pro');
+			expect(room.state.players[0].on_behalf_of_user).toBe('2001');
+			expect(p1.user.on_behalf_of_user).toEqual({
+				id: '2001',
+				display_name: 'Guest Pro',
+			});
+		} finally {
+			spy.mockRestore();
+		}
+	});
+
+	it('tracks 3 OBS scenes + public commentator views and promotes surviving primary on close', () => {
+		const sceneBoth = new MockConnection('obs_both', owner, {
+			_layout: 'ctwc23',
+			match: 'both',
+		});
+		const sceneM1 = new MockConnection('obs_m1', owner, {
+			_layout: 'ctwc23',
+			match: '0',
+		});
+		const sceneM2 = new MockConnection('obs_m2', owner, {
+			_layout: 'ctwc23',
+			match: '1',
+		});
+		const commentatorPublic = new MockConnection('comm1', null, {
+			_layout: 'commentator',
+		});
+
+		room.addView(sceneBoth, true);
+		room.addView(sceneM1, true);
+		room.addView(sceneM2, true);
+		room.addView(commentatorPublic, false);
+
+		expect(room.last_view).toBe(sceneM2);
+		expect(room.state.concurrent_2_matches).toBe(true);
+		expect(room.state.layout_capabilities.layout).toBe('ctwc23');
+		expect(room.state.connected_views).toHaveLength(4);
+		expect(room.state.connected_views.map(v => v.match)).toEqual([
+			'both',
+			'0',
+			'1',
+			null,
+		]);
+		expect(room.state.connected_views.filter(v => v.is_primary).length).toBe(1);
+
+		// Same-topology secret views (e.g. ctwc23 + league_2matches) union feature flags cleanly
+		const leagueDualView = new MockConnection('league_2m', owner, {
+			_layout: 'ctwc23',
+			_concurrent_2_matches: 'true',
+		});
+		room.addView(leagueDualView, true);
+		expect(room.state.layout_capabilities.topology).toBe('dual_match');
+		expect(room.state.layout_capabilities.supports_runways).toBe(true);
+
+		// Closing primary promotes previous secret view instead of nulling out last_view
+		leagueDualView.emit('close');
+		expect(room.last_view).toBe(sceneM2);
+		sceneM2.emit('close');
+		expect(room.last_view).toBe(sceneM1);
+		expect(room.state.concurrent_2_matches).toBe(true);
+		expect(room.state.connected_views).toHaveLength(3);
+
+		// Closing remaining views leaves clean state
+		sceneM1.emit('close');
+		sceneBoth.emit('close');
+		commentatorPublic.emit('close');
+		expect(room.last_view).toBeNull();
+		expect(room.state.layout_capabilities.layout).toBeNull();
+		expect(room.state.connected_views).toEqual([]);
 	});
 });

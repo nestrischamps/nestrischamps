@@ -1265,6 +1265,12 @@ class DualMatchActionBar {
 			text: 'Hide All Cards',
 			attrs: { 'data-testid': 'hide-all-cards' },
 		});
+		this.showAllCardsBtn = el('button', {
+			type: 'button',
+			className: 'button is-small is-dark',
+			text: 'Show All Cards',
+			attrs: { 'data-testid': 'show-all-cards' },
+		});
 		this.countdownAllBtn = el('button', {
 			type: 'button',
 			className: 'button is-small is-primary is-light',
@@ -1293,6 +1299,10 @@ class DualMatchActionBar {
 		this.hideAllCardsBtn.addEventListener('click', () => {
 			remoteAPI.showProfileCard(false, 0);
 			remoteAPI.showProfileCard(false, 1);
+		});
+		this.showAllCardsBtn.addEventListener('click', () => {
+			remoteAPI.showProfileCard(true, 0);
+			remoteAPI.showProfileCard(true, 1);
 		});
 		this.countdownAllBtn.addEventListener('click', () => {
 			remoteAPI.startCountDown(5, null);
@@ -1343,6 +1353,7 @@ class DualMatchActionBar {
 					this.hideAllCurtainsBtn,
 					this.showAllCurtainsBtn,
 					this.hideAllCardsBtn,
+					this.showAllCardsBtn,
 					this.countdownAllBtn,
 					this.runwaysBtn,
 					this.clearFocusBtn
@@ -1415,8 +1426,14 @@ class GroupLiveView {
 		this.hideCardsBtn = el('button', {
 			type: 'button',
 			className: 'button is-small is-dark',
-			text: 'Hide Cards',
+			text: 'Hide All Cards',
 			attrs: { 'data-testid': 'hide-all-cards' },
+		});
+		this.showCardsBtn = el('button', {
+			type: 'button',
+			className: 'button is-small is-dark',
+			text: 'Show All Cards',
+			attrs: { 'data-testid': 'show-all-cards' },
 		});
 		this.clearOverlaysBtn = el('button', {
 			type: 'button',
@@ -1454,6 +1471,9 @@ class GroupLiveView {
 		);
 		this.hideCardsBtn.addEventListener('click', () =>
 			remoteAPI.showProfileCard(false, null)
+		);
+		this.showCardsBtn.addEventListener('click', () =>
+			remoteAPI.showProfileCard(true, null)
 		);
 		this.clearOverlaysBtn.addEventListener('click', () =>
 			remoteAPI.clearFieldOverlays(null)
@@ -1507,6 +1527,7 @@ class GroupLiveView {
 				this.hideAllCurtainsBtn,
 				this.showAllCurtainsBtn,
 				this.hideCardsBtn,
+				this.showCardsBtn,
 				this.clearOverlaysBtn,
 				this.resetAllWinsBtn,
 				this.clearFocusBtn,
@@ -2278,6 +2299,19 @@ class PlayerSetupCard {
 		}
 		setFieldValueSafely(this.producerSelect, player.id || '');
 
+		if (this.userSelect) {
+			const mappedId = player.on_behalf_of_user
+				? String(player.on_behalf_of_user)
+				: '';
+			if (
+				document.activeElement !== this.userSelect &&
+				(!mappedId ||
+					Array.from(this.userSelect.options).some(o => o.value === mappedId))
+			) {
+				setFieldValueSafely(this.userSelect, mappedId);
+			}
+		}
+
 		// Name, Avatar, Country
 		setFieldValueSafely(
 			this.nameInput,
@@ -2544,6 +2578,10 @@ class SettingsTabController {
 		this.diagTopology = el('span', { className: 'ntc-mono', text: 'Unknown' });
 		this.diagPlayers = el('span', { className: 'ntc-mono', text: '0' });
 		this.diagFeatures = el('div', { className: 'tags' });
+		this.diagViewsList = el('div', {
+			className: 'mt-3',
+			attrs: { 'data-testid': 'diag-connected-views' },
+		});
 
 		this.autoHideBtn = el('button', {
 			type: 'button',
@@ -2598,6 +2636,11 @@ class SettingsTabController {
 				text: 'Detected Layout Features:',
 			}),
 			this.diagFeatures,
+			el('div', {
+				className: 'is-size-7 has-text-grey-light mt-3 mb-1',
+				text: 'Connected View Instances:',
+			}),
+			this.diagViewsList,
 			el('hr', { className: 'my-4' }),
 			this.autoHideBtn
 		);
@@ -2663,6 +2706,50 @@ class SettingsTabController {
 				})
 			)
 		);
+
+		const connectedViews = Array.isArray(state.connected_views)
+			? state.connected_views
+			: [];
+		if (connectedViews.length === 0) {
+			this.diagViewsList.replaceChildren(
+				el('p', {
+					className: 'is-size-7 has-text-grey',
+					text: 'No views connected.',
+				})
+			);
+		} else {
+			this.diagViewsList.replaceChildren(
+				...connectedViews.map(v => {
+					const badges = [
+						el('span', {
+							className: 'tag is-dark ntc-mono',
+							text: v.layout || 'unknown',
+						}),
+						el('span', {
+							className: v.is_primary
+								? 'tag is-info is-light'
+								: v.is_secret
+									? 'tag is-dark'
+									: 'tag is-warning is-light',
+							text: v.is_primary
+								? 'Primary'
+								: v.is_secret
+									? 'Secondary'
+									: 'Public',
+						}),
+					];
+					if (v.match !== null && v.match !== undefined && v.match !== '') {
+						badges.push(
+							el('span', {
+								className: 'tag is-link is-light ntc-mono',
+								text: `match=${v.match}`,
+							})
+						);
+					}
+					return el('div', { className: 'tags mb-1' }, ...badges);
+				})
+			);
+		}
 	}
 }
 
@@ -2676,14 +2763,32 @@ function updateHeader(state) {
 	}
 
 	if (layoutPillEl) {
+		const views = Array.isArray(state.connected_views)
+			? state.connected_views
+			: [];
 		const layoutName = getLayoutMeta(state).layout;
 		if (layoutName) {
 			const topo = getTopology(state);
-			layoutPillEl.textContent = `${layoutName} • ${getTopologyLabel(topo)}`;
+			const distinctOther = [
+				...new Set(views.map(v => v.layout).filter(l => l && l !== layoutName)),
+			];
+			const layoutLabel =
+				distinctOther.length > 0
+					? `${layoutName} +${distinctOther.length}`
+					: layoutName;
+			const countSuffix = views.length > 1 ? ` (${views.length} views)` : '';
+			layoutPillEl.textContent = `${layoutLabel} • ${getTopologyLabel(topo)}${countSuffix}`;
 			layoutPillEl.className = 'tag is-success is-light';
+			layoutPillEl.title = views
+				.map(
+					v =>
+						`${v.layout || 'unknown'}${v.match ? ` (match=${v.match})` : ''} [${v.is_primary ? 'primary' : v.is_secret ? 'secondary' : 'public'}]`
+				)
+				.join(', ');
 		} else {
 			layoutPillEl.textContent = 'No Layout Connected';
 			layoutPillEl.className = 'tag is-warning is-light';
+			layoutPillEl.removeAttribute('title');
 		}
 	}
 }
