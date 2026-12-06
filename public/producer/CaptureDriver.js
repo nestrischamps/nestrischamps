@@ -22,6 +22,7 @@ let driverSuffix = 0;
 
 export class CaptureDriver extends EventTarget {
 	#working = false;
+	#destroyed = false;
 	#stream;
 	#video;
 	#captureReader;
@@ -40,6 +41,8 @@ export class CaptureDriver extends EventTarget {
 		this.#video = document.createElement('video');
 
 		Promise.all([this.#init(), this.#waitForVideoReady()]).then(() => {
+			if (this.#destroyed) return;
+
 			// custom event triggered by calibration
 			this.#video.addEventListener(
 				'playback-settings-update',
@@ -239,6 +242,7 @@ export class CaptureDriver extends EventTarget {
 	}
 
 	destroy() {
+		this.#destroyed = true;
 		this.#stopFrameCapture();
 
 		if (this.#stream) {

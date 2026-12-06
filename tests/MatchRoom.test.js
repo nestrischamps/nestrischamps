@@ -1,0 +1,475 @@
+import EventEmitter from 'events';
+import { describe, it, expect, beforeEach } from '@jest/globals';
+import MatchRoom from '../domains/MatchRoom.js';
+import Producer from '../domains/Producer.js';
+import BinaryFrame from '../public/js/BinaryFrame.js';
+import { getLayoutCapabilities } from '../modules/layout_capabilities.js';
+
+class MockConnection extends EventEmitter {
+	constructor(id = 'conn1', user = null, meta = {}) {
+		super();
+		this.id = id;
+		this.user = user;
+		this.meta = meta;
+		this.sent = [];
+		this.kicked = [];
+	}
+
+	send(msg) {
+		this.sent.push(msg);
+	}
+
+	kick(reason) {
+		this.kicked.push(reason);
+	}
+}
+
+function makeMockUser(id, login, opts = {}) {
+	const user = {
+		id,
+		login,
+		display_name: opts.display_name ?? login,
+		country_code: opts.country_code ?? 'US',
+		profile_image_url: opts.profile_image_url ?? '',
+		vdo_ninja_url: opts.vdo_ninja_url ?? '',
+		match_room_join_ts: opts.match_room_join_ts ?? Date.now(),
+	};
+	const producer = new Producer(user);
+	const conn = new MockConnection(`peer_${id}`, user);
+	producer.setConnection(conn, {
+		match: true,
+		competition: true,
+		remote_calibration: !!opts.remote_calibration,
+	});
+	user.getProducer = () => producer;
+	return { user, producer, conn };
+}
+
+function makeV5BinaryFrame({ is_ready = false, gameMode = 3 } = {}) {
+	return BinaryFrame.encode({
+		version: 5,
+		subtype: 0,
+		player_num: 0,
+		gameid: 1,
+		ctime: 100,
+		memory: {
+			is_ready,
+			gameMode,
+			gameModeState: 0,
+			playState: 0,
+			frameCounter: 1,
+			score: 0,
+			lines: 0,
+			level: 18,
+			field: Array(200).fill(0),
+		},
+	});
+}
+
+describe('getLayoutCapabilities', () => {
+	it('classifies dual_match, single_match, and group layouts with accurate feature flags', () => {
+		expect(getLayoutCapabilities('ctwc23')).toEqual({
+			layout: 'ctwc23',
+			topology: 'dual_match',
+			players: 4,
+			concurrent_2_matches: true,
+			supports_runways: true,
+			supports_focus: false,
+			supports_hearts: true,
+			custom_curtain: true,
+		});
+
+		expect(getLayoutCapabilities('ctm_1080')).toEqual({
+			layout: 'ctm_1080',
+			topology: 'single_match',
+			players: 2,
+			concurrent_2_matches: false,
+			supports_runways: false,
+			supports_focus: false,
+			supports_hearts: true,
+			custom_curtain: false,
+		});
+
+		expect(getLayoutCapabilities('battleroyale')).toEqual({
+			layout: 'battleroyale',
+			topology: 'group',
+			players: 8,
+			concurrent_2_matches: false,
+			supports_runways: false,
+			supports_focus: false,
+			supports_hearts: false,
+			custom_curtain: false,
+		});
+
+		expect(getLayoutCapabilities('compact2to4', { _players: 4 })).toEqual({
+			layout: 'compact2to4',
+			topology: 'group',
+			players: 4,
+			concurrent_2_matches: false,
+			supports_runways: false,
+			supports_focus: false,
+			supports_hearts: true,
+			custom_curtain: false,
+		});
+
+		expect(getLayoutCapabilities('league')).toEqual({
+			layout: 'league',
+			topology: 'single_match',
+			players: 2,
+			concurrent_2_matches: false,
+			supports_runways: false,
+			supports_focus: true,
+			supports_hearts: true,
+			custom_curtain: true,
+		});
+
+		expect(getLayoutCapabilities('vdocams')).toEqual({
+			layout: 'vdocams',
+			topology: 'group',
+			players: 8,
+			concurrent_2_matches: false,
+			supports_runways: false,
+			supports_focus: true,
+			supports_hearts: false,
+			custom_curtain: false,
+		});
+
+		expect(getLayoutCapabilities(null)).toEqual({
+			layout: null,
+			topology: 'single_match',
+			players: 2,
+			concurrent_2_matches: false,
+			supports_runways: false,
+			supports_focus: false,
+			supports_hearts: true,
+			custom_curtain: false,
+		});
+	});
+});
+
+describe('MatchRoom', () => {
+	let owner;
+	let room;
+	let adminConn;
+
+	beforeEach(() => {
+		owner = { id: 'owner1', login: 'owner' };
+		room = new MatchRoom(owner, 'room1');
+		adminConn = new MockConnection('admin_conn', owner);
+		room.setAdmin(adminConn);
+		adminConn.sent.length = 0;
+	});
+
+	it('expands player slots based on connected view layout topology and never shrinks existing slots', () => {
+		const ctwcView = new MockConnection('v1', owner, { _layout: 'ctwc23' });
+		room.addView(ctwcView, true);
+
+		expect(room.state.layout_capabilities.topology).toBe('dual_match');
+		expect(room.state.concurrent_2_matches).toBe(true);
+		expect(room.state.players).toHaveLength(4);
+
+		const brView = new MockConnection('v2', owner, {
+			_layout: 'battleroyale',
+			_players: '8',
+		});
+		room.addView(brView, true);
+
+		expect(room.state.layout_capabilities.topology).toBe('group');
+		expect(room.state.concurrent_2_matches).toBe(false);
+		expect(room.state.players).toHaveLength(8);
+
+		// Switching back to 2p layout preserves existing 8 slots without shrinking
+		const ctmView = new MockConnection('v3', owner, { _layout: 'ctm_1080' });
+		room.addView(ctmView, true);
+		expect(room.state.layout_capabilities.topology).toBe('single_match');
+		expect(room.state.players).toHaveLength(8);
+	});
+
+	it('updates producer and player capabilities when setCapabilities arrives and clears on disconnect', () => {
+		const { user, conn } = makeMockUser('u1', 'alice');
+		room.addProducer(user);
+		room.setPlayer(0, 'u1');
+		adminConn.sent.length = 0;
+
+		conn.emit('message', [
+			'setCapabilities',
+			{
+				capture_type: 'everdrive',
+				protocol: 'v5_slice',
+				firmware_gen: 'gen2',
+				remote_calibration: false,
+				can_set_seed: true,
+				can_set_player_tag: true,
+				can_send_input: true,
+			},
+		]);
+
+		expect(room.state.players[0].capabilities).toEqual({
+			capture_type: 'everdrive',
+			protocol: 'v5_slice',
+			firmware_gen: 'gen2',
+			remote_calibration: false,
+			can_set_seed: true,
+			can_set_player_tag: true,
+			can_send_input: true,
+		});
+
+		const lastStateMsg = adminConn.sent.findLast(m => m[0] === 'state');
+		expect(lastStateMsg).toBeDefined();
+		expect(lastStateMsg[1].producers[0].capabilities.can_set_seed).toBe(true);
+
+		// Disconnect clears command capabilities
+		conn.emit('close');
+		expect(room.state.players[0].capabilities.can_set_seed).toBe(false);
+		expect(room.state.players[0].capabilities.protocol).toBeNull();
+	});
+
+	it('extracts V5 is_ready bit and forwards setReady to admin only on transitions', () => {
+		const view = new MockConnection('view1', owner, { _layout: 'ctm_1080' });
+		room.addView(view, true);
+
+		const { user } = makeMockUser('u1', 'alice');
+		room.addProducer(user);
+		room.setPlayer(0, 'u1');
+		adminConn.sent.length = 0;
+
+		const notReady = makeV5BinaryFrame({ is_ready: false });
+		const ready = makeV5BinaryFrame({ is_ready: true });
+
+		room.handleProducerMessage(user, notReady);
+		expect(adminConn.sent).toEqual([]);
+
+		room.handleProducerMessage(user, ready);
+		room.handleProducerMessage(user, ready); // duplicate should not re-emit
+		expect(room.state.players[0].ready).toBe(true);
+		expect(adminConn.sent).toEqual([['setReady', 0, true]]);
+
+		room.handleProducerMessage(user, notReady);
+		expect(room.state.players[0].ready).toBe(false);
+		expect(adminConn.sent).toEqual([
+			['setReady', 0, true],
+			['setReady', 0, false],
+		]);
+	});
+
+	it('routes setSeed only to can_set_seed producers in target match and handles consoleAck', () => {
+		const view = new MockConnection('view1', owner, { _layout: 'ctwc23' });
+		room.addView(view, true);
+
+		const ed = makeMockUser('u1', 'ed_player');
+		const ocr = makeMockUser('u2', 'ocr_player', { remote_calibration: true });
+		const edMatch2 = makeMockUser('u3', 'ed_match2');
+
+		room.addProducer(ed.user);
+		room.addProducer(ocr.user);
+		room.addProducer(edMatch2.user);
+
+		ed.conn.emit('message', [
+			'setCapabilities',
+			{
+				capture_type: 'everdrive',
+				protocol: 'v5_slice',
+				can_set_seed: true,
+				can_set_player_tag: true,
+				can_send_input: true,
+			},
+		]);
+		ocr.conn.emit('message', [
+			'setCapabilities',
+			{
+				capture_type: 'ocr',
+				remote_calibration: true,
+				can_set_seed: false,
+			},
+		]);
+		edMatch2.conn.emit('message', [
+			'setCapabilities',
+			{
+				capture_type: 'gymp2_usb',
+				protocol: 'v5_slice',
+				can_set_seed: true,
+			},
+		]);
+
+		room.setPlayer(0, 'u1');
+		room.setPlayer(1, 'u2');
+		room.setPlayer(2, 'u3');
+
+		ed.conn.sent.length = 0;
+		ocr.conn.sent.length = 0;
+		edMatch2.conn.sent.length = 0;
+		view.sent.length = 0;
+		adminConn.sent.length = 0;
+
+		// Invalid seed is rejected without reaching producers
+		adminConn.emit('message', ['setSeed', 'ZZZZZZ', 0]);
+		expect(room.state.last_seed_status).toBe('error');
+		expect(ed.conn.sent).toEqual([]);
+		expect(adminConn.sent[0]).toEqual([
+			'consoleAck',
+			null,
+			'setSeed',
+			{ ok: false, seed: 'ZZZZZZ', reason: 'Invalid seed hex' },
+		]);
+
+		// Valid seed scoped to match 0 reaches ed (slot 0) but NOT ocr (slot 1) or edMatch2 (slot 2)
+		adminConn.sent.length = 0;
+		adminConn.emit('message', ['setSeed', 'a1b2c3', 0]);
+
+		expect(ed.conn.sent).toEqual([['setSeed', 'A1B2C3']]);
+		expect(ocr.conn.sent).toEqual([]);
+		expect(edMatch2.conn.sent).toEqual([]);
+		expect(room.state.last_seed).toBe('A1B2C3');
+		expect(room.state.seeds.matches[0]).toBe('A1B2C3');
+		expect(room.state.players[0].last_seed).toBe('A1B2C3');
+		expect(room.state.players[0].last_seed_status).toBe('pending');
+		expect(room.state.players[2].last_seed).toBeNull();
+		expect(room.state.last_seed_status).toBe('pending');
+		expect(view.sent).toEqual([]);
+
+		// consoleAck from producer updates per-player & room last_seed_status and notifies admin (never views)
+		adminConn.sent.length = 0;
+		room.handleProducerMessage(ed.user, [
+			'consoleAck',
+			'setSeed',
+			{ ok: true, seed: 'a1b2c3' },
+		]);
+		expect(room.state.last_seed_status).toBe('ok');
+		expect(room.state.players[0].last_seed_status).toBe('ok');
+		expect(adminConn.sent[0]).toEqual([
+			'consoleAck',
+			0,
+			'setSeed',
+			{ ok: true, seed: 'A1B2C3' },
+		]);
+		expect(view.sent).toEqual([]);
+
+		// Single-player targeting via { player_idx: 2 } targets only Match 2's EverDrive
+		adminConn.emit('message', ['setSeed', '0f1e2d', { player_idx: 2 }]);
+		expect(edMatch2.conn.sent).toEqual([['setSeed', '0F1E2D']]);
+		expect(ed.conn.sent).toHaveLength(1);
+		expect(room.state.players[2].last_seed).toBe('0F1E2D');
+	});
+
+	it('tracks setCurtain, resetVictories per match, game_over, runways, profile cards, and replays on addView', () => {
+		const view = new MockConnection('view1', owner, { _layout: 'ctwc23' });
+		room.addView(view, true);
+
+		adminConn.emit('message', ['setVictories', 0, 2]);
+		adminConn.emit('message', ['setVictories', 2, 1]);
+		adminConn.emit('message', ['setCurtain', true, 1]);
+		adminConn.emit('message', ['showRunways']);
+		adminConn.emit('message', ['showProfileCard', true, 0]);
+		adminConn.emit('message', ['setGameOver', 0]);
+
+		expect(room.state.curtains).toEqual([false, true]);
+		expect(room.state.runways_visible).toBe(true);
+		expect(room.state.profile_cards).toEqual([true, false]);
+		expect(room.state.players[0].game_over).toBe(true);
+
+		// Reset victories for match 0 only
+		adminConn.emit('message', ['resetVictories', 0]);
+		expect(room.state.players[0].victories).toBe(0);
+		expect(room.state.players[0].game_over).toBe(false);
+		expect(room.state.players[2].victories).toBe(1);
+
+		// Cancel game over & replay state on newly joined view
+		adminConn.emit('message', ['setGameOver', 1]);
+		adminConn.emit('message', ['cancelGameOver', 1]);
+		expect(room.state.players[1].game_over).toBe(false);
+
+		const view2 = new MockConnection('view2', owner, { _layout: 'ctwc23' });
+		room.addView(view2, false);
+		expect(view2.sent).toContainEqual(['showRunways']);
+		expect(view2.sent).toContainEqual(['setCurtain', true, 1]);
+		expect(view2.sent).toContainEqual(['showProfileCard', true, 0]);
+	});
+
+	it('swaps players cleanly with swapPlayers and notifies views and producers', () => {
+		const view = new MockConnection('view1', owner, { _layout: 'ctm_1080' });
+		room.addView(view, true);
+
+		const p1 = makeMockUser('u1', 'alice');
+		const p2 = makeMockUser('u2', 'bob');
+		room.addProducer(p1.user);
+		room.addProducer(p2.user);
+		room.setPlayer(0, 'u1');
+		room.setPlayer(1, 'u2');
+		room.handleAdminMessage(['setVictories', 0, 2]);
+		room.handleAdminMessage(['setVictories', 1, 1]);
+
+		p1.conn.sent.length = 0;
+		p2.conn.sent.length = 0;
+		view.sent.length = 0;
+
+		adminConn.emit('message', ['swapPlayers', 0, 1]);
+
+		expect(room.state.players[0].id).toBe('u2');
+		expect(room.state.players[0].victories).toBe(1);
+		expect(room.state.players[1].id).toBe('u1');
+		expect(room.state.players[1].victories).toBe(2);
+
+		expect(p2.conn.sent).toContainEqual(['makePlayer', 0, view.meta]);
+		expect(p1.conn.sent).toContainEqual(['makePlayer', 1, view.meta]);
+		expect(view.sent).toContainEqual(['setId', 0, 'u2']);
+		expect(view.sent).toContainEqual(['setId', 1, 'u1']);
+		expect(view.sent).toContainEqual(['setCameraState', 0, { mirror: false }]);
+		expect(view.sent).toContainEqual(['setReady', 0, false]);
+	});
+
+	it('hardens admin/producer inputs, clears last_seed on setPlayer, and cleans up removePlayer', async () => {
+		const view = new MockConnection('view1', owner, { _layout: 'ctwc23' });
+		room.addView(view, true);
+
+		const p1 = makeMockUser('u1', 'alice');
+		const p2 = makeMockUser('u2', 'bob');
+		room.addProducer(p1.user);
+		room.addProducer(p2.user);
+		room.setPlayer(0, 'u1');
+		room.setPlayer(1, 'u2');
+
+		// Malformed non-array admin messages must never reject with unhandled error
+		await expect(room.handleAdminMessage(null)).resolves.toBeUndefined();
+		await expect(
+			room.handleAdminMessage({ command: 'setBestOf' })
+		).resolves.toBeUndefined();
+
+		// Switching occupant clears prior last_seed / last_seed_status / mirror camera
+		room.state.players[0].last_seed = 'AABBCC';
+		room.state.players[0].last_seed_status = 'ok';
+		room.state.players[0].camera = { mirror: true };
+		room.setPlayer(0, 'u2');
+		expect(room.state.players[0].last_seed).toBeNull();
+		expect(room.state.players[0].last_seed_status).toBeNull();
+		expect(room.state.players[0].camera).toEqual({ mirror: false });
+
+		// Untrusted producer cannot inject privileged admin/view commands
+		view.sent.length = 0;
+		room.handleProducerMessage(p2.user, ['setWinner', 99]);
+		room.handleProducerMessage(p2.user, ['setCurtain', false]);
+		room.handleProducerMessage(p2.user, [
+			'setVdoNinjaURL',
+			"javascript:alert('xss')",
+		]);
+		expect(view.sent).not.toContainEqual(['setWinner', 0, 99]);
+		expect(view.sent).not.toContainEqual(['setCurtain', 0, false]);
+		expect(room.state.players[0].vdo_ninja_url).toBe('');
+
+		// XSS URL blocked in setProfileImageURL
+		adminConn.emit('message', [
+			'setProfileImageURL',
+			0,
+			"javascript:alert('x')",
+		]);
+		expect(room.state.players[0].profile_image_url).toBe('');
+
+		// removePlayer adjusts focused_player and only dropPlayers if user has no remaining slot
+		room.handleAdminMessage(['focusPlayer', 2]);
+		p2.conn.sent.length = 0;
+		view.sent.length = 0;
+		adminConn.emit('message', ['removePlayer', 0]);
+		expect(p2.conn.sent).not.toContainEqual(['dropPlayer']);
+		expect(room.state.focused_player).toBe(1);
+		expect(view.sent).toContainEqual(['setPeerId', 3, '']);
+	});
+});

@@ -22,7 +22,7 @@ function initEverDriveCapture(config) {
 		deviceId: config.device_id,
 		autoStart: false,
 	});
-	const player = new EverdrivePlayer(config);
+	const player = new EverdrivePlayer(config, null, { edClient });
 
 	edClient.addEventListener('frame', event => {
 		player.processFrame(event.detail.data);

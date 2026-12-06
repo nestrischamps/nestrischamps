@@ -1,361 +1,392 @@
-<!DOCTYPE html>
-<html lang="en">
-
-<head>
-	<%- include('partials/gtm_head') %>
+<!doctype html>
+<html lang="en" data-theme="dark">
+	<head>
+		<%- include('partials/gtm_head') %>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>Match Room Admin</title>
-		<link rel="stylesheet" type="text/css" href="/views/tetris.css" />
+		<link rel="stylesheet" href="/vendor/bulma.1.0.4.min.css" />
 		<style>
-			button,
-			input,
-			select,
-			option {
-				margin: 0;
-				padding: 0;
-				border: 0;
-				font-family: 'Press Start K', monospace;
+			:root {
+				--ntc-surface-elevated: #1b2029;
+				--ntc-border-subtle: rgba(255, 255, 255, 0.1);
 			}
 
 			body {
-				margin: 2px;
+				min-height: 100vh;
+				background: #11141a;
 			}
 
-			.box {
-				position: static;
-				height: auto;
-				margin: 2px;
-			}
-
-			.box>div {
-				margin: 0.6em;
-			}
-
-			.box .inputs div {
-				border: solid black 1px;
-			}
-
-			.victories {
-				font-size: 32px;
-				letter-spacing: 6px;
-			}
-
-			.victories span {
-				cursor: pointer;
-			}
-
-			button {
-				font-size: 24px;
-				cursor: pointer;
-			}
-
-			.win {
-				color: red;
-			}
-
-			input[type='text'],
-			.inputs select {
-				text-align: center;
-				box-sizing: border-box;
-				width: 100%;
-				padding: 6px;
-				font-size: 16px;
-			}
-
-			#curtain_logo_url {
-				width: 40%;
-				text-align: left;
-			}
-
-			.inputs select {
-				height: 32px;
-				/* why though?? */
-				text-align-last: center;
-			}
-
-			button,
-			select,
-			option {
-				font-size: 16px;
-				line-height: 20px;
-				padding: 4px;
-				background: lightgrey;
-			}
-
-			img.avatar {
-				margin: 0.5em;
-				border: solid 1px transparent;
-				width: 60px;
-				height: 60px;
-			}
-
-			img.country_code {
-				margin: 0.5em;
-				border: solid 1px white;
-				width: 90px;
-				height: 60px;
-			}
-
-			iframe {
-				display: inline-block;
-				border: solid 1px white;
-				margin: 0.5em;
-				width: 106px;
-				height: 60px;
-				background: url(/images/Spinner@1x-1.0s-60px-60px.gif);
-				background-repeat: no-repeat;
-				background-position: center;
-				background-size: auto;
-			}
-
-			#players {
-				display: flex;
-				flex-wrap: wrap;
-			}
-
-			.player {
-				flex: 1 400px;
-			}
-
-			.player .header {
-				position: relative;
-			}
-
-			.player .header .remove_player {
-				position: absolute;
-				right: 0;
+			.ntc-header {
+				position: sticky;
 				top: 0;
-				cursor: pointer;
+				z-index: 30;
+				background: #161b22;
+				border-bottom: 1px solid var(--ntc-border-subtle);
+				backdrop-filter: blur(8px);
 			}
 
-			.vdo_ninja_url {
-				display: none;
+			.ntc-mono {
+				font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+					'Liberation Mono', 'Courier New', monospace;
 			}
 
-			.vdo_ninja_url a {
-				color: white;
-				text-decoration: none;
-			}
-
-			.vdo_ninja_url a:hover {
-				color: grey;
-			}
-
-			.vdo_ninja_url svg.result {
-				display: none;
-			}
-
-			.vdo_ninja_url svg.action {
-				cursor: pointer;
-			}
-
-			.buttons {
+			.ntc-seed-input {
+				font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+					'Liberation Mono', 'Courier New', monospace;
+				letter-spacing: 0.12em;
+				text-transform: uppercase;
+				max-width: 8.5rem;
 				text-align: center;
-				margin-top: 6px;
 			}
 
-			input[type='radio'] {
-				margin-left: 2em;
+			.ntc-match-card,
+			.ntc-setup-card,
+			.ntc-panel-card {
+				background: var(--ntc-surface-elevated);
+				border: 1px solid var(--ntc-border-subtle);
+				border-radius: 8px;
+			}
+
+			.ntc-player-row {
+				background: rgba(255, 255, 255, 0.03);
+				border: 1px solid rgba(255, 255, 255, 0.08);
+				border-radius: 6px;
+				padding: 0.75rem 0.9rem;
+			}
+
+			.ntc-player-row + .ntc-player-row {
+				margin-top: 0.75rem;
+			}
+
+			.ntc-player-row.is-focused {
+				border-color: hsl(204, 86%, 53%);
+				box-shadow: 0 0 0 1px hsla(204, 86%, 53%, 0.45);
+			}
+
+			.ntc-status-dot {
+				display: inline-block;
+				width: 10px;
+				height: 10px;
+				border-radius: 50%;
+				flex-shrink: 0;
+			}
+
+			.ntc-status-dot.is-online {
+				background: #22c55e;
+				box-shadow: 0 0 6px rgba(34, 197, 94, 0.7);
+			}
+
+			.ntc-status-dot.is-offline {
+				background: #f59e0b;
+			}
+
+			.ntc-status-dot.is-unassigned {
+				background: #6b7280;
+			}
+
+			.ntc-flag-sm {
+				width: 24px;
+				height: 16px;
+				object-fit: cover;
+				border-radius: 2px;
+				border: 1px solid rgba(255, 255, 255, 0.2);
+				flex-shrink: 0;
+			}
+
+			.ntc-flag-md {
+				width: 48px;
+				height: 32px;
+				object-fit: cover;
+				border-radius: 3px;
+				border: 1px solid rgba(255, 255, 255, 0.25);
+			}
+
+			.ntc-avatar-preview {
+				width: 48px;
+				height: 48px;
+				object-fit: cover;
+				border-radius: 6px;
+				border: 1px solid rgba(255, 255, 255, 0.2);
+				background: rgba(0, 0, 0, 0.25);
+			}
+
+			.ntc-curtain-preview {
+				max-height: 84px;
+				max-width: 100%;
+				object-fit: contain;
+				border-radius: 6px;
+				border: 1px solid rgba(255, 255, 255, 0.15);
+				background: rgba(0, 0, 0, 0.25);
+				padding: 0.25rem;
+			}
+
+			.ntc-hearts {
+				display: inline-flex;
+				align-items: center;
+				flex-wrap: wrap;
+				gap: 0.2rem;
+			}
+
+			.ntc-heart-btn {
+				background: transparent;
+				border: 1px solid rgba(255, 255, 255, 0.14);
+				border-radius: 4px;
+				color: #6b7280;
+				cursor: pointer;
+				font-size: 1.05rem;
+				line-height: 1;
+				padding: 0.2rem 0.35rem;
+				transition: transform 0.08s ease, color 0.12s ease,
+					border-color 0.12s ease;
+			}
+
+			.ntc-heart-btn:hover {
+				transform: scale(1.08);
+				border-color: rgba(255, 255, 255, 0.35);
+			}
+
+			.ntc-heart-btn.is-won {
+				color: #ef4444;
+				border-color: rgba(239, 68, 68, 0.45);
+				background: rgba(239, 68, 68, 0.1);
+			}
+
+			.ntc-heart-reset {
+				font-size: 0.75rem;
+				padding: 0.15rem 0.4rem;
+				color: #9ca3af;
+			}
+
+			.ntc-vdo-frame {
+				display: block;
+				width: 192px;
+				height: 108px;
+				border: 1px solid rgba(255, 255, 255, 0.2);
+				border-radius: 4px;
+				background: url(/images/Spinner@1x-1.0s-60px-60px.gif) center no-repeat
+					#0b0e14;
+			}
+
+			.ntc-single-match-wrap {
+				max-width: 960px;
+				margin: 0 auto;
+			}
+
+			.ntc-seed-strip {
+				background: rgba(0, 0, 0, 0.22);
+				border: 1px solid rgba(255, 255, 255, 0.08);
+				border-radius: 6px;
+				padding: 0.55rem 0.75rem;
+			}
+
+			.ntc-player-link-text {
+				max-width: 280px;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				white-space: nowrap;
+				display: inline-block;
+				vertical-align: middle;
+			}
+
+			.dropdown-menu {
+				min-width: 15rem;
+				z-index: 40;
+			}
+
+			.ntc-swap-row {
+				display: flex;
+				align-items: center;
+				gap: 0.4rem;
+				padding: 0.375rem 1rem;
 			}
 
 			#remote_calibration_progress {
+				border: 1px solid var(--ntc-border-subtle);
+				border-radius: 8px;
+				background: var(--ntc-surface-elevated);
+				color: inherit;
+				padding: 0;
+				max-width: 520px;
+				width: calc(100% - 2rem);
 				cursor: progress;
 			}
 
 			#remote_calibration_progress::backdrop {
-				background-color: rgba(0, 0, 0, 0.80);
+				background-color: rgba(0, 0, 0, 0.8);
 			}
 
 			#remote_calibration_progress .pending {
-				color: grey
+				color: #9ca3af;
+			}
+
+			.ntc-scroll-highlight {
+				outline: 2px solid hsl(204, 86%, 53%);
+				outline-offset: 2px;
 			}
 		</style>
-</head>
+	</head>
+	<body>
+		<%- include('partials/gtm_body') %>
 
-<body><%- include('partials/gtm_body') %>
-		<p>Player link:<br /><a id="player_link">-</a></p>
+		<header class="ntc-header px-4 py-2">
+			<div class="container is-fluid px-0">
+				<div
+					class="is-flex is-flex-wrap-wrap is-align-items-center is-justify-content-space-between"
+					style="gap: 0.75rem"
+				>
+					<div
+						class="is-flex is-flex-wrap-wrap is-align-items-center"
+						style="gap: 0.5rem"
+					>
+						<span class="has-text-weight-bold is-size-5 has-text-white"
+							>Match Admin</span
+						>
+						<span
+							id="room_id_badge"
+							class="tag is-dark ntc-mono"
+							data-testid="room-id"
+							>_default</span
+						>
+						<span
+							id="layout_pill"
+							class="tag is-warning is-light"
+							data-testid="layout-pill"
+							>No Layout Connected</span
+						>
+						<span
+							id="producer_count_pill"
+							class="tag is-info is-light"
+							data-testid="producer-count"
+							>0 Producers</span
+						>
+					</div>
 
-		<div class="box">
-			<div id="room">
-				Room ID: <span id="roomid"></span> - Producers:
-				<span id="producer_count"></span>
-			</div>
-			<div id="num_games">
-				Best of:
-				<select id="bestof"></select>
-			</div>
-			<div>
-				Curtain logo image URL:
-				<input type="text" id="curtain_logo_url" placeholder="curtain logo url" />
-			</div>
-			<div class="buttons">
-				<button id="count_down" title="Show a 5s timer for ALL players">Count Down 5s</button>
-				<button id="clear_field_overlays" title="Hide overlay">Clear field overlays</button>
-				<button id="setHideProfileCardOnNextGame" style="display: none;"
-					title="Profile card will auto-hide when the next game starts">Auto-Hide profile cards</button>
-			</div>
-			<div class="buttons">
-				<button id="clear_victories">Clear Victories</button>
-				<button id="show_runways">Show Runways</button>
-				<button id="hide_runways">Hide Runways</button>
-				<button id="focus_none">No Player Focus</button>
-			</div>
-		</div>
+					<div
+						class="is-flex is-flex-wrap-wrap is-align-items-center"
+						style="gap: 0.5rem"
+					>
+						<div class="is-flex is-align-items-center" style="gap: 0.35rem">
+							<span class="is-size-7 has-text-grey-light">Player Link:</span>
+							<a
+								id="player_link"
+								class="is-size-7 ntc-mono ntc-player-link-text has-text-link-light"
+								data-testid="player-link"
+								target="_blank"
+								rel="noopener noreferrer"
+								>-</a
+							>
+							<button
+								type="button"
+								id="copy_player_link"
+								class="button is-small is-dark"
+								data-testid="copy-player-link"
+								disabled
+							>
+								Copy Link
+							</button>
+						</div>
 
-		<div class="box" id="show_match_controls">
-			Show Match:
-			<input type="radio" id="match_both" name="selected_match" value="" checked />
-			<label for="match_both">Both</label>
-			<input type="radio" id="match_1" name="selected_match" value="0" />
-			<label for="match_1">Match 1</label>
-			<input type="radio" id="match_2" name="selected_match" value="1" />
-			<label for="match_2">Match 2</label>
-		</div>
-
-		<div class="box" id="show_profile_cards_controls">
-			Show Profile Cards:
-			<input type="checkbox" id="pc_match_1" name="selected_match" value="0" />
-			<span class="matches">
-				<label for="pc_match_1">Match 1</label>
-				<input type="checkbox" id="pc_match_2" name="selected_match" value="1" />
-				<label for="pc_match_2">Match 2</label>
-				<button id="hide_all_profile_cards" style="margin-left: 2em;">Hide All Profile Cards</button>
-			</span>
-		</div>
-
-		<div class="box" id="allow_autojoin_controls">
-			Allow auto-join:
-			<input type="checkbox" id="allow_autojoin" value="0" />
-		</div>
-
-		<div id="players"></div>
-
-		<div class="buttons">
-			<button id="add_player">+ Add Player</button>
-		</div>
-
-		<template id="player">
-			<div class="box player">
-				<div class="header">
-					Player <span class="num"></span>
-					<span class="remove_player" title="Remove player">X</span>
-				</div>
-				<div class="inputs">
-					<div class="producers"><select></select></div>
-
-					<% if (users && users.length) { %>
-						<div class="users"><select>
-								<option value="">Select user</option>
-								<% users.forEach(user=> { %>
-									<option value="<%= user.id %>">
-										<%= user.display_name %> (<%= user.login %>)
-									</option>
-									<% }) %>
-							</select></div>
-						<% } %>
-
-							<div><input type="text" class="name" placeholder="name" /></div>
-							<div>
-								<input type="text" class="avatar" placeholder="avatar url" />
-							</div>
-							<div>
-								<select class="country_code">
-									<option value="">Country</option>
-									<% countries.forEach(country=> { %>
-										<option value="<%= country.code %>">
-											<%= country.name %>
-										</option>
-										<% }) %>
-								</select>
-							</div>
-				</div>
-				<div class="vdo_ninja_url">
-					<span></span>
-					<svg class="action clipboard-copy" title="Copy to Clipboard" fill="currentColor" height="20px"
-						width="20px" version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"
-						xmlns:xlink="http://www.w3.org/1999/xlink" enable-background="new 0 0 512 512">
-						<g>
-							<g>
-								<path
-									d="M480.6,109.1h-87.5V31.4c0-11.3-9.1-20.4-20.4-20.4H31.4C20.1,11,11,20.1,11,31.4v351c0,11.3,9.1,20.4,20.4,20.4h87.5    v77.7c0,11.3,9.1,20.4,20.4,20.4h341.3c11.3,0,20.4-9.1,20.4-20.4v-351C501,118.3,491.9,109.1,480.6,109.1z M51.8,362V51.8h300.4    v57.3H139.3c-11.3,0-20.4,9.1-20.4,20.4V362H51.8z M460.2,460.2H159.7V150h300.4V460.2z" />
-								<path
-									d="m233.3,254.4h155.8c11.3,0 20.4-9.1 20.4-20.4 0-11.3-9.1-20.4-20.4-20.4h-155.8c-11.3,0-20.4,9.1-20.4,20.4 0,11.2 9.1,20.4 20.4,20.4z" />
-								<path
-									d="m233.3,396.6h155.8c11.3,0 20.4-9.1 20.4-20.4 0-11.3-9.1-20.4-20.4-20.4h-155.8c-11.3,0-20.4,9.1-20.4,20.4 0,11.3 9.1,20.4 20.4,20.4z" />
-							</g>
-						</g>
-					</svg>
-					<svg class="result fail clipboard-fail" fill="currentColor" height="20px" width="20px" version="1.1"
-						xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"
-						xmlns:xlink="http://www.w3.org/1999/xlink" enable-background="new 0 0 512 512">
-						<g>
-							<g>
-								<path
-									d="m458.5,93h-84.2v-28.2c0-11.3-9.1-20.4-20.4-20.4h-77.4v-13c0-11.3-9.1-20.4-20.4-20.4-11.3,0-20.4,9.1-20.4,20.4v13h-77.4c-11.3,0-20.4,9.1-20.4,20.4v28.2h-84.4c-11.3,0-20.4,9.1-20.4,20.4v339.7c0,26.4 21.5,47.9 47.9,47.9h350c26.4,0 47.9-21.5 47.9-47.9v-339.6c0-11.3-9.2-20.5-20.4-20.5zm-279.9-7.8h154.8v53.7h-154.8v-53.7zm259.5,367.9c0,3.9-3.2,7-7,7h-350.1c-3.9,0-7-3.2-7-7v-319.2h63.8v25.5c0,11.3 9.1,20.4 20.4,20.4h195.7c11.3,0 20.4-9.1 20.4-20.4v-25.5h63.8v319.2z" />
-								<path
-									d="m308,255.3l-76.2,76.2-28.6-26c-8.4-7.6-21.3-7-28.8,1.4-7.6,8.3-7,21.3 1.4,28.8l43,39.1c3.9,3.5 8.8,5.3 13.7,5.3 5.2,0 10.5-2 14.4-6l89.9-89.9c8-8 8-20.9 0-28.9-7.9-8-20.8-8-28.8-2.84217e-14z" />
-							</g>
-						</g>
-					</svg>
-					<svg class="result success clipboard-success" fill="currentColor" height="20px" width="20px"
-						version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"
-						xmlns:xlink="http://www.w3.org/1999/xlink" enable-background="new 0 0 512 512">
-						<g>
-							<g>
-								<path
-									d="m458.5,93h-84.2v-28.2c0-11.3-9.1-20.4-20.4-20.4h-77.4v-13c0-11.3-9.1-20.4-20.4-20.4-11.3,0-20.4,9.1-20.4,20.4v13h-77.4c-11.3,0-20.4,9.1-20.4,20.4v28.2h-84.4c-11.3,0-20.4,9.1-20.4,20.4v339.7c0,26.4 21.5,47.9 47.9,47.9h350c26.4,0 47.9-21.5 47.9-47.9v-339.6c0-11.3-9.2-20.5-20.4-20.5zm-279.9-7.8h154.8v53.7h-154.8v-53.7zm259.5,367.9c0,3.9-3.2,7-7,7h-350.1c-3.9,0-7-3.2-7-7v-319.2h63.8v25.5c0,11.3 9.1,20.4 20.4,20.4h195.7c11.3,0 20.4-9.1 20.4-20.4v-25.5h63.8v319.2z" />
-								<path
-									d="m308,255.3l-76.2,76.2-28.6-26c-8.4-7.6-21.3-7-28.8,1.4-7.6,8.3-7,21.3 1.4,28.8l43,39.1c3.9,3.5 8.8,5.3 13.7,5.3 5.2,0 10.5-2 14.4-6l89.9-89.9c8-8 8-20.9 0-28.9-7.9-8-20.8-8-28.8-2.84217e-14z" />
-							</g>
-						</g>
-					</svg>
-					<svg class="action vdo-play" title="Play video locally for 30s" fill="currentColor" height="20px"
-						width="20px" version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"
-						xmlns:xlink="http://www.w3.org/1999/xlink" enable-background="new 0 0 512 512">
-						<g>
-							<g>
-								<path
-									d="M464.3,11H47.7C27.5,11,11,27.5,11,47.7v416.5c0,20.3,16.5,36.7,36.7,36.7h416.5c20.3,0,36.7-16.5,36.7-36.7V47.7    C501,27.5,484.5,11,464.3,11z M460.2,460.2H51.8V51.8h408.3V460.2z" />
-								<path
-									d="m109.9,413h19v12.6c0,11.3 9.1,20.4 20.4,20.4 11.3,0 20.4-9.1 20.4-20.4v-12.6h232.4c11.3,0 20.4-9.1 20.4-20.4 0-11.3-9.1-20.4-20.4-20.4h-232.3v-12.6c0-11.3-9.1-20.4-20.4-20.4-11.3,0-20.4,9.1-20.4,20.4v12.6h-19c-11.3,0-20.4,9.1-20.4,20.4-0.1,11.2 9,20.4 20.3,20.4z" />
-								<path
-									d="m181.6,294c10.3,4.2 18.7,0.9 22.4-1.3l128.9-77.4c5.7-3.4 9.1-9 9.1-15 0-6-3.4-11.6-9.1-15l-128.9-77.4c-6.6-4-15.3-4.5-22.4-1.3-7.2,3.2-11.7,9.4-11.7,16.3v154.7c0,6.9 4.4,13.4 11.7,16.4zm31.6-135.6l69.8,41.9-69.8,41.9v-83.8z" />
-							</g>
-						</g>
-					</svg>
-				</div>
-				<div class="images">
-					<img class="avatar" />
-					<img class="country_code" data-url="/vendor/country-flag-icons/3x2/{code}.svg" />
-				</div>
-				<div class="victories"></div>
-				<div>
-					<p>
-						<button class="winner">Winner</button>
-						<button class="game_over">Game Over</button>
-						<button class="cancel_game_over">Cancel Game Over</button>
-					</p>
-					<p>
-						<button class="camera_restart">Restart Camera</button>
-						<button class="camera_mirror">Mirror Camera</button>
-					</p>
-					<p>
-						<button class="focus_player">Focus Player</button>
-						<button class="remote_calibration">Remote Calibration</button>
-					</p>
+						<div class="buttons has-addons mb-0" role="tablist">
+							<button
+								type="button"
+								class="button is-small is-info"
+								data-tab="live"
+								data-testid="tab-live"
+								role="tab"
+								aria-selected="true"
+							>
+								Live
+							</button>
+							<button
+								type="button"
+								class="button is-small is-dark"
+								data-tab="players"
+								data-testid="tab-players"
+								role="tab"
+								aria-selected="false"
+							>
+								Players
+							</button>
+							<button
+								type="button"
+								class="button is-small is-dark"
+								data-tab="settings"
+								data-testid="tab-settings"
+								role="tab"
+								aria-selected="false"
+							>
+								Settings
+							</button>
+						</div>
+					</div>
 				</div>
 			</div>
-		</template>
+		</header>
+
+		<main class="section py-4 px-4">
+			<div class="container is-fluid px-0">
+				<div
+					id="connection_banner"
+					class="notification is-hidden mb-4"
+					data-testid="connection-banner"
+				>
+					<div
+						class="is-flex is-flex-wrap-wrap is-align-items-center is-justify-content-space-between"
+						style="gap: 0.5rem"
+					>
+						<span id="connection_banner_text"></span>
+						<div class="buttons mb-0">
+							<button
+								type="button"
+								id="reconnect_btn"
+								class="button is-small is-light"
+								data-testid="reconnect-btn"
+							>
+								Reconnect
+							</button>
+							<button
+								type="button"
+								id="reload_btn"
+								class="button is-small is-dark"
+								data-testid="reload-btn"
+							>
+								Reload Page
+							</button>
+						</div>
+					</div>
+				</div>
+
+				<section id="panel_live" data-panel="live" data-testid="panel-live"></section>
+				<section
+					id="panel_players"
+					data-panel="players"
+					data-testid="panel-players"
+					class="is-hidden"
+				></section>
+				<section
+					id="panel_settings"
+					data-panel="settings"
+					data-testid="panel-settings"
+					class="is-hidden"
+				></section>
+			</div>
+		</main>
 
 		<dialog id="remote_calibration_progress" closedby="none">
-			<div class="messages"></div>
-			<div class="controls">
-				<button class="cancel">Cancel</button>
+			<div class="p-4">
+				<h3 class="title is-5 mb-3">Remote Calibration</h3>
+				<div class="messages content is-small"></div>
+				<div class="controls mt-4 has-text-right">
+					<button type="button" class="button is-warning is-small cancel">
+						Cancel
+					</button>
+				</div>
 			</div>
 		</dialog>
 
-		<script src="/vendor/lodash.4.18.1.min.js"></script>
+		<script type="application/json" id="ntc_admin_bootstrap"><%- JSON.stringify({ countries, users }).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') %></script>
 		<script src="/vendor/peerjs.1.5.5.min.js"></script>
-		<script type="module" src="/views/competition_admin.js"></script>
-</body>
-
+		<script type="module" src="/views/admin/main.js"></script>
+	</body>
 </html>

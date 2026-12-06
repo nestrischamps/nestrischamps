@@ -26,6 +26,7 @@ export class Player extends EventTarget {
 		this.#lastFrame = { field: [] };
 
 		this.is_player = false;
+		this.player_index = null;
 		this.notice = document.createElement('div');
 
 		this.API = {
@@ -43,6 +44,7 @@ export class Player extends EventTarget {
 
 			makePlayer: (player_index, view_meta) => {
 				this.is_player = true;
+				this.player_index = player_index;
 				this.view_meta = view_meta;
 				this.dispatchEvent(
 					new CustomEvent('make_player', {
@@ -51,8 +53,9 @@ export class Player extends EventTarget {
 				);
 			},
 
-			dropPlayer() {
+			dropPlayer: () => {
 				this.is_player = false;
+				this.player_index = null;
 				this.view_meta = null;
 				this.dispatchEvent(new CustomEvent('drop_player'));
 			},
@@ -195,6 +198,8 @@ export class Player extends EventTarget {
 		this.#connection.onResume = this.resetNotice;
 
 		this.#connection.onInit = () => {
+			this.sendCapabilities();
+
 			if (this.#peer) {
 				this.#peer.removeAllListeners();
 				this.#peer.destroy();
@@ -229,6 +234,26 @@ export class Player extends EventTarget {
 	getViewPeerId() {
 		return this.view_peer_id;
 	}
+
+	getCapabilities() {
+		return {
+			capture_type: 'unknown',
+			protocol: null,
+			firmware_gen: null,
+			remote_calibration: this.supportsRemoteCalibration,
+			can_set_seed: false,
+			can_set_player_tag: false,
+			can_send_input: false,
+		};
+	}
+
+	send(message) {
+		this.#connection?.send(message);
+	}
+
+	sendCapabilities = () => {
+		this.#connection?.send(['setCapabilities', this.getCapabilities()]);
+	};
 
 	resetNotice = () => {};
 

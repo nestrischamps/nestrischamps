@@ -10,6 +10,46 @@ function parseBoolean(val) {
 	return !!val;
 }
 
+export function getDefaultCapabilities() {
+	return {
+		capture_type: 'unknown',
+		protocol: null,
+		firmware_gen: null,
+		remote_calibration: false,
+		can_set_seed: false,
+		can_set_player_tag: false,
+		can_send_input: false,
+	};
+}
+
+function sanitizeCapabilities(raw, fallbackRemoteCalibration = false) {
+	const capture_type =
+		typeof raw?.capture_type === 'string' && raw.capture_type.length <= 32
+			? raw.capture_type
+			: 'unknown';
+	const protocol =
+		typeof raw?.protocol === 'string' && raw.protocol.length <= 32
+			? raw.protocol
+			: null;
+	const firmware_gen =
+		typeof raw?.firmware_gen === 'string' && raw.firmware_gen.length <= 32
+			? raw.firmware_gen
+			: null;
+
+	return {
+		capture_type,
+		protocol,
+		firmware_gen,
+		remote_calibration:
+			raw && 'remote_calibration' in raw
+				? !!raw.remote_calibration
+				: !!fallbackRemoteCalibration,
+		can_set_seed: !!raw?.can_set_seed,
+		can_set_player_tag: !!raw?.can_set_player_tag,
+		can_send_input: !!raw?.can_send_input,
+	};
+}
+
 class Producer extends EventEmitter {
 	constructor(user) {
 		super();
@@ -19,6 +59,7 @@ class Producer extends EventEmitter {
 		this.connection = null;
 		this.is_match_connection = false;
 		this.game = null;
+		this.capabilities = getDefaultCapabilities();
 
 		this._handleMessage = this._handleMessage.bind(this);
 	}
@@ -32,15 +73,27 @@ class Producer extends EventEmitter {
 		this.is_match_connection = !!match;
 		this.is_competition = !!match || !!competition;
 		this.remote_calibration = !!remote_calibration;
+		this.capabilities = {
+			...getDefaultCapabilities(),
+			remote_calibration: !!remote_calibration,
+		};
 
 		connection.on('message', this._handleMessage);
 
 		connection.once('close', () => {
-			this.connection.removeAllListeners();
+			connection.removeAllListeners();
 
 			if (this.connection === connection) {
 				this.connection = null;
+				this.capabilities = {
+					...this.capabilities,
+					protocol: null,
+					can_set_seed: false,
+					can_set_player_tag: false,
+					can_send_input: false,
+				};
 				this.endGame();
+				this.emit('capabilities', this.capabilities);
 				this.emit('close');
 			}
 		});
@@ -118,8 +171,22 @@ class Producer extends EventEmitter {
 	}
 
 	_handleMessage(message) {
-		if (Array.isArray(message) && message[0] === 'setCompetition') {
-			this.setCompetition(message[1]);
+		if (Array.isArray(message)) {
+			if (message[0] === 'setCompetition') {
+				this.setCompetition(message[1]);
+			} else if (
+				message[0] === 'setCapabilities' &&
+				message[1] &&
+				typeof message[1] === 'object'
+			) {
+				this.capabilities = sanitizeCapabilities(
+					message[1],
+					this.remote_calibration
+				);
+				this.remote_calibration = !!this.capabilities.remote_calibration;
+				this.emit('capabilities', this.capabilities);
+				return;
+			}
 		}
 
 		if (!this.game) {

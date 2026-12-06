@@ -180,6 +180,14 @@ export class OcrPlayer extends Player {
 		});
 	}
 
+	getCapabilities() {
+		return {
+			...super.getCapabilities(),
+			capture_type: 'ocr',
+			remote_calibration: true,
+		};
+	}
+
 	processFrame(frame) {
 		if (!this.#ready) return;
 

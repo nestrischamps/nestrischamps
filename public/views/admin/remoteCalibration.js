@@ -1,0 +1,305 @@
+import { peerServerOptions } from '/views/constants.js';
+import { getSerializableConfigCopy } from '/producer/ConfigUtils.js';
+import { CaptureDriver } from '/producer/CaptureDriver.js';
+import { createOCRInstance } from '/producer/ocrStrategy.js';
+
+let activeCleanup = null;
+
+/**
+ * Starts a remote calibration session for a player slot, opening the
+ * `#remote_calibration_progress` modal and `/remote_calibration` iframe overlay.
+ *
+ * @param {object} options
+ * @param {number} options.playerIdx
+ * @param {string} options.playerName
+ * @param {string} options.connectionId
+ * @param {(playerIdx: number, peerId: string) => void} options.requestRemoteCalibration
+ */
+export function startRemoteCalibration({
+	playerIdx,
+	playerName,
+	connectionId,
+	requestRemoteCalibration,
+}) {
+	if (!connectionId) {
+		console.warn('Cannot start remote calibration: WebSocket not connected');
+		return;
+	}
+
+	if (activeCleanup) {
+		activeCleanup();
+		activeCleanup = null;
+	}
+
+	const modal = document.querySelector('#remote_calibration_progress');
+	if (!modal) {
+		console.error('Missing #remote_calibration_progress dialog');
+		return;
+	}
+
+	// Replace cancel button to drop any leftover listeners
+	const oldCancelBtn = modal.querySelector('button.cancel');
+	const newCancelBtn = oldCancelBtn.cloneNode(true);
+	oldCancelBtn.parentNode.replaceChild(newCancelBtn, oldCancelBtn);
+
+	modal.showModal();
+
+	const progress = {
+		loadUI: { label: 'Loading configuration UI', status: undefined },
+		connecting: { label: 'Connecting as Peer', status: undefined },
+		requesting: {
+			label: 'Requesting remote calibration call from player',
+			status: undefined,
+		},
+		waitingForFrame: { label: 'Waiting for first frame', status: undefined },
+	};
+
+	const updateModal = () => {
+		const messages = modal.querySelector('.messages');
+		messages.replaceChildren(
+			...Object.values(progress).map(({ label, status }) => {
+				const p = document.createElement('p');
+				if (status === undefined) {
+					p.classList.add('pending');
+				}
+				p.textContent = `${label}: ${status ? 'DONE' : '...'}`;
+				return p;
+			})
+		);
+	};
+
+	updateModal();
+
+	let overlay = document.createElement('iframe');
+	Object.assign(overlay.style, {
+		position: 'fixed',
+		top: '0',
+		left: '0',
+		width: '100vw',
+		height: '100vh',
+		backgroundColor: 'rgba(0, 0, 0, 0.8)',
+		zIndex: '9999',
+		overflowY: 'auto',
+		overflowX: 'hidden',
+		margin: 0,
+		padding: 0,
+		border: 0,
+	});
+
+	let peer = null;
+	let dataConnection = null;
+	let driver = null;
+	let ocr = null;
+	let cleanedUp = false;
+
+	const onModalCancel = event => {
+		event.preventDefault();
+		clearAll();
+	};
+
+	const clearAll = () => {
+		if (cleanedUp) return;
+		cleanedUp = true;
+
+		if (activeCleanup === clearAll) {
+			activeCleanup = null;
+		}
+
+		modal.removeEventListener('cancel', onModalCancel);
+		if (modal.open) {
+			modal.close();
+		}
+		newCancelBtn.removeEventListener('click', clearAll);
+
+		if (overlay) {
+			overlay.remove();
+			overlay = null;
+		}
+
+		try {
+			dataConnection?.close?.();
+		} catch (_err) {}
+		dataConnection = null;
+
+		try {
+			driver?.destroy?.();
+		} catch (_err) {}
+		driver = null;
+
+		try {
+			ocr?.destroy?.();
+		} catch (_err) {}
+		ocr = null;
+
+		try {
+			peer?.destroy?.();
+		} catch (_err) {}
+		peer = null;
+	};
+
+	activeCleanup = clearAll;
+	modal.addEventListener('cancel', onModalCancel);
+	newCancelBtn.addEventListener('click', clearAll);
+
+	overlay.addEventListener('load', () => {
+		if (cleanedUp || !overlay) return;
+
+		progress.loadUI.status = true;
+		updateModal();
+
+		const doc = overlay.contentDocument || overlay.contentWindow.document;
+		const closeOnly = doc.getElementById('close_only');
+		const saveAndClose = doc.getElementById('save_and_close');
+
+		// Unhide "Close WITHOUT Saving" so operators can exit cleanly
+		closeOnly?.classList.remove('is-hidden');
+
+		const nameEl = doc.getElementById('name');
+		if (nameEl) {
+			nameEl.textContent = playerName || `Player ${playerIdx + 1}`;
+		}
+
+		const saveConfig = names => {
+			if (!dataConnection?.metadata?.config) return;
+
+			let config = getSerializableConfigCopy(dataConnection.metadata.config);
+
+			// Cleanup to send just the crop per task
+			for (const [name, task] of Object.entries(config.tasks)) {
+				config.tasks[name] = { crop: task.crop };
+			}
+
+			if (names) {
+				config = {
+					tasks: names.reduce((acc, name) => {
+						acc[name] = { crop: config.tasks[name].crop };
+						return acc;
+					}, {}),
+				};
+			}
+
+			dataConnection.send({ config });
+		};
+
+		closeOnly?.addEventListener('click', clearAll);
+		saveAndClose?.addEventListener('click', () => {
+			saveConfig();
+			clearAll();
+		});
+
+		const calibration = doc.getElementById('calibration');
+		const peerid = `${connectionId}-${playerIdx}`;
+
+		peer = new Peer(peerid, peerServerOptions);
+
+		peer.on('error', err => {
+			console.error('Admin peer connection error:', err);
+		});
+
+		peer.on('connection', async dc => {
+			if (cleanedUp) {
+				try {
+					dc.close?.();
+				} catch (_err) {}
+				return;
+			}
+
+			// Clean up any previous connection resources before wiring a new one
+			try {
+				dataConnection?.close?.();
+			} catch (_err) {}
+			try {
+				driver?.destroy?.();
+			} catch (_err) {}
+			driver = null;
+			try {
+				ocr?.destroy?.();
+			} catch (_err) {}
+			ocr = null;
+
+			progress.requesting.status = true;
+			updateModal();
+
+			console.log('Received peer connection call:', dc.metadata);
+			dataConnection = dc;
+
+			dc.on('error', err => {
+				console.error('Admin data connection error:', err);
+			});
+			dc.on('close', clearAll);
+
+			const { config, video } = dc.metadata;
+
+			// Force show the capture UI in the remote calibration dialog
+			config.show_capture_ui = true;
+			config.save = function (name) {
+				saveConfig(name);
+			};
+
+			const createdOcr = await createOCRInstance(config);
+			if (cleanedUp || dataConnection !== dc) {
+				createdOcr?.destroy?.();
+				return;
+			}
+			ocr = createdOcr;
+
+			calibration.setOCR(ocr);
+
+			const srcCanvas = document.createElement('canvas');
+			srcCanvas.width = video.width;
+			srcCanvas.height = video.height;
+
+			const srcCtx = srcCanvas.getContext('2d');
+
+			// Receive new frames (very low frame rate)
+			dc.on('data', async data => {
+				if (cleanedUp || dataConnection !== dc || !data?.img) return;
+
+				progress.waitingForFrame.status = true;
+				updateModal();
+				if (modal.open) {
+					modal.close();
+				}
+
+				try {
+					const blob = new Blob([data.img]);
+					const bitmap = await createImageBitmap(blob);
+					try {
+						if (!cleanedUp && dataConnection === dc) {
+							srcCtx.drawImage(bitmap, 0, 0);
+						}
+					} finally {
+						bitmap.close?.();
+					}
+				} catch (err) {
+					console.error('Remote calibration frame decode failed:', err);
+				}
+			});
+
+			const stream = srcCanvas.captureStream(10);
+
+			driver = new CaptureDriver(config, stream);
+			driver.addPlayer({
+				processFrame(frame) {
+					ocr?.processVideoFrame(frame);
+				},
+			});
+		});
+
+		peer.on('open', _id => {
+			if (cleanedUp) return;
+
+			console.log(
+				`Connected via peerjs, requesting remoteCalibration on player ${playerIdx}`
+			);
+
+			progress.connecting.status = true;
+			updateModal();
+
+			requestRemoteCalibration(playerIdx, peerid);
+		});
+	});
+
+	overlay.src = '/remote_calibration';
+	document.body.appendChild(overlay);
+}
