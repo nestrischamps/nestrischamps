@@ -220,16 +220,16 @@
 					replay_to = clearTimeout(replay_to);
 				}
 
-				player._onGameStart = player.onGameStart;
-				player._onGameOver = player.onGameOver;
+				const origOnGameStart = player.onGameStart;
+				const origOnGameOver = player.onGameOver;
 
 				player.onGameStart = function (...args) {
-					this._onGameStart(...args);
+					origOnGameStart.apply(this, args);
 					startOpponentReplay();
 				};
 
 				player.onGameOver = function (...args) {
-					this._onGameOver(...args);
+					origOnGameOver.apply(this, args);
 
 					stopOpponentReplay();
 					replay_opponent.setGameOver();

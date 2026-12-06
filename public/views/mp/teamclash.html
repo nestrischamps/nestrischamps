@@ -263,7 +263,7 @@
 						players.push(player);
 
 						if (QueryString.get('video') === '0') {
-							video_node.remove();
+							player_node.querySelector('.video')?.remove();
 						}
 
 						Object.assign(player_node.style, {
