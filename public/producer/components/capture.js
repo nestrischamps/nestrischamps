@@ -289,7 +289,10 @@ export class NTC_Producer_Capture extends NtcComponent {
 				ed_launch_rom.disabled = false;
 			}
 		} catch (err) {
-			ed_menu_message.textContent = `Launch failed: ${err.message}`;
+			const detail = err.message?.endsWith('.')
+				? err.message
+				: `${err.message}.`;
+			ed_menu_message.textContent = `Launch failed: ${detail} Try again.`;
 			ed_launch_rom.disabled = false;
 		} finally {
 			if (shouldRestartDriver) {

@@ -95,11 +95,6 @@ const MARKUP = html`
 								<select id="device"></select>
 							</div>
 						</div>
-						<p class="help mode single">
-							Using an EverDrive N8 Pro or GymP2?
-							<a id="ed_info_link" href="#">View setup guide &amp; BPS patch</a
-							>.
-						</p>
 					</div>
 				</div>
 			</div>
@@ -312,60 +307,6 @@ const MARKUP = html`
 				</div>
 			</div>
 		</fieldset>
-
-		<dialog id="ed_info_dialog">
-			<div class="box content">
-				<h3 class="title is-4">Direct Memory Capture Setup</h3>
-				<p>
-					Direct capture requires a Chromium-based browser (Web Serial API) and
-					one of the supported hardware setups below.
-				</p>
-				<h4 class="title is-5">EverDrive N8 Pro (USB)</h4>
-				<ol>
-					<li>
-						Select
-						<strong>EverDrive N8 Pro - Direct USB Capture</strong> in the device
-						dropdown.
-					</li>
-					<li>
-						Provide a clean NTSC NES Tetris ROM once — NestrisChamps patches it
-						in-browser with
-						<a href="${ED2NTC_PATCH_URL}" download
-							>${ED2NTC_PATCH_URL.split('/').pop()}</a
-						>
-						(shared locally with the Web Emulator).
-					</li>
-					<li>
-						Keep your EverDrive N8 Pro (OS 25.x+) on the main menu and click
-						<strong>Connect, Push ROM &amp; Start Capture</strong> to upload and
-						boot automatically (or download the patched <code>.nes</code> to
-						copy to your SD card manually).
-					</li>
-				</ol>
-				<h4 class="title is-5">GymP2 (USB or Bluetooth)</h4>
-				<ol>
-					<li>
-						Flash the GymP2 TetrisGYM ROM and the GymP2 ESP32 dongle firmware.
-					</li>
-					<li>
-						For <strong>USB</strong>, plug in the dongle and select
-						<strong>GymP2 - Direct USB Capture</strong>. For
-						<strong>Bluetooth</strong>, pair <strong>GymP2</strong> in your OS
-						Bluetooth settings first, then select
-						<strong>GymP2 - Bluetooth Capture</strong>.
-					</li>
-					<li>
-						If you previously installed the GymP2 Chrome extension shim, disable
-						or remove it before using native GymP2 capture.
-					</li>
-				</ol>
-				<div class="has-text-right">
-					<button type="button" id="ed_info_close" class="button is-primary">
-						Close
-					</button>
-				</div>
-			</div>
-		</dialog>
 	</div>
 `;
 
@@ -377,20 +318,6 @@ cssOverride.replaceSync(`
 
 	.field-label.is-large-label {
 		min-width: 250px;
-	}
-
-	dialog#ed_info_dialog {
-		margin: auto;
-		border: none;
-		border-radius: 6px;
-		padding: 0;
-		max-width: 560px;
-		width: calc(100% - 2rem);
-		background: transparent;
-	}
-
-	dialog#ed_info_dialog::backdrop {
-		background: rgba(0, 0, 0, 0.5);
 	}
 `);
 
@@ -446,9 +373,6 @@ export class NTC_Producer_Wizard extends NtcComponent {
 			video: this.shadow.getElementById('video'),
 			multiviewer_notice: this.shadow.getElementById('multiviewer_notice'),
 			multiviewer_href: this.shadow.getElementById('multiviewer_href'),
-			ed_info_link: this.shadow.getElementById('ed_info_link'),
-			ed_info_dialog: this.shadow.getElementById('ed_info_dialog'),
-			ed_info_close: this.shadow.getElementById('ed_info_close'),
 		};
 
 		this.#domrefs.palette_selector.disabled = true;
@@ -487,19 +411,6 @@ export class NTC_Producer_Wizard extends NtcComponent {
 			this.#romSelectorChange
 		);
 		this.#domrefs.video.addEventListener('click', this.#videoClick);
-
-		this.#domrefs.ed_info_link.addEventListener('click', event => {
-			event.preventDefault();
-			this.#domrefs.ed_info_dialog.showModal();
-		});
-		this.#domrefs.ed_info_close.addEventListener('click', () => {
-			this.#domrefs.ed_info_dialog.close();
-		});
-		this.#domrefs.ed_info_dialog.addEventListener('click', event => {
-			if (event.target === this.#domrefs.ed_info_dialog) {
-				this.#domrefs.ed_info_dialog.close();
-			}
-		});
 
 		this.#domrefs.ed_select_rom.addEventListener(
 			'click',
@@ -1110,13 +1021,16 @@ export class NTC_Producer_Wizard extends NtcComponent {
 				}
 			} else {
 				this.#setEdDeployStatus(
-					'The selected port did not respond as an EverDrive N8 Pro. Check USB connection and console power.',
+					'The selected port did not respond as an EverDrive N8 Pro. Check USB connection and console power. Try again.',
 					'is-danger'
 				);
 			}
 		} catch (err) {
+			const detail = err.message?.endsWith('.')
+				? err.message
+				: `${err.message}.`;
 			this.#setEdDeployStatus(
-				`EverDrive deploy failed: ${err.message}`,
+				`EverDrive deploy failed: ${detail} Try again.`,
 				'is-danger'
 			);
 		} finally {
