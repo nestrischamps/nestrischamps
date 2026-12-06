@@ -2,10 +2,13 @@
 // Handle errors and reconnections
 import {
 	ED_V5_FRAME_SIZE,
-	ED_V5_RAW_FRAME_SIZE,
 	ED_V5_FRAME_TAIL,
+	ED_V5_SLICE_FRAME_SIZE,
+	ED_V5_SLICE_HEADER,
+	ED_V5_SLICE_TAIL,
 	readEDFrameCounter,
 	readEDV5FrameCounter,
+	readEDV5SliceFrameCounter,
 } from '../js/MemoryFrame.js';
 
 const EVERDRIVE_N8_PRO = { usbVendorId: 0x0483, usbProductId: 0x5740 };
@@ -29,7 +32,7 @@ export const SERIAL_DEVICE_PROFILES = {
 		verifyTimeoutMs: 500,
 		verifyAttempts: 10,
 		probeGymP2Info: false,
-		v5Protocol: 'v5_raw',
+		probeOrder: ['v5_slice', 'v1'],
 	},
 	gymp2_usb: {
 		id: 'gymp2_usb',
@@ -47,7 +50,7 @@ export const SERIAL_DEVICE_PROFILES = {
 		verifyTimeoutMs: 400,
 		verifyAttempts: 20,
 		probeGymP2Info: true,
-		v5Protocol: 'v5',
+		probeOrder: ['v5_slice', 'v5', 'v1'],
 	},
 	gymp2_bt: {
 		id: 'gymp2_bt',
@@ -69,7 +72,7 @@ export const SERIAL_DEVICE_PROFILES = {
 		verifyTimeoutMs: 500,
 		verifyAttempts: 16,
 		probeGymP2Info: true,
-		v5Protocol: 'v5',
+		probeOrder: ['v5_slice', 'v5', 'v1'],
 	},
 };
 
@@ -77,16 +80,24 @@ export function isSerialDeviceId(deviceId) {
 	return Boolean(deviceId && Object.hasOwn(SERIAL_DEVICE_PROFILES, deviceId));
 }
 
+export const EVERDRIVE_CMD = {
+	SEND_STATS: 0x42,
+	SEND_V5_SLICE: 0x43,
+	SEND_V5: 0x44,
+	SET_SEED: 0x50,
+	SET_PLAYER_TAG: 0x51,
+	SEND_INPUT: 0x52,
+};
+
 const EVERDRIVE_CMD_GET_STATUS = 0x10;
 const EVERDRIVE_CMD_MEM_WR = 0x1a;
-const EVERDRIVE_CMD_SEND_STATS = 0x42;
-const EVERDRIVE_CMD_SEND_V5 = 0x44;
-const EVERDRIVE_CMD_SEND_V5_RAW = 0x45;
+const EVERDRIVE_CMD_SEND_STATS = EVERDRIVE_CMD.SEND_STATS;
+const EVERDRIVE_CMD_SEND_V5_SLICE = EVERDRIVE_CMD.SEND_V5_SLICE;
+const EVERDRIVE_CMD_SEND_V5 = EVERDRIVE_CMD.SEND_V5;
 const EVERDRIVE_ADDR_FIFO = 0x1810000;
 const GYMP2_CMD_INFO = 0xf3;
 const GAME_FRAME_SIZE = 237;
 const GAME_V5_FRAME_SIZE = ED_V5_FRAME_SIZE;
-const GAME_V5_RAW_FRAME_SIZE = ED_V5_RAW_FRAME_SIZE;
 const EVERDRIVE_TAIL = [0x00, 0xa5];
 const GAME_FRAME_TAIL = [0xaa, 0xaa];
 const GAME_V5_FRAME_TAIL = ED_V5_FRAME_TAIL;
@@ -119,37 +130,40 @@ const GYMP2_INFO_CMD = new Uint8Array([
 	0x00,
 ]);
 
-function createFIFOCommand(cmdByte) {
+export function createFIFOCommand(bytes) {
+	const payload = typeof bytes === 'number' ? [bytes] : Array.from(bytes);
+	const len = payload.length;
 	return new Uint8Array([
 		...getEDCommandHeader(EVERDRIVE_CMD_MEM_WR),
 		EVERDRIVE_ADDR_FIFO & 0xff,
 		(EVERDRIVE_ADDR_FIFO >> 8) & 0xff,
 		(EVERDRIVE_ADDR_FIFO >> 16) & 0xff,
 		(EVERDRIVE_ADDR_FIFO >> 24) & 0xff,
-		1,
+		len & 0xff,
+		(len >> 8) & 0xff,
+		(len >> 16) & 0xff,
+		(len >> 24) & 0xff,
 		0,
-		0,
-		0,
-		0,
-		cmdByte,
+		...payload,
 	]);
 }
 
 // ref: https://github.com/zohassadar/EDN8-PRO/blob/nestrischamps/edlink-n8/edlink-n8/Edio.cs#L622
 const SEND_STATS_CMD = createFIFOCommand(EVERDRIVE_CMD_SEND_STATS);
+const SEND_V5_SLICE_CMD = createFIFOCommand(EVERDRIVE_CMD_SEND_V5_SLICE);
 const SEND_V5_CMD = createFIFOCommand(EVERDRIVE_CMD_SEND_V5);
-const SEND_V5_RAW_CMD = createFIFOCommand(EVERDRIVE_CMD_SEND_V5_RAW);
 
 const PROTOCOL_SPECS = {
+	v5_slice: {
+		cmd: SEND_V5_SLICE_CMD,
+		size: ED_V5_SLICE_FRAME_SIZE,
+		header: ED_V5_SLICE_HEADER,
+		tail: ED_V5_SLICE_TAIL,
+		readFrameCounter: readEDV5SliceFrameCounter,
+	},
 	v5: {
 		cmd: SEND_V5_CMD,
 		size: GAME_V5_FRAME_SIZE,
-		tail: GAME_V5_FRAME_TAIL,
-		readFrameCounter: readEDV5FrameCounter,
-	},
-	v5_raw: {
-		cmd: SEND_V5_RAW_CMD,
-		size: GAME_V5_RAW_FRAME_SIZE,
 		tail: GAME_V5_FRAME_TAIL,
 		readFrameCounter: readEDV5FrameCounter,
 	},
@@ -590,6 +604,7 @@ export default class EDClient extends EventTarget {
 		try {
 			await conn.port.close();
 		} catch {}
+		this.dispatchEvent(new CustomEvent('reset'));
 	}
 
 	async #acquirePort() {
@@ -692,42 +707,56 @@ export default class EDClient extends EventTarget {
 	}
 
 	#setActiveProtocol(protocolName) {
+		const changed = this.#activeProtocol !== protocolName;
 		this.#activeProtocol = protocolName;
 		this.#captureDetails = {
 			...this.#captureDetails,
 			protocol: this.#activeProtocol,
 		};
+		if (changed) {
+			this.dispatchEvent(
+				new CustomEvent('reset', {
+					detail: { protocol: protocolName },
+				})
+			);
+		}
 	}
 
 	async #negotiateProtocol(byteReader, writer) {
-		const targetV5 = this.#profile.v5Protocol || 'v5';
-		const v5Frame = await this.probeV5Protocol(byteReader, writer, targetV5);
-		if (v5Frame) {
-			this.#setActiveProtocol(targetV5);
-			this.#needsProtocolProbe = false;
-			return v5Frame;
-		}
-
-		const v1Frame = await this.probeV5Protocol(byteReader, writer, 'v1');
-		if (v1Frame) {
-			this.#setActiveProtocol('v1');
-			this.#needsProtocolProbe = false;
-			return v1Frame;
+		const probeOrder = this.#profile.probeOrder || ['v5_slice', 'v1'];
+		for (const protocolName of probeOrder) {
+			const frame = await this.probeV5Protocol(
+				byteReader,
+				writer,
+				protocolName
+			);
+			if (frame) {
+				this.#setActiveProtocol(protocolName);
+				this.#needsProtocolProbe = false;
+				return frame;
+			}
 		}
 
 		this.#needsProtocolProbe = true;
 		return null;
 	}
 
-	async probeV5Protocol(byteReader, writer, protocolName = 'v5') {
+	async probeV5Protocol(byteReader, writer, protocolName = 'v5_slice') {
 		const spec = PROTOCOL_SPECS[protocolName];
 		await writer.write(spec.cmd);
 		try {
-			return await byteReader.readPacket(
+			const packet = await byteReader.readPacket(
 				spec.size,
 				spec.tail,
 				this.#v5ProbeTimeoutMs
 			);
+			if (spec.header && !matchesTail(packet, 0, spec.header)) {
+				await byteReader
+					.drain(this.#drainIdleMs, this.#drainMaxMs)
+					.catch(() => {});
+				return null;
+			}
+			return packet;
 		} catch (err) {
 			if (err.code === 'ETIMEDOUT') {
 				await byteReader
@@ -917,6 +946,12 @@ export default class EDClient extends EventTarget {
 				spec.tail,
 				this.#frameTimeoutMs
 			);
+			if (spec.header && !matchesTail(frame, 0, spec.header)) {
+				await this.everdrive.byteReader
+					.drain(this.#drainIdleMs, this.#drainMaxMs)
+					.catch(() => {});
+				throw createTimeoutError('Invalid packet header');
+			}
 			this.dataFrameBuffer = frame;
 
 			frameTime = performance.now();

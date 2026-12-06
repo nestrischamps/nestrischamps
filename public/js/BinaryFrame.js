@@ -232,13 +232,13 @@ export default class BinaryFrame {
 		buffer[bidx++] = (gameid & 0xff00) >> 8;
 		buffer[bidx++] = gameid & 0x00ff;
 
-		// Bytes 4-7: ctime (28b) | reserved_flag (1b) | gameMode (3b)
+		// Bytes 4-7: ctime (28b) | is_ready (1b) | gameMode (3b)
 		buffer[bidx++] = (ctime & 0xff00000) >> 20;
 		buffer[bidx++] = (ctime & 0x00ff000) >> 12;
 		buffer[bidx++] = (ctime & 0x0000ff0) >> 4;
 		buffer[bidx++] =
 			((ctime & 0x0f) << 4) |
-			((mem.reserved_flag ? 1 : 0) << 3) |
+			((mem.is_ready ? 1 : 0) << 3) |
 			((mem.gameMode ?? 0) & 0b111);
 
 		// Byte 8: gameModeState (4b) | playState (4b)
@@ -321,7 +321,7 @@ export default class BinaryFrame {
 		const is_invisible = Boolean(f[1] & 0b010);
 		const no_next_piece = Boolean(f[1] & 0b001);
 
-		const reserved_flag = Boolean(f[7] & 0b1000);
+		const is_ready = Boolean(f[7] & 0b1000);
 		const gameMode = f[7] & 0b0111;
 
 		const gameModeState = (f[8] & 0xf0) >> 4;
@@ -367,7 +367,7 @@ export default class BinaryFrame {
 			is_pal,
 			is_invisible,
 			no_next_piece,
-			reserved_flag,
+			is_ready,
 			gameMode,
 			gameModeState,
 			playState,

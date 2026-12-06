@@ -979,6 +979,7 @@ export default class Player extends EventTarget {
 
 	// to be invoked when player id changes
 	_playerReset(id) {
+		this._last_v5_ready = null;
 		this._gameReset();
 		this._resetFrameBuffer();
 		this.setPeerId();
@@ -1265,6 +1266,17 @@ export default class Player extends EventTarget {
 			this._renderNewGame(data);
 		} else {
 			this.game.setFrame(data);
+		}
+
+		if (data?.version === 5 && data.memory) {
+			const isReady = Boolean(data.memory.is_ready);
+			if (
+				this._last_v5_ready !== isReady &&
+				(this._last_v5_ready !== null || isReady)
+			) {
+				this.setReady(isReady);
+			}
+			this._last_v5_ready = isReady;
 		}
 	}
 

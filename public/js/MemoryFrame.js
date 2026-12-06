@@ -7,6 +7,7 @@ export const TILE_ID_TO_NTC_BLOCK_ID = new Map([
 ]);
 
 export const GAME_MODE = {
+	LEVEL_MENU: 3,
 	PLAY: 4,
 };
 
@@ -32,9 +33,14 @@ export const PLAY_STATE = {
 
 export const ED_FRAME_COUNTER_OFFSET = 18;
 export const ED_V5_FRAME_SIZE = 75;
-export const ED_V5_RAW_FRAME_SIZE = 225;
 export const ED_V5_FRAME_TAIL = [0x55, 0xaa];
 export const ED_V5_FRAME_COUNTER_OFFSET = 19;
+export const ED_V5_SLICE_FRAME_SIZE = 52;
+export const ED_V5_SLICE_HEADER = [0xa5, 0x5a];
+export const ED_V5_SLICE_TAIL = [0x5a, 0xa5];
+export const ED_V5_SLICE_FRAME_COUNTER_OFFSET = 2;
+export const ED_V5_SLICE_TYPE_STATE = 0;
+export const ED_V5_SLICE_TYPE_FIELD = 1;
 
 const TILE_CODE_TO_NTC_BLOCK_ID = [0, 1, 2, 3];
 
@@ -145,12 +151,194 @@ export function readEDV5FrameCounter(frameBuffer) {
 	);
 }
 
+export function readEDV5SliceFrameCounter(frameBuffer) {
+	return (
+		(frameBuffer[ED_V5_SLICE_FRAME_COUNTER_OFFSET + 1] << 8) |
+		frameBuffer[ED_V5_SLICE_FRAME_COUNTER_OFFSET]
+	);
+}
+
+export function isValidEDV5SlicePacket(frameBuffer) {
+	if (!frameBuffer || frameBuffer.length !== ED_V5_SLICE_FRAME_SIZE) {
+		return false;
+	}
+	if (
+		frameBuffer[0] !== ED_V5_SLICE_HEADER[0] ||
+		frameBuffer[1] !== ED_V5_SLICE_HEADER[1]
+	) {
+		return false;
+	}
+	if (
+		frameBuffer[ED_V5_SLICE_FRAME_SIZE - 2] !== ED_V5_SLICE_TAIL[0] ||
+		frameBuffer[ED_V5_SLICE_FRAME_SIZE - 1] !== ED_V5_SLICE_TAIL[1]
+	) {
+		return false;
+	}
+	const frameType = frameBuffer[8];
+	return (
+		frameType === ED_V5_SLICE_TYPE_STATE || frameType === ED_V5_SLICE_TYPE_FIELD
+	);
+}
+
+export function decodeEDV5SlicePacket(frameBuffer) {
+	if (!isValidEDV5SlicePacket(frameBuffer)) {
+		throw new Error('Invalid V5 slice packet');
+	}
+
+	const flags = frameBuffer[6];
+	const frameType = frameBuffer[8];
+	const shared = {
+		frameCounter: readEDV5SliceFrameCounter(frameBuffer),
+		gameStart: frameBuffer[4] >> 4,
+		gameMode: frameBuffer[4] & 0x0f,
+		gameModeState: frameBuffer[5] >> 4,
+		playState: frameBuffer[5] & 0x0f,
+		isPal: Boolean(flags & 0x01),
+		isInvisible: Boolean(flags & 0x02),
+		noNextPiece: Boolean(flags & 0x04),
+		heldButtons: frameBuffer[7],
+		frameType,
+	};
+
+	if (frameType === ED_V5_SLICE_TYPE_FIELD) {
+		return {
+			...shared,
+			vramRow: frameBuffer[9],
+			fieldSlice: frameBuffer.subarray
+				? frameBuffer.subarray(10, 50)
+				: frameBuffer.slice(10, 50),
+		};
+	}
+
+	return {
+		...shared,
+		completedRowXClear: frameBuffer[9],
+		completedRows: [
+			frameBuffer[10],
+			frameBuffer[11],
+			frameBuffer[12],
+			frameBuffer[13],
+		],
+		lines: bcdToDecimal(frameBuffer[14], frameBuffer[15]),
+		level: frameBuffer[16],
+		score:
+			((frameBuffer[20] << 24) |
+				(frameBuffer[19] << 16) |
+				(frameBuffer[18] << 8) |
+				frameBuffer[17]) >>>
+			0,
+		nextPieceOrientation: frameBuffer[21],
+		tetriminoOrientation: frameBuffer[22],
+		tetriminoX: frameBuffer[23],
+		tetriminoY: frameBuffer[24],
+		autoRepeatX: frameBuffer[25],
+		seed: [frameBuffer[26], frameBuffer[27], frameBuffer[28]],
+		heartsAndReady: frameBuffer[29],
+	};
+}
+
+export class V5SliceAssembler {
+	constructor() {
+		this.field = new Uint8Array(200);
+		this.reset();
+	}
+
+	reset() {
+		this.field.fill(0);
+		this.completedRowXClear = 0;
+		this.completedRows = [0, 0, 0, 0];
+		this.lines = 0;
+		this.level = 0;
+		this.score = 0;
+		this.nextPieceOrientation = 0;
+		this.tetriminoOrientation = 0;
+		this.tetriminoX = 0;
+		this.tetriminoY = 0;
+		this.autoRepeatX = 0;
+		this.seed = [0, 0, 0];
+		this.heartsAndReady = 0;
+		this.lastGameStart = null;
+	}
+
+	applyPacket(frameBuffer) {
+		const decoded = decodeEDV5SlicePacket(frameBuffer);
+
+		if (
+			this.lastGameStart !== null &&
+			decoded.gameStart !== this.lastGameStart
+		) {
+			this.field.fill(0);
+		}
+		this.lastGameStart = decoded.gameStart;
+
+		if (decoded.frameType === ED_V5_SLICE_TYPE_FIELD) {
+			if (decoded.vramRow >= 0) {
+				const baseOffset = decoded.vramRow * 10;
+				const slice = decoded.fieldSlice;
+				for (let i = 0; i < slice.length; i++) {
+					const offset = baseOffset + i;
+					if (offset >= 200) break;
+					this.field[offset] = TILE_ID_TO_NTC_BLOCK_ID.get(slice[i]) ?? 0;
+				}
+			}
+		} else {
+			this.completedRowXClear = decoded.completedRowXClear;
+			this.completedRows = decoded.completedRows.slice();
+			this.lines = decoded.lines;
+			this.level = decoded.level;
+			this.score = decoded.score;
+			this.nextPieceOrientation = decoded.nextPieceOrientation;
+			this.tetriminoOrientation = decoded.tetriminoOrientation;
+			this.tetriminoX = decoded.tetriminoX;
+			this.tetriminoY = decoded.tetriminoY;
+			this.autoRepeatX = decoded.autoRepeatX;
+			this.seed = decoded.seed.slice();
+			this.heartsAndReady = decoded.heartsAndReady;
+		}
+
+		return {
+			gameStart: decoded.gameStart,
+			gameMode: decoded.gameMode,
+			gameModeState: decoded.gameModeState,
+			playState: decoded.playState,
+			isPal: decoded.isPal,
+			isInvisible: decoded.isInvisible,
+			noNextPiece: decoded.noNextPiece,
+			heldButtons: decoded.heldButtons,
+			frameCounter: decoded.frameCounter,
+			completedRowXClear: this.completedRowXClear,
+			completedRows: this.completedRows.slice(),
+			lines: this.lines,
+			level: this.level,
+			score: this.score,
+			nextPieceOrientation: this.nextPieceOrientation,
+			tetriminoOrientation: this.tetriminoOrientation,
+			tetriminoX: this.tetriminoX,
+			tetriminoY: this.tetriminoY,
+			autoRepeatX: this.autoRepeatX,
+			autoRepeatY: null,
+			seed: this.seed.slice(),
+			heartsAndReady: this.heartsAndReady,
+			isReady:
+				decoded.gameMode === GAME_MODE.LEVEL_MENU &&
+				Boolean(this.heartsAndReady & 0xf0),
+			T: null,
+			J: null,
+			Z: null,
+			O: null,
+			S: null,
+			L: null,
+			I: null,
+			field: new Uint8Array(this.field),
+		};
+	}
+}
+
 export function decodeEDV5Packet(frameBuffer) {
 	const flags = frameBuffer[2];
-	const isRawField = frameBuffer.length === ED_V5_RAW_FRAME_SIZE;
 	const fieldSlice = frameBuffer.subarray
-		? frameBuffer.subarray(23, isRawField ? 223 : 73)
-		: frameBuffer.slice(23, isRawField ? 223 : 73);
+		? frameBuffer.subarray(23, 73)
+		: frameBuffer.slice(23, 73);
 
 	return {
 		gameStart: frameBuffer[0] >> 4,
@@ -190,17 +378,12 @@ export function decodeEDV5Packet(frameBuffer) {
 		S: null,
 		L: null,
 		I: null,
-		field: isRawField
-			? mapPlayfieldTiles(fieldSlice)
-			: unpackPackedPlayfield(fieldSlice),
+		field: unpackPackedPlayfield(fieldSlice),
 	};
 }
 
 export function decodeEDPacket(frameBuffer) {
-	if (
-		frameBuffer.length === ED_V5_FRAME_SIZE ||
-		frameBuffer.length === ED_V5_RAW_FRAME_SIZE
-	) {
+	if (frameBuffer.length === ED_V5_FRAME_SIZE) {
 		return decodeEDV5Packet(frameBuffer);
 	}
 
@@ -360,7 +543,7 @@ const V5_DEDUP_SCALAR_KEYS = [
 	'is_pal',
 	'is_invisible',
 	'no_next_piece',
-	'reserved_flag',
+	'is_ready',
 	'gameMode',
 	'gameModeState',
 	'playState',

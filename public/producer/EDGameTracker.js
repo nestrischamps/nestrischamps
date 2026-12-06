@@ -217,6 +217,11 @@ export default class EDGameTracker extends EventTarget {
 		}
 
 		const heldButtons = mem.heldButtons ?? 0;
+		const isReady = Boolean(
+			mem.isReady ??
+			(mem.gameMode === GAME_MODE.LEVEL_MENU &&
+				Boolean((mem.heartsAndReady ?? 0) & 0xf0))
+		);
 
 		const ntcFrameData = {
 			version: 5,
@@ -247,7 +252,7 @@ export default class EDGameTracker extends EventTarget {
 				is_pal: Boolean(mem.isPal),
 				is_invisible: Boolean(mem.isInvisible),
 				no_next_piece: Boolean(mem.noNextPiece),
-				reserved_flag: false,
+				is_ready: isReady,
 				gameMode: mem.gameMode,
 				gameModeState: mem.gameModeState,
 				playState: mem.playState,
