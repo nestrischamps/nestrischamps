@@ -1418,4 +1418,63 @@ describe('EDClient', () => {
 		expect(frame.captureDetails.firmwareGen).toBe('gen2');
 		expect(frame.captureDetails.protocol).toBe('v5_slice');
 	});
+
+	it('emits menu_detected when EverDrive responds to *t on the OS menu and clears it once ROM frames arrive', async () => {
+		let romBooted = false;
+		const { port } = createMockPort({
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) {
+					rx.push(EVERDRIVE_TAIL);
+				} else if (cmd[2] === 0x40) {
+					rx.push(new Uint8Array([0x5a, 0x06, 0x17, 0x00]));
+				} else if (cmd[2] === 0x1a) {
+					if (cmd.length === 15 && cmd[13] === 0x2a && cmd[14] === 0x74) {
+						if (!romBooted) {
+							rx.push(new Uint8Array([0x6b])); // 'k' from menu
+						}
+					} else if (romBooted && cmd[13] === 0x43) {
+						rx.push(makeV5SliceFrame(1));
+					}
+				}
+			},
+		});
+
+		const client = new EDClient(60, {
+			deviceId: 'everdrive',
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			verifyTimeoutMs: 30,
+			infoTimeoutMs: 25,
+			v5ProbeTimeoutMs: 15,
+			frameTimeoutMs: 30,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+			retryDelayMs: 5,
+		});
+
+		const menuEvents = [];
+		client.addEventListener('menu_detected', e => menuEvents.push(e.detail));
+
+		const gotMenu = new Promise(resolve => {
+			client.addEventListener('menu_detected', () => resolve(), { once: true });
+		});
+
+		const gotFrame = new Promise(resolve => {
+			client.addEventListener('frame', e => resolve(e.detail), { once: true });
+		});
+
+		const startPromise = client.start();
+		await gotMenu;
+		expect(menuEvents).toHaveLength(1);
+
+		romBooted = true;
+		const frame = await gotFrame;
+		await client.stop();
+		await startPromise;
+
+		expect(frame.captureDetails.protocol).toBe('v5_slice');
+		// Repeated menu polls before boot must only fire menu_detected once per menu stay
+		expect(menuEvents).toHaveLength(1);
+	});
 });

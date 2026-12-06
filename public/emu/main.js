@@ -1,4 +1,11 @@
-import { MarcFile, parseBPSFile } from '/emu/bps.js';
+import {
+	bytesToBase64,
+	base64ToBytes,
+	loadStoredTetrisRom,
+	saveStoredTetrisRom,
+	fetchAndApplyBpsPatch,
+	pickRomFile,
+} from '/js/NesRom.js';
 import {
 	address_maps,
 	EMU_CAPTURE_FIELDS,
@@ -45,7 +52,7 @@ let g_trouble_detector = {
 let g_increase_frameskip_threshold = 0.01; // percent of missed samples
 let g_decrease_frameskip_headroom = 1.5; // percent of the time taken to render one frame
 
-let g_gymFile = null;
+let g_gymRomBytes = null;
 let g_gym_addresses = getDataAddresses(address_maps.gym6, EMU_CAPTURE_FIELDS);
 
 const g_connection = new Connection();
@@ -143,15 +150,6 @@ for (let i = 0; i < g_total_buffers; i++) {
 // ========== Worker Setup and Utility ==========
 
 let worker;
-
-// the base64 functions below cannot handle very large payloads, but for nes roms and sram, they will do just fine
-function bytesToBase64(bytes) {
-	return btoa(String.fromCharCode(...bytes));
-}
-
-function base64ToBytes(str) {
-	return Uint8Array.from(atob(str), c => c.charCodeAt(0));
-}
 
 function rpc(task, args) {
 	return new Promise((resolve, reject) => {
@@ -425,7 +423,7 @@ async function onready() {
 	window.setInterval(save_sram_periodically, 10000);
 
 	// load gym
-	load_cartridge(g_gymFile._u8array);
+	load_cartridge(g_gymRomBytes);
 }
 
 function init_main_ui_events() {
@@ -766,48 +764,7 @@ function display_banner(cartridge_name) {
 
 // ========== NTC rom management ==========
 
-function showOpenFilePickerPolyfill(options) {
-	return new Promise(resolve => {
-		const input = document.createElement('input');
-		input.type = 'file';
-		input.multiple = options.multiple;
-		if (options.types) {
-			input.accept = options.types
-				.map(type => type.accept)
-				.flatMap(inst => Object.keys(inst).flatMap(key => inst[key]))
-				.join(',');
-		}
-
-		// See https://stackoverflow.com/questions/47664777/javascript-file-input-onchange-not-working-ios-safari-only
-		input.style.position = 'fixed';
-		input.style.top = '-100000px';
-		input.style.left = '-100000px';
-		document.body.appendChild(input);
-
-		input.addEventListener('change', () => {
-			resolve(
-				[...input.files].map(file => {
-					return {
-						getFile: async () =>
-							new Promise(resolve => {
-								resolve(file);
-							}),
-					};
-				})
-			);
-		});
-
-		input.click();
-	});
-}
-
-if (typeof window.showOpenFilePicker !== 'function') {
-	window.showOpenFilePicker = showOpenFilePickerPolyfill;
-}
-
 const patch_url = '/emu/TetrisGYM-6.0.0.bps';
-
-let emulator;
 
 function initFirstTime() {
 	// Make the user to perform the only action that matters at this point: selecting the tetris rom
@@ -831,32 +788,20 @@ function initFirstTime() {
 	button.addEventListener('click', async () => {
 		document.querySelector('#setup .error').innerHTML = '&nbsp;';
 
-		const [fileHandle] = await showOpenFilePicker({
-			multiple: false,
-		});
-		const file = await fileHandle.getFile();
-		const content = new Uint8Array(await file.arrayBuffer());
+		const picked = await pickRomFile();
+		if (!picked) return;
 
-		patchVanillaRomAndStart(content);
+		patchVanillaRomAndStart(picked.bytes);
 	});
 }
 
 async function patchVanillaRomAndStart(romContent) {
-	// fetch patch - store patch in local storage?
-	const response = await fetch(patch_url);
-	const patchContent = await response.arrayBuffer();
-
-	const romFile = new MarcFile(romContent);
-	const patchFile = new MarcFile(patchContent);
-
-	const bps = parseBPSFile(patchFile);
-
 	try {
-		g_gymFile = bps.apply(romFile, true);
+		g_gymRomBytes = await fetchAndApplyBpsPatch(romContent, patch_url);
 	} catch (err) {
 		const error = document.querySelector('#setup .error');
 
-		if (err.message === 'error_crc_input') {
+		if (err.code === 'CRC_MISMATCH' || err.message === 'error_crc_input') {
 			error.textContent = 'Checksum does not match, invalid rom provided.';
 		} else {
 			error.textContent = `Unexpected patch error: ${err.message}`;
@@ -866,14 +811,7 @@ async function patchVanillaRomAndStart(romContent) {
 	}
 
 	// if we reach here, patching is OK, attempt to save the rom, but ignore if unable to
-	try {
-		localStorage.setItem('tetris.nes', bytesToBase64(romContent));
-	} catch (err) {
-		console.warn(
-			`Unable to save tetris rom to local storage. You will need to provide the rom again if you refresh.`,
-			err
-		);
-	}
+	saveStoredTetrisRom(romContent);
 
 	document.querySelector('.setup').remove();
 
@@ -888,11 +826,11 @@ async function patchVanillaRomAndStart(romContent) {
 function run() {
 	init_main_ui_events();
 
-	const encoded64VanillaRomContent = localStorage.getItem('tetris.nes');
-	if (!encoded64VanillaRomContent) {
+	const vanillaRomBytes = loadStoredTetrisRom();
+	if (!vanillaRomBytes) {
 		initFirstTime();
 	} else {
-		patchVanillaRomAndStart(base64ToBytes(encoded64VanillaRomContent));
+		patchVanillaRomAndStart(vanillaRomBytes);
 	}
 }
 

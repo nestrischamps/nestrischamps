@@ -105,16 +105,19 @@ const EVERDRIVE_CMD_SEND_STATS = EVERDRIVE_CMD.SEND_STATS;
 const EVERDRIVE_CMD_SEND_V5_SLICE = EVERDRIVE_CMD.SEND_V5_SLICE;
 const EVERDRIVE_CMD_SEND_V5 = EVERDRIVE_CMD.SEND_V5;
 const EVERDRIVE_ADDR_FIFO = 0x1810000;
-const EVERDRIVE_STATUS2_KEY = 0x5a;
-const EVERDRIVE_PROTOCOL_ID_N8 = 0x06;
-const EVERDRIVE_DEV_ID_N8_PRO = 0x17;
+export const EVERDRIVE_STATUS2_KEY = 0x5a;
+export const EVERDRIVE_PROTOCOL_ID_N8 = 0x06;
+export const EVERDRIVE_DEV_ID_N8_PRO = 0x17;
 const GYMP2_CMD_INFO = 0xf3;
 const GAME_FRAME_SIZE = 237;
 const GAME_V5_FRAME_SIZE = ED_V5_FRAME_SIZE;
-const EVERDRIVE_STATUS_KEY = [0xa5];
+export const EVERDRIVE_STATUS_KEY = [0xa5];
 const GAME_FRAME_TAIL = [0xaa, 0xaa];
 const GAME_V5_FRAME_TAIL = ED_V5_FRAME_TAIL;
-const SYNC_FLUSH_BYTES = new Uint8Array(66);
+export const SYNC_FLUSH_BYTES = new Uint8Array(66);
+
+const MENU_CMD_TEST = new Uint8Array([0x2a, 0x74]); // "*t"
+const MENU_TEST_ACK = 0x6b; // 'k'
 
 const MAX_BUFFERED_BYTES = 8192;
 const FRAME_TIMEOUT_MS = 1000;
@@ -125,7 +128,7 @@ const DRAIN_MAX_MS = 150;
 const RETRY_DELAY_MS = 250;
 const OPEN_RETRY_DELAY_MS = 500;
 
-function getEDCommandHeader(command) {
+export function getEDCommandHeader(command) {
 	// prettier-ignore
 	return [
 		'+'.charCodeAt(0),
@@ -135,11 +138,11 @@ function getEDCommandHeader(command) {
 	];
 }
 
-const GET_STATUS_CMD = new Uint8Array(
+export const GET_STATUS_CMD = new Uint8Array(
 	getEDCommandHeader(EVERDRIVE_CMD_GET_STATUS)
 );
 
-const GET_STATUS2_CMD = new Uint8Array(
+export const GET_STATUS2_CMD = new Uint8Array(
 	getEDCommandHeader(EVERDRIVE_CMD_GET_STATUS2)
 );
 
@@ -170,8 +173,9 @@ export function createFIFOCommand(bytes) {
 const SEND_STATS_CMD = createFIFOCommand(EVERDRIVE_CMD_SEND_STATS);
 const SEND_V5_SLICE_CMD = createFIFOCommand(EVERDRIVE_CMD_SEND_V5_SLICE);
 const SEND_V5_CMD = createFIFOCommand(EVERDRIVE_CMD_SEND_V5);
+const MENU_TEST_CMD = createFIFOCommand(MENU_CMD_TEST);
 
-const PROTOCOL_SPECS = {
+export const PROTOCOL_SPECS = {
 	v5_slice: {
 		cmd: SEND_V5_SLICE_CMD,
 		size: ED_V5_SLICE_FRAME_SIZE,
@@ -472,6 +476,7 @@ export default class EDClient extends EventTarget {
 	#configuredProtocol;
 	#activeProtocol = 'v1';
 	#needsProtocolProbe = false;
+	#menuDetected = false;
 	#drainIdleMs;
 	#drainMaxMs;
 	#retryDelayMs;
@@ -523,6 +528,10 @@ export default class EDClient extends EventTarget {
 		if (options.autoStart ?? true) {
 			this.init();
 		}
+	}
+
+	get captureDetails() {
+		return this.#captureDetails;
 	}
 
 	async init() {
@@ -610,6 +619,7 @@ export default class EDClient extends EventTarget {
 		const conn = this.everdrive;
 		if (!conn) return;
 		this.everdrive = null;
+		this.#menuDetected = false;
 
 		if (this.#serial && conn.disconnectHandler) {
 			this.#serial.removeEventListener('disconnect', conn.disconnectHandler);
@@ -742,6 +752,24 @@ export default class EDClient extends EventTarget {
 		}
 	}
 
+	async probeEverDriveMenu(byteReader, writer) {
+		try {
+			await writer.write(MENU_TEST_CMD);
+			const resp = await byteReader.readBytes(1, this.#v5ProbeTimeoutMs);
+			if (resp[0] === MENU_TEST_ACK) {
+				return true;
+			}
+			await byteReader
+				.drain(this.#drainIdleMs, this.#drainMaxMs)
+				.catch(() => {});
+		} catch {
+			await byteReader
+				.drain(this.#drainIdleMs, this.#drainMaxMs)
+				.catch(() => {});
+		}
+		return false;
+	}
+
 	async #negotiateProtocol(byteReader, writer) {
 		const probeOrder = this.#profile.probeOrder || ['v5_slice', 'v1'];
 		for (const protocolName of probeOrder) {
@@ -754,6 +782,20 @@ export default class EDClient extends EventTarget {
 				this.#setActiveProtocol(protocolName);
 				this.#needsProtocolProbe = false;
 				return frame;
+			}
+		}
+
+		if (
+			this.#profile.id === 'everdrive' &&
+			(await this.probeEverDriveMenu(byteReader, writer))
+		) {
+			if (!this.#menuDetected) {
+				this.#menuDetected = true;
+				this.dispatchEvent(
+					new CustomEvent('menu_detected', {
+						detail: { captureDetails: this.#captureDetails },
+					})
+				);
 			}
 		}
 
@@ -1050,6 +1092,7 @@ export default class EDClient extends EventTarget {
 			skipped = diff - 1;
 		}
 
+		this.#menuDetected = false;
 		this.dispatchEvent(
 			new CustomEvent('frame', {
 				detail: {

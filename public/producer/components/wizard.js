@@ -1,4 +1,12 @@
 import BinaryFrame from '/js/BinaryFrame.js';
+import {
+	loadStoredTetrisRom,
+	saveStoredTetrisRom,
+	clearStoredTetrisRom,
+	fetchAndApplyBpsPatch,
+	pickRomFile,
+	downloadBytesAsFile,
+} from '/js/NesRom.js';
 import { html } from '../StringUtils.js';
 import {
 	getConnectedDevices,
@@ -20,6 +28,11 @@ import {
 	getSerialPort,
 	isSerialDeviceId,
 } from '../EDClient.js';
+import {
+	ED2NTC_PATCH_URL,
+	ED2NTC_ROM_FILENAME,
+	deployRomToEverDrive,
+} from '../EDDeploy.js';
 import {
 	saveConfig,
 	saveMultiviewerConfig,
@@ -84,15 +97,109 @@ const MARKUP = html`
 						</div>
 						<p class="help mode single">
 							Using an EverDrive N8 Pro or GymP2?
-							<a id="ed_info_link" href="#"
-								>Download ROM patch &amp; setup info</a
+							<a id="ed_info_link" href="#">View setup guide &amp; BPS patch</a
 							>.
 						</p>
 					</div>
 				</div>
 			</div>
 
-			<div class="field is-horizontal">
+			<div id="everdrive_setup" class="box is-hidden">
+				<h4 class="title is-5 mb-3">EverDrive N8 Pro Setup</h4>
+
+				<div class="mb-4">
+					<p class="has-text-weight-semibold mb-1">
+						1. Prepare Patched ROM (${ED2NTC_ROM_FILENAME})
+					</p>
+					<p id="ed_rom_status" class="help mb-2"></p>
+					<div class="buttons">
+						<button
+							type="button"
+							id="ed_select_rom"
+							class="button is-info is-light is-small"
+						>
+							Upload Vanilla Tetris ROM (.nes)
+						</button>
+						<button
+							type="button"
+							id="ed_download_rom"
+							class="button is-light is-small is-hidden"
+						>
+							Download ${ED2NTC_ROM_FILENAME}
+						</button>
+						<button
+							type="button"
+							id="ed_change_rom"
+							class="button is-light is-small is-hidden"
+						>
+							Change ROM
+						</button>
+					</div>
+				</div>
+
+				<div>
+					<p class="has-text-weight-semibold mb-1">
+						2. Connect &amp; Launch on EverDrive N8 Pro
+					</p>
+					<p class="help mb-2">
+						Plug in your EverDrive N8 Pro via USB and keep it on the EverDrive
+						main menu (OS 25.x+ for USB launch).
+					</p>
+					<div
+						id="ed_deploy_status"
+						class="notification is-light is-hidden mb-3 py-2 px-3"
+					>
+						<p id="ed_deploy_status_text"></p>
+						<div id="ed_running_actions" class="buttons mt-2 is-hidden">
+							<button
+								type="button"
+								id="ed_capture_immediately"
+								class="button is-primary is-small"
+							>
+								Capture immediately
+							</button>
+							<button
+								type="button"
+								id="ed_show_upgrade_help"
+								class="button is-light is-small"
+							>
+								I wanted to upgrade - show me how
+							</button>
+						</div>
+						<div
+							id="ed_upgrade_instructions"
+							class="content is-small mt-2 is-hidden"
+						>
+							<p class="mb-1">
+								NES/Famicom consoles cannot be reset back to the EverDrive menu
+								over USB while a game is running.
+							</p>
+							<ol class="mt-0 mb-0">
+								<li>
+									Exit to the EverDrive N8 Pro main menu on your console (Reset
+									button, power-cycle, or EverDrive in-game menu).
+								</li>
+								<li>
+									Click <strong>Connect, Push ROM &amp; Start Capture</strong>
+									again to upload and launch ${ED2NTC_ROM_FILENAME}.
+								</li>
+							</ol>
+						</div>
+					</div>
+					<div class="buttons">
+						<button
+							type="button"
+							id="ed_push_launch"
+							class="button is-primary"
+							disabled
+						>
+							Connect, Push ROM &amp; Start Capture
+						</button>
+					</div>
+				</div>
+			</div>
+
+			<div id="rom_field" class="field is-horizontal">
 				<div class="field-label is-normal is-large-label">
 					<label class="label" for="rom">Field Preset</label>
 				</div>
@@ -216,23 +323,23 @@ const MARKUP = html`
 				<h4 class="title is-5">EverDrive N8 Pro (USB)</h4>
 				<ol>
 					<li>
-						Download the BPS patch:
-						<a href="/producer/ed2ntc261206.bps" download>ed2ntc261206.bps</a>.
-					</li>
-					<li>
-						Patch a clean NTSC NES Tetris ROM at
-						<a
-							href="https://www.marcrobledo.com/RomPatcher.js"
-							target="_blank"
-							rel="noopener noreferrer"
-							>RomPatcher.js</a
-						>.
-					</li>
-					<li>
-						Load the patched ROM onto the EverDrive N8 Pro, connect it via USB,
-						and select
+						Select
 						<strong>EverDrive N8 Pro - Direct USB Capture</strong> in the device
 						dropdown.
+					</li>
+					<li>
+						Provide a clean NTSC NES Tetris ROM once — NestrisChamps patches it
+						in-browser with
+						<a href="${ED2NTC_PATCH_URL}" download
+							>${ED2NTC_PATCH_URL.split('/').pop()}</a
+						>
+						(shared locally with the Web Emulator).
+					</li>
+					<li>
+						Keep your EverDrive N8 Pro (OS 25.x+) on the main menu and click
+						<strong>Connect, Push ROM &amp; Start Capture</strong> to upload and
+						boot automatically (or download the patched <code>.nes</code> to
+						copy to your SD card manually).
 					</li>
 				</ol>
 				<h4 class="title is-5">GymP2 (USB or Bluetooth)</h4>
@@ -292,6 +399,8 @@ export class NTC_Producer_Wizard extends NtcComponent {
 	#pending_calibration = false; // we store the ref of interests
 	#mode = 'single'; // single or multiviewer
 	#multiViewerGrid = '2x2';
+	#patchedEverdriveRom = null;
+	#deployingEverdrive = false;
 
 	constructor() {
 		super();
@@ -312,6 +421,25 @@ export class NTC_Producer_Wizard extends NtcComponent {
 			device_selector: this.shadow.getElementById('device'),
 			palette_selector: this.shadow.getElementById('palette'),
 			rom_selector: this.shadow.getElementById('rom'),
+			rom_field: this.shadow.getElementById('rom_field'),
+			everdrive_setup: this.shadow.getElementById('everdrive_setup'),
+			ed_rom_status: this.shadow.getElementById('ed_rom_status'),
+			ed_select_rom: this.shadow.getElementById('ed_select_rom'),
+			ed_download_rom: this.shadow.getElementById('ed_download_rom'),
+			ed_change_rom: this.shadow.getElementById('ed_change_rom'),
+			ed_deploy_status: this.shadow.getElementById('ed_deploy_status'),
+			ed_deploy_status_text: this.shadow.getElementById(
+				'ed_deploy_status_text'
+			),
+			ed_running_actions: this.shadow.getElementById('ed_running_actions'),
+			ed_capture_immediately: this.shadow.getElementById(
+				'ed_capture_immediately'
+			),
+			ed_show_upgrade_help: this.shadow.getElementById('ed_show_upgrade_help'),
+			ed_upgrade_instructions: this.shadow.getElementById(
+				'ed_upgrade_instructions'
+			),
+			ed_push_launch: this.shadow.getElementById('ed_push_launch'),
 			color_matching: this.shadow.getElementById('color_matching'),
 			instructions: this.shadow.getElementById('instructions'),
 			video_container: this.shadow.getElementById('video_container'),
@@ -371,6 +499,30 @@ export class NTC_Producer_Wizard extends NtcComponent {
 			if (event.target === this.#domrefs.ed_info_dialog) {
 				this.#domrefs.ed_info_dialog.close();
 			}
+		});
+
+		this.#domrefs.ed_select_rom.addEventListener(
+			'click',
+			this.#handleSelectVanillaRom
+		);
+		this.#domrefs.ed_change_rom.addEventListener(
+			'click',
+			this.#handleSelectVanillaRom
+		);
+		this.#domrefs.ed_download_rom.addEventListener('click', () => {
+			if (this.#patchedEverdriveRom) {
+				downloadBytesAsFile(this.#patchedEverdriveRom, ED2NTC_ROM_FILENAME);
+			}
+		});
+		this.#domrefs.ed_push_launch.addEventListener(
+			'click',
+			this.#handleEverdrivePushAndLaunch
+		);
+		this.#domrefs.ed_capture_immediately.addEventListener('click', () => {
+			this.#saveAndDispatchEverdriveConfig();
+		});
+		this.#domrefs.ed_show_upgrade_help.addEventListener('click', () => {
+			this.#domrefs.ed_upgrade_instructions.classList.remove('is-hidden');
 		});
 
 		this.#updatePaletteList();
@@ -461,9 +613,31 @@ export class NTC_Producer_Wizard extends NtcComponent {
 	}
 
 	#deviceSelectorChange = () => {
-		const { device_selector, video_container, video } = this.#domrefs;
+		const {
+			device_selector,
+			video_container,
+			video,
+			rom_field,
+			everdrive_setup,
+			color_matching,
+			instructions,
+		} = this.#domrefs;
 
 		const device_id = device_selector.value;
+
+		if (device_id === 'everdrive') {
+			this.#stopVideo();
+			rom_field.classList.add('is-hidden');
+			color_matching.classList.add('is-hidden');
+			instructions.classList.add('is-hidden');
+			video_container.classList.add('is-hidden');
+			everdrive_setup.classList.remove('is-hidden');
+			this.#initEverdriveSetup();
+			return;
+		}
+
+		everdrive_setup.classList.add('is-hidden');
+		rom_field.classList.remove('is-hidden');
 
 		if (isSerialDeviceId(device_id)) {
 			this.#finalizeSerialConfig(device_id);
@@ -700,6 +874,266 @@ export class NTC_Producer_Wizard extends NtcComponent {
 		const config = this.#getRetron1HdConfig(aspect, rom_id);
 
 		this.#saveAndDispatchConfig(config);
+	}
+
+	#setEdRomStatus(message, toneClass = '') {
+		const { ed_rom_status } = this.#domrefs;
+		ed_rom_status.textContent = message;
+		ed_rom_status.className = `help mb-2 ${toneClass}`.trim();
+	}
+
+	#setEdDeployStatus(
+		message,
+		toneClass = 'is-info',
+		{ showRunningActions = false } = {}
+	) {
+		const {
+			ed_deploy_status,
+			ed_deploy_status_text,
+			ed_running_actions,
+			ed_upgrade_instructions,
+		} = this.#domrefs;
+
+		ed_upgrade_instructions.classList.add('is-hidden');
+		ed_running_actions.classList[showRunningActions ? 'remove' : 'add'](
+			'is-hidden'
+		);
+
+		if (!message) {
+			ed_deploy_status_text.textContent = '';
+			ed_deploy_status.classList.add('is-hidden');
+			return;
+		}
+		ed_deploy_status_text.textContent = message;
+		ed_deploy_status.className = `notification is-light mb-3 py-2 px-3 ${toneClass}`;
+	}
+
+	#updateEdRomButtons(ready) {
+		const { ed_select_rom, ed_download_rom, ed_change_rom, ed_push_launch } =
+			this.#domrefs;
+
+		ed_select_rom.classList[ready ? 'add' : 'remove']('is-hidden');
+		ed_download_rom.classList[ready ? 'remove' : 'add']('is-hidden');
+		ed_change_rom.classList[ready ? 'remove' : 'add']('is-hidden');
+		ed_push_launch.disabled = !ready || this.#deployingEverdrive;
+	}
+
+	async #initEverdriveSetup() {
+		this.#setEdDeployStatus('');
+
+		if (this.#patchedEverdriveRom) {
+			this.#setEdRomStatus(
+				`Ready: saved vanilla Tetris ROM patched live to ${ED2NTC_ROM_FILENAME}.`,
+				'has-text-success'
+			);
+			this.#updateEdRomButtons(true);
+			return;
+		}
+
+		const storedRom = loadStoredTetrisRom();
+		if (!storedRom) {
+			this.#setEdRomStatus(
+				'Provide a clean NTSC NES Tetris (U) [!].nes ROM. It is saved in this browser, and used with your Everdrive and the Web emulator.'
+			);
+			this.#updateEdRomButtons(false);
+			return;
+		}
+
+		this.#setEdRomStatus('Patching saved NES Tetris ROM...');
+		this.#updateEdRomButtons(false);
+
+		try {
+			this.#patchedEverdriveRom = await fetchAndApplyBpsPatch(
+				storedRom,
+				ED2NTC_PATCH_URL
+			);
+			this.#setEdRomStatus(
+				`Ready: saved vanilla Tetris ROM patched live to ${ED2NTC_ROM_FILENAME}.`,
+				'has-text-success'
+			);
+			this.#updateEdRomButtons(true);
+		} catch (err) {
+			if (err.code === 'CRC_MISMATCH') {
+				clearStoredTetrisRom();
+				this.#setEdRomStatus(
+					'Your saved Tetris ROM did not match the expected NTSC Tetris (U) [!] checksum and was cleared. Please upload a clean ROM.',
+					'has-text-danger'
+				);
+			} else {
+				this.#setEdRomStatus(
+					`Unable to patch saved ROM: ${err.message}`,
+					'has-text-danger'
+				);
+			}
+			this.#patchedEverdriveRom = null;
+			this.#updateEdRomButtons(false);
+		}
+	}
+
+	#handleSelectVanillaRom = async () => {
+		let picked;
+		try {
+			picked = await pickRomFile();
+		} catch (err) {
+			this.#setEdRomStatus(
+				`Could not open ROM file: ${err.message}`,
+				'has-text-danger'
+			);
+			return;
+		}
+		if (!picked) return;
+
+		this.#setEdRomStatus(`Patching ${picked.name}...`);
+		this.#updateEdRomButtons(false);
+
+		try {
+			const patched = await fetchAndApplyBpsPatch(
+				picked.bytes,
+				ED2NTC_PATCH_URL
+			);
+			saveStoredTetrisRom(picked.bytes);
+			this.#patchedEverdriveRom = patched;
+			this.#setEdRomStatus(
+				`Ready: vanilla Tetris ROM (${picked.name}) saved in this browser and patched live to ${ED2NTC_ROM_FILENAME}.`,
+				'has-text-success'
+			);
+			this.#updateEdRomButtons(true);
+		} catch (err) {
+			this.#patchedEverdriveRom = null;
+			this.#updateEdRomButtons(false);
+			this.#setEdRomStatus(
+				err.code === 'CRC_MISMATCH'
+					? err.message
+					: `Patch failed: ${err.message}`,
+				'has-text-danger'
+			);
+		}
+	};
+
+	#setEverdriveDeployBusy(busy) {
+		this.#deployingEverdrive = busy;
+		const {
+			device_selector,
+			ed_select_rom,
+			ed_download_rom,
+			ed_change_rom,
+			ed_push_launch,
+			ed_capture_immediately,
+			ed_show_upgrade_help,
+		} = this.#domrefs;
+
+		device_selector.disabled = busy;
+		ed_select_rom.disabled = busy;
+		ed_download_rom.disabled = busy;
+		ed_change_rom.disabled = busy;
+		ed_capture_immediately.disabled = busy;
+		ed_show_upgrade_help.disabled = busy;
+		ed_push_launch.disabled = busy || !this.#patchedEverdriveRom;
+	}
+
+	#handleEverdrivePushAndLaunch = async () => {
+		if (!this.#patchedEverdriveRom || this.#deployingEverdrive) return;
+
+		this.#setEverdriveDeployBusy(true);
+		let finalized = false;
+
+		try {
+			this.#setEdDeployStatus('Selecting EverDrive N8 Pro serial port...');
+			let port;
+			try {
+				port = await getSerialPort('everdrive');
+			} catch (err) {
+				let msg = `Unexpected error requesting serial port: ${err.message}`;
+				if (err.name === 'NotFoundError') {
+					msg = 'EverDrive N8 Pro not found, or no serial port was selected.';
+				} else if (err.name === 'SecurityError') {
+					msg =
+						'Security Error: Unable to access EverDrive N8 Pro via Web Serial API.';
+				}
+				this.#setEdDeployStatus(msg, 'is-danger');
+				return;
+			}
+
+			this.#setEdDeployStatus('Connecting to EverDrive N8 Pro...');
+			const result = await deployRomToEverDrive(
+				port,
+				this.#patchedEverdriveRom,
+				{
+					onProgress: progress => {
+						if (progress.stage === 'uploading') {
+							const pct = progress.total
+								? Math.round((progress.written / progress.total) * 100)
+								: 0;
+							this.#setEdDeployStatus(
+								`Uploading ${ED2NTC_ROM_FILENAME} to SD card... ${pct}%`
+							);
+						} else if (progress.stage === 'installing') {
+							this.#setEdDeployStatus('Installing ROM on EverDrive...');
+						} else if (progress.stage === 'starting') {
+							this.#setEdDeployStatus('Starting ROM on console...');
+						}
+					},
+				}
+			);
+
+			if (result.status === 'launched') {
+				this.#setEdDeployStatus(
+					'ROM launched! Starting capture...',
+					'is-success'
+				);
+				await sleep(300);
+				finalized = true;
+				this.#saveAndDispatchEverdriveConfig();
+			} else if (result.status === 'running_v5_slice') {
+				this.#setEdDeployStatus(
+					'Warning: Gym with ED2NTC capture is already running, please select your course of action.',
+					'is-warning',
+					{ showRunningActions: true }
+				);
+			} else if (result.status === 'running_v1') {
+				this.#setEdDeployStatus(
+					'Warning: Gym with older V1 ED2NTC capture is already running, please select your course of action.',
+					'is-warning',
+					{ showRunningActions: true }
+				);
+			} else if (result.status === 'not_in_menu') {
+				if (result.firmwareGen === 'gen1') {
+					this.#setEdDeployStatus(
+						`USB auto-launch requires EverDrive OS 25.x+ (detected legacy firmware). Click "Download ${ED2NTC_ROM_FILENAME}" above, copy it to your SD card, start the ROM on your console, then click "Connect, Push ROM & Start Capture" again and choose "Capture immediately".`,
+						'is-warning'
+					);
+				} else {
+					this.#setEdDeployStatus(
+						'Could not detect the EverDrive main menu or a running ED2NTC ROM. Please return to the EverDrive main menu on your console and try again.',
+						'is-warning'
+					);
+				}
+			} else {
+				this.#setEdDeployStatus(
+					'The selected port did not respond as an EverDrive N8 Pro. Check USB connection and console power.',
+					'is-danger'
+				);
+			}
+		} catch (err) {
+			this.#setEdDeployStatus(
+				`EverDrive deploy failed: ${err.message}`,
+				'is-danger'
+			);
+		} finally {
+			if (!finalized) {
+				this.#setEverdriveDeployBusy(false);
+			}
+		}
+	};
+
+	#saveAndDispatchEverdriveConfig() {
+		this.#saveAndDispatchConfig({
+			device_id: 'everdrive',
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			save: function () {
+				saveConfig(this);
+			},
+		});
 	}
 
 	async #finalizeSerialConfig(device_id) {
