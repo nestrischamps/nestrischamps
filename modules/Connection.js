@@ -30,6 +30,7 @@ class Connection extends EventEmitter {
 		});
 
 		this.broken = false;
+		this._closed = false;
 
 		this._onMessage = this._onMessage.bind(this);
 		this._onError = this._onError.bind(this);
@@ -56,20 +57,29 @@ class Connection extends EventEmitter {
 	}
 
 	send(message) {
-		if (this.socket) {
-			if (Array.isArray(message)) {
-				message = JSON.stringify(message);
+		if (!this.socket || this._closed) return;
+		if (this.socket.readyState !== undefined && this.socket.readyState !== 1) {
+			if (this.socket.readyState >= 2) {
+				this._onClose(1006, 'closed_on_send');
 			}
-			// else assumes binary
-
-			this.socket.send(message);
+			return;
 		}
+
+		if (Array.isArray(message)) {
+			message = JSON.stringify(message);
+		}
+		// else assumes binary
+
+		this.socket.send(message);
 	}
 
 	// When a connection is kicked it can never again emit messages
 	// makes cleaning up listener on consumers easier
 	kick(reason) {
-		this.socket.send(JSON.stringify(['_kick', reason]));
+		if (this._closed) return;
+		if (this.socket?.readyState === undefined || this.socket.readyState === 1) {
+			this.socket?.send?.(JSON.stringify(['_kick', reason]));
+		}
 		this.doClose(WS_CODES.KICK, reason);
 		this.kick_to = setTimeout(
 			() => this._destroy(WS_CODES.KICK, reason),
@@ -78,16 +88,26 @@ class Connection extends EventEmitter {
 	}
 
 	ping() {
+		if (this._closed) return;
+		if (this.is_alive === false) {
+			this._onClose(1001, 'ping_timeout');
+			this.socket?.terminate?.();
+			return;
+		}
 		this.is_alive = false;
-		this.socket.ping(_.noop); // TODO: handle ping timeout (pong not coming back)
+		this.socket?.ping?.(_.noop);
+		this.ping_to = setTimeout(this.ping, PING_INTERVAL);
 	}
 
 	doClose(code, reason) {
+		if (this._closed) return;
+		this._closed = true;
+
 		// Disable ping
 		this.ping_to = clearTimeout(this.ping_to);
 
 		// Render socket "harmless"
-		this.socket.removeAllListeners();
+		this.socket?.removeAllListeners?.();
 
 		// Artifical close event for clients to cleanup
 		this.emit('close', code, reason);
@@ -143,7 +163,12 @@ class Connection extends EventEmitter {
 	_destroy(code = 1000, reason = '') {
 		this.ping_to = clearTimeout(this.ping_to);
 		this.kick_to = clearTimeout(this.kick_to);
-		this.socket.close(code, reason);
+		if (
+			this.socket &&
+			(this.socket.readyState === undefined || this.socket.readyState < 2)
+		) {
+			this.socket.close?.(code, reason);
+		}
 	}
 }
 

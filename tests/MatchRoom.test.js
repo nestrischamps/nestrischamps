@@ -2,6 +2,7 @@ import EventEmitter from 'events';
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import MatchRoom from '../domains/MatchRoom.js';
 import Producer from '../domains/Producer.js';
+import Connection from '../modules/Connection.js';
 import BinaryFrame from '../public/js/BinaryFrame.js';
 import UserDAO from '../daos/UserDAO.js';
 import { getLayoutCapabilities } from '../modules/layout_capabilities.js';
@@ -624,5 +625,44 @@ describe('MatchRoom', () => {
 		await room.handleAdminMessage(['setTopologyOverride', null]);
 		expect(room.state.topology_override).toBeNull();
 		expect(room.state.concurrent_2_matches).toBe(false);
+	});
+
+	it('ignores already-closed view connections and evicts half-open views on ping timeout', () => {
+		const deadConn = new MockConnection('dead1', owner, { _layout: 'ctwc23' });
+		deadConn.socket = { readyState: 3 };
+		room.addView(deadConn, true);
+		expect(room.state.connected_views).toEqual([]);
+		expect(room.last_view).toBeNull();
+
+		const fakeSocket = new EventEmitter();
+		fakeSocket.readyState = 1;
+		fakeSocket.send = jest.fn();
+		fakeSocket.ping = jest.fn();
+		fakeSocket.terminate = jest.fn();
+		fakeSocket.close = jest.fn();
+		fakeSocket.removeAllListeners = jest.fn();
+
+		const wsConn = new Connection(
+			owner,
+			fakeSocket,
+			new URLSearchParams({ _layout: 'ctwc23', match: 'both' })
+		);
+		try {
+			room.addView(wsConn, true);
+			expect(room.state.connected_views).toHaveLength(1);
+			expect(room.state.connected_views[0].layout).toBe('ctwc23');
+
+			// First ping marks alive=false; missed pong causes second ping() to terminate & trigger removeView()
+			wsConn.ping();
+			expect(wsConn.is_alive).toBe(false);
+			expect(room.state.connected_views).toHaveLength(1);
+
+			wsConn.ping();
+			expect(fakeSocket.terminate).toHaveBeenCalledTimes(1);
+			expect(room.state.connected_views).toEqual([]);
+			expect(room.last_view).toBeNull();
+		} finally {
+			wsConn.doClose();
+		}
 	});
 });

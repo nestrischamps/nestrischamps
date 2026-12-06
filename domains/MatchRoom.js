@@ -292,7 +292,20 @@ class MatchRoom extends Room {
 		const connectedViews = [];
 		const secretCaps = [];
 
-		for (const conn of this.views) {
+		for (const conn of [...this.views]) {
+			if (
+				conn._closed ||
+				(conn.socket &&
+					conn.socket.readyState !== undefined &&
+					conn.socket.readyState >= 2)
+			) {
+				this.views.delete(conn);
+				this.secret_views.delete(conn);
+				if (conn === this.last_view) {
+					this.last_view = [...this.secret_views].at(-1) || null;
+				}
+				continue;
+			}
 			const meta = this._parseConnectionViewMeta(conn);
 			const caps = getLayoutCapabilities(meta._layout, meta);
 			const isSecret = this.secret_views.has(conn);
@@ -361,7 +374,7 @@ class MatchRoom extends Room {
 	}
 
 	addView(connection, is_secret_view = true) {
-		super.addView(connection);
+		if (super.addView(connection) === false) return;
 
 		if (is_secret_view) {
 			this.secret_views.add(connection);
