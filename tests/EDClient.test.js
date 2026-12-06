@@ -1258,4 +1258,75 @@ describe('EDClient', () => {
 		expect(Array.from(multi.slice(8, 13))).toEqual([4, 0, 0, 0, 0]);
 		expect(Array.from(multi.slice(13))).toEqual([0x50, 0x12, 0x34, 0x56]);
 	});
+
+	it('rejects 0x43 packets with invalid frameType during probe and streaming, and emits reset on ETIMEDOUT same-protocol recovery', async () => {
+		let reqIndex = 0;
+		const seenFifoCommands = [];
+
+		const { port } = createMockPort({
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) {
+					rx.push(EVERDRIVE_TAIL);
+				} else if (cmd[2] === 0x1a) {
+					seenFifoCommands.push(cmd[13]);
+					if (cmd[13] === 0x43) {
+						reqIndex += 1;
+						if (reqIndex === 1) {
+							// Probe receives invalid frameType (0x02) -> reject before V5SliceAssembler sees it
+							const badType = makeV5SliceFrame(1);
+							badType[8] = 0x02;
+							rx.push(badType);
+						} else if (reqIndex === 2) {
+							// Second probe succeeds with valid 0x43 packet
+							rx.push(makeV5SliceFrame(10));
+						} else if (reqIndex === 3) {
+							// Active stream receives invalid frameType (0x02) -> ETIMEDOUT triggers reset & re-probe
+							const badType = makeV5SliceFrame(11);
+							badType[8] = 0x02;
+							rx.push(badType);
+						} else {
+							// Renegotiation returns to v5_slice again; 'reset' must still have fired
+							rx.push(makeV5SliceFrame(20));
+						}
+					}
+				}
+			},
+		});
+
+		const client = new EDClient(60, {
+			deviceId: 'everdrive',
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			verifyTimeoutMs: 30,
+			v5ProbeTimeoutMs: 15,
+			frameTimeoutMs: 30,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+			retryDelayMs: 5,
+		});
+
+		const resetEvents = [];
+		client.addEventListener('reset', e => resetEvents.push(e.detail));
+
+		const frames = [];
+		const done = new Promise(resolve => {
+			client.addEventListener('frame', e => {
+				frames.push(e.detail);
+				if (frames.length === 2) resolve();
+			});
+		});
+
+		const startPromise = client.start();
+		await done;
+		await client.stop();
+		await startPromise;
+
+		expect(frames).toHaveLength(2);
+		expect(frames[0].data[2]).toBe(10);
+		expect(frames[1].data[2]).toBe(20);
+		// Re-probed after frameType error and emitted a reset event even though protocol remained v5_slice
+		expect(seenFifoCommands).toContain(0x42);
+		expect(resetEvents.length).toBeGreaterThanOrEqual(2);
+	});
 });

@@ -13,7 +13,7 @@ All multi-byte integers are **big-endian** (matching `BinaryFrame` V1–V4).
 | `0` | `7`<br>`6..2`<br>`1..0` | `1`<br>`version` (`5`)<br>`subtype` (`0`) | Version ≥ 4 marker (`1`), 5-bit version (`00101`), 2-bit subtype (`00`) |
 | `1` | `7..3`<br>`2`<br>`1`<br>`0` | `player_num` (`0..31`)<br>`is_pal`<br>`is_invisible`<br>`no_next_piece` | `setPlayerIndex()` preserves bits `2..0`; flags indicate PAL timing, invisible playfield mode, and hidden preview |
 | `2–3` | `15..0` | `gameid` | 16-bit unsigned game ID |
-| `4–7` | `31..4`<br>`3`<br>`2..0` | `ctime` (28 bits)<br>`reserved_flag`<br>`gameMode` (`0..7`) | `getCTime()` reads upper 28 bits (~74.5 h); lower 4 bits store 1 reserved game flag + NES `gameMode` (`4` = gameplay) |
+| `4–7` | `31..4`<br>`3`<br>`2..0` | `ctime` (28 bits)<br>`is_ready`<br>`gameMode` (`0..7`) | `getCTime()` reads upper 28 bits (~74.5 h); bit 3 reports TetrisGYM `$0767` ready state when on level menu (`gameMode === 3`); lower 3 bits store NES `gameMode` (`4` = gameplay) |
 | `8` | `7..4`<br>`3..0` | `gameModeState` (`0..15`)<br>`playState` (`0..15`) | `gameModeState` (`0`/`1` init, `2` play, `3` game over, `7` pause); `playState` (`1` active, `2` lock, `3` check rows, `4` clear anim, `8` spawn, `10` curtain) |
 | `9–10` | `15..0` | `frameCounter` | Raw 16-bit NES `$00B1..$00B2` frame counter |
 | `11–14` | `31..0` | `score` | 32-bit unsigned score (`binScore`, up to 4.29B — Rebirth / AI-bot safe) |
@@ -33,7 +33,7 @@ All multi-byte integers are **big-endian** (matching `BinaryFrame` V1–V4).
 ### 1. Self-Contained Frames (Not Cross-Frame Deltas)
 Every V5 frame is 100% self-contained: a live view joining mid-game, a reconnect after packet loss, or a seekable `.ngf` replay can decode any single 73-byte frame independently without reconstructing missing `vramRow` slices or waiting for the next piece spawn to learn `preview`.
 
-Hardware-specific wire formats optimised for NES NMI cycles (`0x45` `CMD_SEND_V5_RAW` on EverDrive N8 Pro, `0x44` packed V5 on GymP2) belong on the producer driver side, reassembling into canonical `GymMemoryState` before encoding V5.
+Hardware-specific wire formats optimised for NES NMI cycles (`0x43` `CMD_SEND_V5_SLICE` on EverDrive N8 Pro, `0x44` packed V5 / future `0x43` slice on GymP2) belong on the producer driver side, reassembling into canonical `GymMemoryState` before encoding V5.
 
 ### 2. Pure Locked Stack vs. Rendered Field
 Unlike V4 (which stores the falling piece and clear animation baked into the 200-cell field), V5 stores the **pure `$0400` locked stack** separately from `(tetriminoX, tetriminoY, tetriminoOrientation)`. This preserves exact piece placement and rotation for tuck/spin analysis, accurate StackRabbit evaluation, and clean Invisible Tetris rendering.

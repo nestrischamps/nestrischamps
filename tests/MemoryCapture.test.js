@@ -1625,4 +1625,102 @@ describe('V5 Memory Frames & MemoryFrameProjector', () => {
 		);
 		expect(serverGame.over).toBe(true);
 	});
+
+	it('triggers view Player setReady on V5 is_ready edge transitions without clobbering initial state', async () => {
+		const hadLocation = Object.prototype.hasOwnProperty.call(
+			globalThis,
+			'location'
+		);
+		const hadDocument = Object.prototype.hasOwnProperty.call(
+			globalThis,
+			'document'
+		);
+		const hadAudioContext = Object.prototype.hasOwnProperty.call(
+			globalThis,
+			'AudioContext'
+		);
+		const prevLocation = globalThis.location;
+		const prevDocument = globalThis.document;
+		const prevAudioContext = globalThis.AudioContext;
+		if (!hadLocation) {
+			globalThis.location = 'http://localhost/';
+		}
+		if (!hadDocument) {
+			globalThis.document = {
+				createElement: () => ({
+					style: {},
+					classList: { add() {}, remove() {} },
+				}),
+			};
+		}
+		if (!hadAudioContext) {
+			globalThis.AudioContext = class {};
+		}
+
+		let Player;
+		try {
+			({ default: Player } = await import('../public/views/Player.js'));
+		} finally {
+			if (!hadLocation) {
+				delete globalThis.location;
+			} else {
+				globalThis.location = prevLocation;
+			}
+			if (!hadDocument) {
+				delete globalThis.document;
+			} else {
+				globalThis.document = prevDocument;
+			}
+			if (!hadAudioContext) {
+				delete globalThis.AudioContext;
+			} else {
+				globalThis.AudioContext = prevAudioContext;
+			}
+		}
+
+		const readyCalls = [];
+		const fakeViewPlayer = {
+			game: { setFrame: jest.fn() },
+			_last_v5_ready: null,
+			_gameReset: jest.fn(),
+			_resetFrameBuffer: jest.fn(),
+			setPeerId: jest.fn(),
+			_hideCurtain: jest.fn(),
+			setReady: jest.fn(ready => readyCalls.push(ready)),
+		};
+
+		// Initial not-ready V5 frame must not call setReady(false)
+		Player.prototype._setFrameOuter.call(fakeViewPlayer, {
+			version: 5,
+			memory: { is_ready: false },
+		});
+		expect(readyCalls).toEqual([]);
+
+		// Select toggled -> READY shown; repeated true frames do not re-trigger
+		Player.prototype._setFrameOuter.call(fakeViewPlayer, {
+			version: 5,
+			memory: { is_ready: true },
+		});
+		Player.prototype._setFrameOuter.call(fakeViewPlayer, {
+			version: 5,
+			memory: { is_ready: true },
+		});
+		expect(readyCalls).toEqual([true]);
+
+		// Leaving ready state hides READY overlay
+		Player.prototype._setFrameOuter.call(fakeViewPlayer, {
+			version: 5,
+			memory: { is_ready: false },
+		});
+		expect(readyCalls).toEqual([true, false]);
+
+		// Player reset clears _last_v5_ready so next player starting ready re-triggers
+		Player.prototype._playerReset.call(fakeViewPlayer);
+		expect(fakeViewPlayer._last_v5_ready).toBeNull();
+		Player.prototype._setFrameOuter.call(fakeViewPlayer, {
+			version: 5,
+			memory: { is_ready: true },
+		});
+		expect(readyCalls).toEqual([true, false, true]);
+	});
 });

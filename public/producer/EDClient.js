@@ -6,6 +6,7 @@ import {
 	ED_V5_SLICE_FRAME_SIZE,
 	ED_V5_SLICE_HEADER,
 	ED_V5_SLICE_TAIL,
+	isValidEDV5SlicePacket,
 	readEDFrameCounter,
 	readEDV5FrameCounter,
 	readEDV5SliceFrameCounter,
@@ -159,6 +160,7 @@ const PROTOCOL_SPECS = {
 		size: ED_V5_SLICE_FRAME_SIZE,
 		header: ED_V5_SLICE_HEADER,
 		tail: ED_V5_SLICE_TAIL,
+		validate: isValidEDV5SlicePacket,
 		readFrameCounter: readEDV5SliceFrameCounter,
 	},
 	v5: {
@@ -541,6 +543,7 @@ export default class EDClient extends EventTarget {
 				this.#previousFrameCounter = null;
 
 				if (err.code === 'ETIMEDOUT' && this.everdrive) {
+					this.dispatchEvent(new CustomEvent('reset'));
 					if (this.#configuredProtocol === 'auto') {
 						this.#needsProtocolProbe = true;
 					}
@@ -750,7 +753,10 @@ export default class EDClient extends EventTarget {
 				spec.tail,
 				this.#v5ProbeTimeoutMs
 			);
-			if (spec.header && !matchesTail(packet, 0, spec.header)) {
+			const isValid = spec.validate
+				? spec.validate(packet)
+				: !spec.header || matchesTail(packet, 0, spec.header);
+			if (!isValid) {
 				await byteReader
 					.drain(this.#drainIdleMs, this.#drainMaxMs)
 					.catch(() => {});
@@ -946,11 +952,14 @@ export default class EDClient extends EventTarget {
 				spec.tail,
 				this.#frameTimeoutMs
 			);
-			if (spec.header && !matchesTail(frame, 0, spec.header)) {
+			const isValid = spec.validate
+				? spec.validate(frame)
+				: !spec.header || matchesTail(frame, 0, spec.header);
+			if (!isValid) {
 				await this.everdrive.byteReader
 					.drain(this.#drainIdleMs, this.#drainMaxMs)
 					.catch(() => {});
-				throw createTimeoutError('Invalid packet header');
+				throw createTimeoutError('Invalid packet');
 			}
 			this.dataFrameBuffer = frame;
 
