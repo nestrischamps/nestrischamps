@@ -790,4 +790,28 @@ describe('MatchRoom', () => {
 			spy.mockRestore();
 		}
 	});
+
+	it('forwards restartOcr to assigned producer even without a view and validates slot index', async () => {
+		const { user: owner } = makeMockUser('owner', 'owner');
+		const room = new MatchRoom(owner);
+		const p1 = makeMockUser('801', 'alice');
+
+		room.addProducer(p1.user);
+		room.setPlayer(0, '801');
+		p1.conn.sent.length = 0;
+
+		expect(room.last_view).toBeNull();
+		await room.handleAdminMessage(['restartOcr', 0]);
+		expect(p1.conn.sent).toEqual([['restartOcr']]);
+
+		// Unassigned slot is safely a no-op
+		await room.handleAdminMessage(['restartOcr', 1]);
+		expect(p1.conn.sent).toEqual([['restartOcr']]);
+
+		// Out-of-range player index fails assertion (swallowed by handleAdminMessage error log)
+		const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+		await room.handleAdminMessage(['restartOcr', 99]);
+		expect(errSpy).toHaveBeenCalled();
+		errSpy.mockRestore();
+	});
 });

@@ -130,6 +130,11 @@ export class OcrPlayer extends Player {
 			}
 		};
 
+		this.API.restartOcr = () => {
+			this.gameTracker.dumpGame();
+			this.dispatchEvent(new CustomEvent('restart_ocr'));
+		};
+
 		// don't remove this, this.ocrPromise is used by the capture component T_T
 		this.ocrPromise = createOCRInstance(config);
 

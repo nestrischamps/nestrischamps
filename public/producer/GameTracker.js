@@ -51,6 +51,16 @@ export default class GameTracker extends EventTarget {
 		this.palette = Array(10).fill();
 	}
 
+	dumpGame() {
+		this.in_game = false;
+		this.cur_lines = undefined;
+		this.frame_buffer.length = 0;
+		this.score_frame_delay = 0;
+		this.lines_frame_delay = 0;
+		this.piece_frame_delay = 0;
+		this.score_fixer.reset();
+	}
+
 	_getLevelFromLines(lines, ocr_level_digits) {
 		if (lines === null || ocr_level_digits === null) return null;
 		if (!this.transition) return GameTracker.digitsToValue(ocr_level_digits);
