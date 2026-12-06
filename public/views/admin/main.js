@@ -659,7 +659,7 @@ class LivePlayerRow {
 			const isFocused = this.itemFocusPlayer.dataset.focused === 'true';
 			remoteAPI.focusPlayer(isFocused ? null : this.playerIdx);
 		});
-		this.itemPushSeed = this._makeMenuItem('Push Seed (This Console)', () => {
+		this.itemPushSeed = this._makeMenuItem('Push Seed to Player', () => {
 			const hex = this.getSeedForPlayer(this.playerIdx);
 			if (hex) {
 				remoteAPI.setSeed(hex, {
@@ -667,13 +667,13 @@ class LivePlayerRow {
 				});
 			}
 		});
-		this.itemResendTag = this._makeMenuItem('Re-send Player Tag ($51)', () => {
+		this.itemResendTag = this._makeMenuItem('Re-send Player Tag', () => {
 			const tag = slotToPlayerTag(this.playerIdx);
 			if (tag) {
 				remoteAPI.setPlayerTag(this.playerIdx, tag);
 			}
 		});
-		this.itemSendStart = this._makeMenuItem('Send Start Input ($52)', () => {
+		this.itemSendStart = this._makeMenuItem('Send Start Input', () => {
 			remoteAPI.sendInput(this.playerIdx, NES_INPUT_START);
 		});
 
