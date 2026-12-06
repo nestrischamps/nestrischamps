@@ -17,6 +17,7 @@ const VDO_PREVIEW_MS = 30000;
 let connection = null;
 let roomState = null;
 const consoleAcks = new Map();
+const consoleAckTimers = new Map();
 
 const remoteAPI = new Proxy(
 	{},
@@ -262,9 +263,15 @@ function getCaptureSourceLabel(player, producer) {
 		if (proto) return `ED ${caps.protocol.toUpperCase()}`;
 		return 'EverDrive';
 	}
-	if (type === 'gymp2') return 'GymP2';
+	if (type.startsWith('gymp2')) {
+		if (proto === 'v5_slice' || proto === 'v5') return 'GymP2 V5';
+		if (proto) return `GymP2 ${caps.protocol.toUpperCase()}`;
+		return 'GymP2';
+	}
 	if (type === 'ocr') return 'OCR';
-	if (caps.capture_type) return String(caps.capture_type);
+	if (caps.capture_type && type !== 'unknown') {
+		return String(caps.capture_type);
+	}
 	return caps.remote_calibration ? 'OCR' : 'Connected';
 }
 
@@ -655,17 +662,7 @@ class LivePlayerRow {
 		this.itemPushSeed = this._makeMenuItem('Push Seed (This Console)', () => {
 			const hex = this.getSeedForPlayer(this.playerIdx);
 			if (hex) {
-				const topology = getTopology(roomState);
-				const matchIdx =
-					topology === 'dual_match'
-						? this.playerIdx < 2
-							? 0
-							: 1
-						: topology === 'group'
-							? null
-							: 0;
 				remoteAPI.setSeed(hex, {
-					match_idx: matchIdx,
 					player_idx: this.playerIdx,
 				});
 			}
@@ -1231,9 +1228,9 @@ class MatchCard {
 			return Boolean((p.capabilities || prod?.capabilities)?.can_set_seed);
 		});
 		const serverSeed =
-			state.seeds?.matches?.[this.matchIdx] ??
-			state.seeds?.all ??
-			state.last_seed ??
+			state.seeds?.matches?.[this.matchIdx] ||
+			state.seeds?.all ||
+			state.last_seed ||
 			'';
 		this.seedStrip.update({ serverSeed, showPush: anyCanSetSeed });
 
@@ -1656,47 +1653,27 @@ class LiveTabController {
 			topology === 'dual_match'
 				? Math.min(playerCount, 4)
 				: topology === 'single_match'
-					? Math.min(playerCount, Math.max(1, meta.players || 2))
+					? Math.min(
+							playerCount,
+							state.topology_override === 'single_match'
+								? 2
+								: Math.max(1, meta.players || 2)
+						)
 					: playerCount;
 		const benchCount = Math.max(0, playerCount - visibleSlots);
-		const sig = `${topology}:${playerCount}:${visibleSlots}`;
+		const sig =
+			topology === 'group'
+				? `group:${playerCount}`
+				: `${topology}:${visibleSlots}`;
 
 		if (sig !== this.signature) {
 			this.signature = sig;
 			this.dualBar = null;
 			this.matchCards = [];
 			this.groupView = null;
-
-			const benchNotice =
-				benchCount > 0
-					? el(
-							'div',
-							{
-								className:
-									'notification is-dark is-size-7 py-2 px-3 mt-3 is-flex is-align-items-center is-justify-content-space-between',
-								attrs: {
-									'data-testid': 'bench-slots-notice',
-									'style':
-										'border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; gap: 0.75rem',
-								},
-							},
-							el('span', {
-								className: 'has-text-grey-light',
-								text: `${benchCount} additional standby slot${benchCount === 1 ? '' : 's'} not shown by current layout.`,
-							}),
-							(() => {
-								const btn = el('button', {
-									type: 'button',
-									className: 'button is-small is-dark',
-									text: 'Manage in Players',
-								});
-								btn.addEventListener('click', () =>
-									this.onEditPlayer(visibleSlots)
-								);
-								return btn;
-							})()
-						)
-					: null;
+			this.benchWrap = el('div', {
+				attrs: { 'data-testid': 'bench-slots-wrap' },
+			});
 
 			if (topology === 'dual_match') {
 				this.dualBar = new DualMatchActionBar();
@@ -1721,9 +1698,7 @@ class LiveTabController {
 					el('div', { className: 'column is-6-desktop' }, m2.root)
 				);
 
-				const children = [this.dualBar.root, cols];
-				if (benchNotice) children.push(benchNotice);
-				this.container.replaceChildren(...children);
+				this.container.replaceChildren(this.dualBar.root, cols, this.benchWrap);
 			} else if (topology === 'group') {
 				this.groupView = new GroupLiveView(playerCount, {
 					onEditPlayer: this.onEditPlayer,
@@ -1742,11 +1717,48 @@ class LiveTabController {
 					onEditPlayer: this.onEditPlayer,
 				});
 				this.matchCards = [m];
-				const children = [m.root];
-				if (benchNotice) children.push(benchNotice);
 				this.container.replaceChildren(
-					el('div', { className: 'ntc-single-match-wrap' }, ...children)
+					el(
+						'div',
+						{ className: 'ntc-single-match-wrap' },
+						m.root,
+						this.benchWrap
+					)
 				);
+			}
+		}
+
+		if (this.benchWrap) {
+			if (benchCount > 0) {
+				const manageBtn = el('button', {
+					type: 'button',
+					className: 'button is-small is-dark',
+					text: 'Manage in Players',
+				});
+				manageBtn.addEventListener('click', () =>
+					this.onEditPlayer(visibleSlots)
+				);
+				this.benchWrap.replaceChildren(
+					el(
+						'div',
+						{
+							className:
+								'notification is-dark is-size-7 py-2 px-3 mt-3 is-flex is-align-items-center is-justify-content-space-between',
+							attrs: {
+								'data-testid': 'bench-slots-notice',
+								'style':
+									'border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; gap: 0.75rem',
+							},
+						},
+						el('span', {
+							className: 'has-text-grey-light',
+							text: `${benchCount} additional standby slot${benchCount === 1 ? '' : 's'} not shown by current layout.`,
+						}),
+						manageBtn
+					)
+				);
+			} else {
+				this.benchWrap.replaceChildren();
 			}
 		}
 
@@ -1860,6 +1872,16 @@ class PlayerSetupCard {
 			this.debouncedNameSend.cancel();
 			this.debouncedAvatarSend.cancel();
 			remoteAPI.setPlayer(this.idx, this.producerSelect.value);
+		});
+		this.producerSelect.addEventListener('blur', () => {
+			if (roomState?.players?.[this.idx]) {
+				this.lastProducersSig = null;
+				const p = roomState.players[this.idx];
+				const pId = p.id || '';
+				if (this.producerSelect.value !== pId) {
+					this.producerSelect.value = pId;
+				}
+			}
 		});
 
 		const producerField = el(
@@ -2177,6 +2199,9 @@ class PlayerSetupCard {
 			this.vdoBox.classList.add('is-hidden');
 			return;
 		}
+		if (this.vdoLink.href !== info.href) {
+			this.stopVdoPreview();
+		}
 		this.vdoLink.href = info.href;
 		this.vdoLink.textContent = info.label;
 		this.vdoBox.classList.remove('is-hidden');
@@ -2265,16 +2290,19 @@ class PlayerSetupCard {
 
 	update(player, state, producersById, sortedProducers, assignedIds) {
 		const nextPlayerId = player.id || '';
+		const occupantChanged =
+			this.boundPlayerId !== null && this.boundPlayerId !== nextPlayerId;
 		if (nextPlayerId === this.pendingProducerId) {
 			// Server confirmed our own producerSelect change; keep any typing started immediately after selection.
 			this.pendingProducerId = undefined;
-		} else if (
-			this.boundPlayerId !== null &&
-			this.boundPlayerId !== nextPlayerId
-		) {
+		} else if (occupantChanged) {
 			this.pendingProducerId = undefined;
 			this.debouncedNameSend.cancel();
 			this.debouncedAvatarSend.cancel();
+		}
+		if (occupantChanged && this.userFilterInput) {
+			this.userFilterInput.value = '';
+			this._populateUserOptions('');
 		}
 		this.boundPlayerId = nextPlayerId;
 
@@ -2312,10 +2340,10 @@ class PlayerSetupCard {
 		}
 		this.swapSelect.disabled = total < 2;
 
-		// Producer select (sorted alphabetically by login, mark assigned)
-		const prodSig = sortedProducers
+		// Producer select (sorted alphabetically by login, mark assigned elsewhere)
+		const prodSig = `${player.id || ''}>${sortedProducers
 			.map(p => `${p.id}:${p.login}:${assignedIds.get(p.id) || 0}`)
-			.join('|');
+			.join('|')}`;
 		if (
 			prodSig !== this.lastProducersSig &&
 			document.activeElement !== this.producerSelect
@@ -2446,6 +2474,7 @@ class PlayersTabController {
 		if (document.activeElement !== this.autoJoinCheckbox) {
 			this.autoJoinCheckbox.checked = Boolean(state.autojoin);
 		}
+
 		this.slotCountPill.textContent = `${state.players.length} / ${MAX_PLAYERS} slots`;
 		this.addPlayerBtn.disabled = state.players.length >= MAX_PLAYERS;
 
@@ -2665,18 +2694,13 @@ class SettingsTabController {
 
 		this.autoHideBtn = el('button', {
 			type: 'button',
-			className: 'button is-small is-info is-light',
-			text: 'Auto-hide profile cards on next game',
+			className: 'button is-small is-dark',
+			text: 'Auto-hide profile cards on next game: Off',
 			attrs: { 'data-testid': 'settings-autohide-cards' },
 		});
 		this.autoHideBtn.addEventListener('click', () => {
-			remoteAPI.setHideProfileCardOnNextGame(true);
-			this.autoHideBtn.textContent = 'Sent!';
-			this.autoHideBtn.classList.add('is-success');
-			setTimeout(() => {
-				this.autoHideBtn.textContent = 'Auto-hide profile cards on next game';
-				this.autoHideBtn.classList.remove('is-success');
-			}, 1100);
+			const next = !roomState?.hide_profile_card_on_next_game;
+			remoteAPI.setHideProfileCardOnNextGame(next);
 		});
 
 		const diagnosticsCard = el(
@@ -2768,6 +2792,12 @@ class SettingsTabController {
 		if (document.activeElement !== this.autoJoinCheckbox) {
 			this.autoJoinCheckbox.checked = Boolean(state.autojoin);
 		}
+
+		const autoHideOn = Boolean(state.hide_profile_card_on_next_game);
+		this.autoHideBtn.textContent = `Auto-hide profile cards on next game: ${autoHideOn ? 'On' : 'Off'}`;
+		this.autoHideBtn.className = autoHideOn
+			? 'button is-small is-info'
+			: 'button is-small is-dark';
 
 		this.diagLayout.textContent = vm.layout || 'None';
 		this.diagTopology.textContent = vm.topology || getTopology(state);
@@ -2932,13 +2962,17 @@ function setActiveTab(tabName) {
 	});
 }
 
-function showConnectionBanner(kind, message) {
+function showConnectionBanner(kind, message, { allowReconnect = true } = {}) {
 	const banner = document.getElementById('connection_banner');
 	const textEl = document.getElementById('connection_banner_text');
+	const reconnectBtn = document.getElementById('reconnect_btn');
 	if (!banner || !textEl) return;
 
 	banner.className = `notification mb-4 ${kind}`;
 	textEl.textContent = message;
+	if (reconnectBtn) {
+		reconnectBtn.classList.toggle('is-hidden', !allowReconnect);
+	}
 }
 
 function hideConnectionBanner() {
@@ -3038,7 +3072,7 @@ function bootstrapApp() {
 				: reason === 'forbidden'
 					? 'Access forbidden: only the room owner can open Match Admin.'
 					: `Disconnected from room (${reason || 'kicked'}).`;
-		showConnectionBanner('is-danger', message);
+		showConnectionBanner('is-danger', message, { allowReconnect: false });
 	};
 
 	connection.onMessage = message => {
@@ -3075,6 +3109,10 @@ function bootstrapApp() {
 			case 'consoleAck': {
 				const [pIdx, cmd, result] = args;
 				if (pIdx !== null && pIdx !== undefined) {
+					if (consoleAckTimers.has(pIdx)) {
+						clearTimeout(consoleAckTimers.get(pIdx));
+						consoleAckTimers.delete(pIdx);
+					}
 					consoleAcks.set(pIdx, {
 						cmd,
 						playerId: roomState?.players?.[pIdx]?.id || null,
@@ -3086,6 +3124,16 @@ function bootstrapApp() {
 						roomState.players[pIdx].last_seed_status = result.ok
 							? 'ok'
 							: 'failed';
+					} else if (cmd !== 'setSeed') {
+						const t = setTimeout(() => {
+							consoleAckTimers.delete(pIdx);
+							const cur = consoleAcks.get(pIdx);
+							if (cur && cur.cmd === cmd) {
+								consoleAcks.delete(pIdx);
+								if (roomState) renderAll(roomState);
+							}
+						}, 8100);
+						consoleAckTimers.set(pIdx, t);
 					}
 				}
 				if (roomState) {

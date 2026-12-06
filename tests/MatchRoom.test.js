@@ -425,7 +425,7 @@ describe('MatchRoom', () => {
 		expect(p1.conn.sent).toContainEqual(['makePlayer', 1, view.meta]);
 		expect(view.sent).toContainEqual(['setId', 0, 'u2']);
 		expect(view.sent).toContainEqual(['setId', 1, 'u1']);
-		expect(view.sent).toContainEqual(['setCameraState', 0, { mirror: false }]);
+		expect(view.sent).toContainEqual(['setCameraState', 0, { mirror: 0 }]);
 		expect(view.sent).toContainEqual(['setReady', 0, false]);
 	});
 
@@ -454,7 +454,7 @@ describe('MatchRoom', () => {
 		room.setPlayer(0, 'u2');
 		expect(room.state.players[0].last_seed).toBeNull();
 		expect(room.state.players[0].last_seed_status).toBeNull();
-		expect(room.state.players[0].camera).toEqual({ mirror: false });
+		expect(room.state.players[0].camera).toEqual({ mirror: 0 });
 
 		// Untrusted producer cannot inject privileged admin/view commands
 		view.sent.length = 0;
@@ -663,6 +663,131 @@ describe('MatchRoom', () => {
 			expect(room.last_view).toBeNull();
 		} finally {
 			wsConn.doClose();
+		}
+	});
+
+	it('resolves compact2to4 unprefixed players query param cleanly', () => {
+		expect(getLayoutCapabilities('compact2to4', { players: '4' })).toEqual({
+			layout: 'compact2to4',
+			topology: 'group',
+			players: 4,
+			concurrent_2_matches: false,
+			supports_runways: false,
+			supports_focus: false,
+			supports_hearts: true,
+			custom_curtain: false,
+		});
+	});
+
+	it('restores WebRTC primary view and restarts makePlayer on primary close, ignores stale consoleAck, and cleans up on_behalf_of_user', async () => {
+		const scene1 = new MockConnection('s1', owner, {
+			_layout: 'ctwc23',
+			match: 'both',
+		});
+		const scene2 = new MockConnection('s2', owner, {
+			_layout: 'ctwc23',
+			match: '0',
+		});
+		const p1 = makeMockUser('701', 'ed1');
+		const p2 = makeMockUser('702', 'ed2');
+		const unassigned = makeMockUser('799', 'spectator_prod');
+
+		p1.conn.emit('message', [
+			'setCapabilities',
+			{ capture_type: 'everdrive', protocol: 'v5_slice', can_set_seed: true },
+		]);
+		p2.conn.emit('message', [
+			'setCapabilities',
+			{ capture_type: 'everdrive', protocol: 'v5_slice', can_set_seed: true },
+		]);
+
+		room.addView(scene1, true);
+		room.addView(scene2, true);
+		room.addProducer(p1.user);
+		room.addProducer(p2.user);
+		room.addProducer(unassigned.user);
+		room.setPlayer(0, '701');
+		room.setPlayer(1, '702');
+
+		// Closing Scene 2 must promote Scene 1 with setPrimaryView, setPeerId, setViewPeerId, and makePlayer
+		scene1.sent.length = 0;
+		p1.conn.sent.length = 0;
+		p2.conn.sent.length = 0;
+		scene2.emit('close');
+		expect(room.last_view).toBe(scene1);
+		expect(scene1.sent).toContainEqual(['setPrimaryView']);
+		expect(scene1.sent).toContainEqual(['setPeerId', 0, 'peer_701']);
+		expect(p1.conn.sent).toContainEqual(['setViewPeerId', 's1']);
+		expect(p1.conn.sent).toContainEqual(['makePlayer', 0, scene1.meta]);
+		expect(p2.conn.sent).toContainEqual(['makePlayer', 1, scene1.meta]);
+
+		// Stale & unassigned consoleAck handling + error priority across multiple players
+		adminConn.sent.length = 0;
+		adminConn.emit('message', ['setSeed', 'BBBBBB', 0]);
+		expect(room.state.players[0].last_seed).toBe('BBBBBB');
+		expect(room.state.players[0].last_seed_status).toBe('pending');
+		expect(room.state.last_seed_status).toBe('pending');
+
+		// Unassigned producer consoleAck must be completely ignored
+		room.handleProducerMessage(unassigned.user, [
+			'consoleAck',
+			'setSeed',
+			{ ok: false, seed: 'DEADBF' },
+		]);
+		expect(room.state.last_seed_status).toBe('pending');
+
+		// Stale ack for older seed AAAAAA must not overwrite active pending BBBBBB
+		room.handleProducerMessage(p1.user, [
+			'consoleAck',
+			'setSeed',
+			{ ok: true, seed: 'AAAAAA' },
+		]);
+		expect(room.state.players[0].last_seed).toBe('BBBBBB');
+		expect(room.state.players[0].last_seed_status).toBe('pending');
+
+		// p1 ok + p2 error -> aggregate last_seed_status stays error
+		room.handleProducerMessage(p1.user, [
+			'consoleAck',
+			'setSeed',
+			{ ok: true, seed: 'BBBBBB' },
+		]);
+		expect(room.state.last_seed_status).toBe('pending');
+		room.handleProducerMessage(p2.user, [
+			'consoleAck',
+			'setSeed',
+			{ ok: false, seed: 'BBBBBB' },
+		]);
+		expect(room.state.last_seed_status).toBe('error');
+
+		// Unassigning clears on_behalf_of_user; null avatar doesn't wipe existing avatar; concurrent removePlayer is safe
+		p1.user.on_behalf_of_user = { id: '2001', display_name: 'Guest' };
+		room.state.players[0].on_behalf_of_user = '2001';
+		room.state.players[0].profile_image_url = 'https://example.com/keep.png';
+		room.setPlayer(0, '');
+		expect(p1.user.on_behalf_of_user).toBeUndefined();
+
+		const spy = jest
+			.spyOn(UserDAO, 'getUserById')
+			.mockImplementation(async id => {
+				if (String(id) === '2002') {
+					return {
+						id: '2002',
+						login: 'null_avatar_user',
+						display_name: 'No Avatar',
+						country_code: 'US',
+						profile_image_url: null,
+					};
+				}
+				return null;
+			});
+		try {
+			room.state.players[0].profile_image_url = 'https://example.com/keep.png';
+			await room.handleAdminMessage(['setPlayerOnBehalfOfUser', 0, '2002']);
+			expect(room.state.players[0].profile_image_url).toBe(
+				'https://example.com/keep.png'
+			);
+		} finally {
+			spy.mockRestore();
 		}
 	});
 });

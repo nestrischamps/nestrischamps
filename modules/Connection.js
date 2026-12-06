@@ -89,8 +89,9 @@ class Connection extends EventEmitter {
 
 	ping() {
 		if (this._closed) return;
+		this.ping_to = clearTimeout(this.ping_to);
 		if (this.is_alive === false) {
-			this._onClose(1001, 'ping_timeout');
+			this.doClose(1001, 'ping_timeout');
 			this.socket?.terminate?.();
 			return;
 		}
@@ -106,8 +107,22 @@ class Connection extends EventEmitter {
 		// Disable ping
 		this.ping_to = clearTimeout(this.ping_to);
 
-		// Render socket "harmless"
-		this.socket?.removeAllListeners?.();
+		// Render socket "harmless" while keeping an error handler attached until close completes
+		if (this.socket) {
+			const off = this.socket.off
+				? this.socket.off.bind(this.socket)
+				: this.socket.removeListener?.bind(this.socket);
+			if (off) {
+				off('message', this._onMessage);
+				off('error', this._onError);
+				off('ping', this._onHeartBeat);
+				off('pong', this._onHeartBeat);
+				off('close', this._onClose);
+			} else {
+				this.socket.removeAllListeners?.();
+			}
+			this.socket.on?.('error', _.noop);
+		}
 
 		// Artifical close event for clients to cleanup
 		this.emit('close', code, reason);

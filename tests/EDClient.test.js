@@ -1925,4 +1925,158 @@ describe('EDClient', () => {
 		await client.stop();
 		await startPromise;
 	});
+
+	it('rejects deferred cooldown commands on stop without re-queueing them across reconnect', async () => {
+		let frameSeq = 0;
+		const fifoWrites = [];
+		let resolveInputGate;
+		const inputGate = new Promise(r => {
+			resolveInputGate = r;
+		});
+		let resolveInputEntered;
+		const inputEntered = new Promise(r => {
+			resolveInputEntered = r;
+		});
+
+		const { port } = createMockPort({
+			onWrite: async (cmd, rx) => {
+				if (cmd[2] === 0x10) {
+					rx.push(EVERDRIVE_TAIL);
+				} else if (cmd[2] === 0x40) {
+					rx.push(new Uint8Array([0x5a, 0x06, 0x17, 0x00]));
+				} else if (cmd[2] === 0x1a) {
+					const sub = cmd[13];
+					if (sub === 0x50 || sub === 0x51 || sub === 0x52) {
+						fifoWrites.push(Array.from(cmd.slice(13)));
+						if (sub === 0x52) {
+							resolveInputEntered();
+							await inputGate;
+						}
+						return;
+					}
+					if (sub === 0x43) {
+						setTimeout(() => {
+							try {
+								rx.push(makeV5SliceFrame(++frameSeq));
+							} catch {}
+						}, 4);
+					}
+				}
+			},
+		});
+
+		const client = new EDClient(60, {
+			deviceId: 'everdrive',
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			verifyTimeoutMs: 30,
+			infoTimeoutMs: 25,
+			v5ProbeTimeoutMs: 20,
+			frameTimeoutMs: 30,
+			drainIdleMs: 3,
+			drainMaxMs: 6,
+			retryDelayMs: 4,
+		});
+
+		const firstFrame = new Promise(resolve => {
+			client.addEventListener('frame', () => resolve(), { once: true });
+		});
+		const startPromise = client.start();
+		await firstFrame;
+
+		// Put 'seed' on cooldown first
+		await expect(client.sendSeed('111111')).resolves.toEqual({ ok: true });
+		// Queue deferred cooldown 'seed' BEFORE 'input' so #drainCommandQueue moves it into local `deferred` before pausing on 'input'
+		const pDeferredSeed = client.sendSeed('222222');
+		const pInput = client.sendInput(0x10);
+		await inputEntered;
+
+		// Calling stop() while input write is still paused in flight -> attach catch first, release gate, both stop cleanly and deferred seed must NOT survive
+		const deferredErr = pDeferredSeed.catch(err => err);
+		const stopPromise = client.stop();
+		resolveInputGate();
+		const settledErr = await deferredErr;
+		expect(settledErr).toBeInstanceOf(Error);
+		expect(settledErr.message).toMatch(/Disconnected/);
+		await expect(pInput).resolves.toEqual({ ok: true });
+		await stopPromise;
+		await startPromise;
+		expect(fifoWrites.map(b => b[1])).toEqual([0x11, 0x10]);
+	});
+
+	it('disables console capabilities during ETIMEDOUT re-probe / menu_detected and re-enables them when v5_slice frames resume', async () => {
+		let frameSeq = 0;
+		let dropFrames = false;
+		let inMenu = false;
+
+		const { port } = createMockPort({
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) {
+					rx.push(EVERDRIVE_TAIL);
+				} else if (cmd[2] === 0x40) {
+					rx.push(new Uint8Array([0x5a, 0x06, 0x17, 0x00]));
+				} else if (cmd[2] === 0x1a) {
+					if (cmd.length === 15 && cmd[13] === 0x2a && cmd[14] === 0x74) {
+						if (inMenu) {
+							rx.push(new Uint8Array([0x6b]));
+						}
+					} else if (cmd[13] === 0x43) {
+						if (!dropFrames && !inMenu) {
+							rx.push(makeV5SliceFrame(++frameSeq));
+						}
+					}
+				}
+			},
+		});
+
+		const client = new EDClient(60, {
+			deviceId: 'everdrive',
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			verifyTimeoutMs: 30,
+			infoTimeoutMs: 25,
+			v5ProbeTimeoutMs: 15,
+			frameTimeoutMs: 25,
+			drainIdleMs: 3,
+			drainMaxMs: 6,
+			retryDelayMs: 4,
+		});
+
+		const capHistory = [];
+		client.addEventListener('capabilities_changed', e =>
+			capHistory.push(e.detail)
+		);
+
+		const firstFrame = new Promise(resolve => {
+			client.addEventListener('frame', () => resolve(), { once: true });
+		});
+		const startPromise = client.start();
+		await firstFrame;
+		expect(client.getCapabilities().can_set_seed).toBe(true);
+
+		const enteredMenu = new Promise(resolve => {
+			client.addEventListener('menu_detected', () => resolve(), { once: true });
+		});
+		dropFrames = true;
+		inMenu = true;
+		await enteredMenu;
+
+		expect(client.getCapabilities().can_set_seed).toBe(false);
+		expect(capHistory.some(c => c.can_set_seed === false)).toBe(true);
+		await expect(client.sendSeed('123456')).rejects.toThrow(/v5_slice/);
+
+		const resumedFrame = new Promise(resolve => {
+			client.addEventListener('frame', () => resolve(), { once: true });
+		});
+		dropFrames = false;
+		inMenu = false;
+		await resumedFrame;
+
+		expect(client.getCapabilities().can_set_seed).toBe(true);
+
+		await client.stop();
+		await startPromise;
+	});
 });

@@ -45,7 +45,8 @@ export class EverdrivePlayer extends Player {
 				if (!this.edClient) {
 					throw new Error('EverDrive client not attached');
 				}
-				await this.edClient.sendSeed(seedHex);
+				const res = await this.edClient.sendSeed(seedHex);
+				if (res?.coalesced) return;
 				this.send(['consoleAck', 'setSeed', { ok: true, seed: seedHex }]);
 			} catch (err) {
 				this.send([
@@ -61,7 +62,8 @@ export class EverdrivePlayer extends Player {
 				if (!this.edClient) {
 					throw new Error('EverDrive client not attached');
 				}
-				await this.edClient.sendPlayerTag(tag);
+				const res = await this.edClient.sendPlayerTag(tag);
+				if (res?.coalesced) return;
 				this.send(['consoleAck', 'setPlayerTag', { ok: true, tag }]);
 			} catch (err) {
 				this.send([
@@ -99,6 +101,10 @@ export class EverdrivePlayer extends Player {
 				this.#syncAutoPlayerTag();
 			}
 		);
+
+		this.edClient?.addEventListener('reset', () => {
+			this.#lastPushedTag = null;
+		});
 
 		this.connect();
 	}

@@ -294,6 +294,7 @@ export default function init(server, wss) {
 				const target_user = await UserDAO.getUserByLogin(
 					request.tetris.producer.target_user_login
 				);
+				if (ws.readyState !== 1) return;
 				user.setProducerConnection(connection, {
 					match: true,
 					target_user,

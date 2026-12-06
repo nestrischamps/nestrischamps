@@ -90,6 +90,7 @@ export function startRemoteCalibration({
 	let dataConnection = null;
 	let driver = null;
 	let ocr = null;
+	let saveCloseTimer = null;
 	let cleanedUp = false;
 
 	const onModalCancel = event => {
@@ -100,6 +101,11 @@ export function startRemoteCalibration({
 	const clearAll = () => {
 		if (cleanedUp) return;
 		cleanedUp = true;
+
+		if (saveCloseTimer) {
+			clearTimeout(saveCloseTimer);
+			saveCloseTimer = null;
+		}
 
 		if (activeCleanup === clearAll) {
 			activeCleanup = null;
@@ -183,8 +189,10 @@ export function startRemoteCalibration({
 
 		closeOnly?.addEventListener('click', clearAll);
 		saveAndClose?.addEventListener('click', () => {
+			if (saveAndClose) saveAndClose.disabled = true;
 			saveConfig();
-			clearAll();
+			// Brief delay so the WebRTC DataChannel can flush { config } before closing
+			saveCloseTimer = setTimeout(clearAll, 150);
 		});
 
 		const calibration = doc.getElementById('calibration');
@@ -226,7 +234,31 @@ export function startRemoteCalibration({
 			dc.on('error', err => {
 				console.error('Admin data connection error:', err);
 			});
-			dc.on('close', clearAll);
+			dc.on('close', () => {
+				if (dataConnection === dc) {
+					clearAll();
+				}
+			});
+
+			// Buffer frames immediately so frame #1 arriving during async OCR init is never dropped
+			let pendingImg = null;
+			let drawFrame = null;
+
+			dc.on('data', async data => {
+				if (cleanedUp || dataConnection !== dc || !data?.img) return;
+
+				progress.waitingForFrame.status = true;
+				updateModal();
+				if (modal.open) {
+					modal.close();
+				}
+
+				if (!drawFrame) {
+					pendingImg = data.img;
+					return;
+				}
+				await drawFrame(data.img);
+			});
 
 			const { config, video } = dc.metadata;
 
@@ -251,18 +283,9 @@ export function startRemoteCalibration({
 
 			const srcCtx = srcCanvas.getContext('2d');
 
-			// Receive new frames (very low frame rate)
-			dc.on('data', async data => {
-				if (cleanedUp || dataConnection !== dc || !data?.img) return;
-
-				progress.waitingForFrame.status = true;
-				updateModal();
-				if (modal.open) {
-					modal.close();
-				}
-
+			drawFrame = async imgData => {
 				try {
-					const blob = new Blob([data.img]);
+					const blob = new Blob([imgData]);
 					const bitmap = await createImageBitmap(blob);
 					try {
 						if (!cleanedUp && dataConnection === dc) {
@@ -274,7 +297,11 @@ export function startRemoteCalibration({
 				} catch (err) {
 					console.error('Remote calibration frame decode failed:', err);
 				}
-			});
+			};
+
+			if (pendingImg) {
+				await drawFrame(pendingImg);
+			}
 
 			const stream = srcCanvas.captureStream(10);
 

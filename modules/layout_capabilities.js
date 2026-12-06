@@ -97,7 +97,9 @@ function parseMetaBoolean(value) {
  */
 export function getLayoutCapabilities(layoutName, viewMeta = {}) {
 	const layout = layoutName ?? viewMeta?._layout ?? null;
-	const metaPlayers = parsePositiveIntPlayers(viewMeta?._players);
+	const metaPlayers = parsePositiveIntPlayers(
+		viewMeta?._players ?? viewMeta?.players
+	);
 	const metaConcurrent2Matches = parseMetaBoolean(
 		viewMeta?._concurrent_2_matches
 	);

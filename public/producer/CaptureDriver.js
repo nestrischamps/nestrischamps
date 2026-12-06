@@ -137,6 +137,7 @@ export class CaptureDriver extends EventTarget {
 		this.#stopFrameCapture();
 
 		await this.#updateCaptureDetails();
+		if (this.#destroyed) return;
 
 		console.log(
 			`#startFrameCapture: ${JSON.stringify(

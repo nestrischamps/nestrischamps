@@ -584,15 +584,21 @@ export default class EDClient extends EventTarget {
 		const isGymP2 =
 			this.#profile.id === 'gymp2_usb' || this.#profile.id === 'gymp2_bt';
 		const connected = Boolean(this.everdrive);
+		const commandReady =
+			connected &&
+			isSlice &&
+			!this.#needsProtocolProbe &&
+			!this.#menuDetected &&
+			(isEverdrive || isGymP2);
 
 		return {
 			capture_type: this.#profile.id,
 			protocol: connected ? this.#activeProtocol : null,
 			firmware_gen: this.#captureDetails?.firmwareGen ?? null,
 			remote_calibration: false,
-			can_set_seed: connected && isSlice && (isEverdrive || isGymP2),
-			can_set_player_tag: connected && isSlice && (isEverdrive || isGymP2),
-			can_send_input: connected && isSlice && (isEverdrive || isGymP2),
+			can_set_seed: commandReady,
+			can_set_player_tag: commandReady,
+			can_send_input: commandReady,
 		};
 	}
 
@@ -723,7 +729,32 @@ export default class EDClient extends EventTarget {
 			}
 		} finally {
 			if (deferred.length > 0) {
-				this.#commandQueue.unshift(...deferred);
+				if (
+					!this.everdrive ||
+					!this.#running ||
+					this.#activeProtocol !== 'v5_slice'
+				) {
+					const err = new Error(
+						!this.everdrive || !this.#running
+							? 'Disconnected'
+							: 'Console commands require v5_slice protocol'
+					);
+					for (const entry of deferred) {
+						entry.reject(err);
+					}
+				} else {
+					for (let i = deferred.length - 1; i >= 0; i--) {
+						const entry = deferred[i];
+						if (
+							COALESCE_COMMAND_TYPES.has(entry.type) &&
+							this.#commandQueue.some(q => q.type === entry.type)
+						) {
+							entry.resolve({ ok: true, coalesced: true });
+						} else {
+							this.#commandQueue.unshift(entry);
+						}
+					}
+				}
 			}
 		}
 	}
@@ -769,6 +800,7 @@ export default class EDClient extends EventTarget {
 						this.dispatchEvent(new CustomEvent('reset'));
 						if (this.#configuredProtocol === 'auto') {
 							this.#needsProtocolProbe = true;
+							this.#emitCapabilitiesIfChanged();
 						}
 						await this.everdrive.byteReader
 							.drain(this.#drainIdleMs, this.#drainMaxMs)
@@ -822,6 +854,11 @@ export default class EDClient extends EventTarget {
 		if (!conn) return;
 		this.everdrive = null;
 		this.#menuDetected = false;
+		this.#needsProtocolProbe = false;
+		this.#activeProtocol =
+			this.#configuredProtocol in PROTOCOL_SPECS
+				? this.#configuredProtocol
+				: 'v1';
 		this.#lastSentAt.clear();
 		this.#rejectPendingCommands(new Error('Disconnected'));
 		this.#emitCapabilitiesIfChanged();
@@ -996,8 +1033,9 @@ export default class EDClient extends EventTarget {
 				protocolName
 			);
 			if (frame) {
-				this.#setActiveProtocol(protocolName);
 				this.#needsProtocolProbe = false;
+				this.#menuDetected = false;
+				this.#setActiveProtocol(protocolName);
 				return frame;
 			}
 		}
@@ -1007,6 +1045,7 @@ export default class EDClient extends EventTarget {
 			if (inMenu) {
 				if (!this.#menuDetected) {
 					this.#menuDetected = true;
+					if (this.everdrive) this.#emitCapabilitiesIfChanged();
 					this.dispatchEvent(
 						new CustomEvent('menu_detected', {
 							detail: { captureDetails: this.#captureDetails },
@@ -1015,6 +1054,7 @@ export default class EDClient extends EventTarget {
 				}
 			} else if (this.#menuDetected) {
 				this.#menuDetected = false;
+				if (this.everdrive) this.#emitCapabilitiesIfChanged();
 				this.dispatchEvent(
 					new CustomEvent('menu_left', {
 						detail: { captureDetails: this.#captureDetails },
@@ -1024,6 +1064,7 @@ export default class EDClient extends EventTarget {
 		}
 
 		this.#needsProtocolProbe = true;
+		if (this.everdrive) this.#emitCapabilitiesIfChanged();
 		return null;
 	}
 

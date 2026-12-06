@@ -298,6 +298,10 @@ class TetrisCompetitionAPI {
 		this.setSecondary?.();
 	}
 
+	setPrimaryView() {
+		this.setPrimary?.();
+	}
+
 	setMatch() {
 		// Implemented conditionally in competition layouts
 	}
@@ -404,6 +408,12 @@ export class Competition {
 					this.peer.destroy();
 					this.peer = null;
 				}
+			};
+
+			this.API.setPrimary = () => {
+				if (!this.is_secondary) return;
+				this.is_secondary = false;
+				this.connection.onInit();
 			};
 
 			this.connection.onInit = () => {
