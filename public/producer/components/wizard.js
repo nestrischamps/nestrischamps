@@ -217,7 +217,7 @@ const MARKUP = html`
 				<ol>
 					<li>
 						Download the BPS patch:
-						<a href="/producer/ed2ntc261205.bps" download>ed2ntc261205.bps</a>.
+						<a href="/producer/ed2ntc261206.bps" download>ed2ntc261206.bps</a>.
 					</li>
 					<li>
 						Patch a clean NTSC NES Tetris ROM at

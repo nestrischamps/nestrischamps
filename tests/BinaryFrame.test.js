@@ -414,7 +414,7 @@ describe('BinaryFrame', () => {
 					is_pal: true,
 					is_invisible: true,
 					no_next_piece: true,
-					reserved_flag: true,
+					is_ready: true,
 					gameMode: GAME_MODE.PLAY,
 					gameModeState: GAME_MODE_STATE.PLAYING,
 					playState: PLAY_STATE.ACTIVE,
@@ -462,7 +462,7 @@ describe('BinaryFrame', () => {
 			expect(parsed.memory.is_pal).toBe(true);
 			expect(parsed.memory.is_invisible).toBe(true);
 			expect(parsed.memory.no_next_piece).toBe(true);
-			expect(parsed.memory.reserved_flag).toBe(true);
+			expect(parsed.memory.is_ready).toBe(true);
 			expect(parsed.memory.gameMode).toBe(GAME_MODE.PLAY);
 			expect(parsed.memory.gameModeState).toBe(GAME_MODE_STATE.PLAYING);
 			expect(parsed.memory.playState).toBe(PLAY_STATE.ACTIVE);

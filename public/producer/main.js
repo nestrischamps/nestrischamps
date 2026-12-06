@@ -27,6 +27,9 @@ function initEverDriveCapture(config) {
 	edClient.addEventListener('frame', event => {
 		player.processFrame(event.detail.data);
 	});
+	edClient.addEventListener('reset', () => {
+		player.resetCaptureState();
+	});
 
 	capture.setDriver(edClient);
 	capture.setPlayer(player);

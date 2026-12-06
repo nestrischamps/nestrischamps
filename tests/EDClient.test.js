@@ -1,17 +1,21 @@
 import { describe, it, expect, jest } from '@jest/globals';
 import EDClient, {
+	EVERDRIVE_CMD,
 	SerialByteReader,
 	SERIAL_DEVICE_PROFILES,
 	SPP_SERVICE_CLASS_ID,
+	createFIFOCommand,
 	getSerialPort,
 	isSerialDeviceId,
 } from '../public/producer/EDClient.js';
 
 const GAME_FRAME_SIZE = 237;
 const GAME_V5_FRAME_SIZE = 75;
-const GAME_V5_RAW_FRAME_SIZE = 225;
+const GAME_V5_SLICE_FRAME_SIZE = 52;
 const GAME_FRAME_TAIL = [0xaa, 0xaa];
 const GAME_V5_FRAME_TAIL = [0x55, 0xaa];
+const GAME_V5_SLICE_HEADER = [0xa5, 0x5a];
+const GAME_V5_SLICE_TAIL = [0x5a, 0xa5];
 const EVERDRIVE_TAIL = [0x00, 0xa5];
 
 function makeFrame(frameCounter, fill = 0x11) {
@@ -36,8 +40,16 @@ function makeV5Frame(frameCounter, fill = 0x11) {
 	return makeV5Packet(frameCounter, GAME_V5_FRAME_SIZE, fill);
 }
 
-function makeV5RawFrame(frameCounter, fill = 0xef) {
-	return makeV5Packet(frameCounter, GAME_V5_RAW_FRAME_SIZE, fill);
+function makeV5SliceFrame(frameCounter, fill = 0x00) {
+	const buf = new Uint8Array(GAME_V5_SLICE_FRAME_SIZE).fill(fill);
+	buf[0] = GAME_V5_SLICE_HEADER[0];
+	buf[1] = GAME_V5_SLICE_HEADER[1];
+	buf[2] = frameCounter & 0xff;
+	buf[3] = (frameCounter >> 8) & 0xff;
+	buf[8] = 0; // STATE
+	buf[GAME_V5_SLICE_FRAME_SIZE - 2] = GAME_V5_SLICE_TAIL[0];
+	buf[GAME_V5_SLICE_FRAME_SIZE - 1] = GAME_V5_SLICE_TAIL[1];
+	return buf;
 }
 
 function concatBytes(...arrays) {
@@ -841,7 +853,7 @@ describe('EDClient', () => {
 		await client.stop();
 	});
 
-	it('auto-negotiates 75-byte 0x44 V5 protocol for GymP2, buffers initial probed frame, and tracks rollover', async () => {
+	it('auto-negotiates 75-byte 0x44 V5 protocol fallback for GymP2 when 0x43 is unsupported, buffers initial probed frame, and tracks rollover', async () => {
 		const counters = [0xffff, 0x0000, 0x0002];
 		let v5Idx = 0;
 		const seenFifoCommands = [];
@@ -869,7 +881,7 @@ describe('EDClient', () => {
 			serial: null,
 			verifyTimeoutMs: 40,
 			infoTimeoutMs: 15,
-			v5ProbeTimeoutMs: 40,
+			v5ProbeTimeoutMs: 25,
 			frameTimeoutMs: 50,
 			drainIdleMs: 5,
 			drainMaxMs: 10,
@@ -888,7 +900,7 @@ describe('EDClient', () => {
 		await client.stop();
 		await startPromise;
 
-		expect(seenFifoCommands).toEqual([0x44, 0x44, 0x44]);
+		expect(seenFifoCommands).toEqual([0x43, 0x44, 0x44, 0x44]);
 		expect(frames[0].data).toHaveLength(GAME_V5_FRAME_SIZE);
 		expect(frames[0].captureDetails.protocol).toBe('v5');
 		expect(frames[0].skipped).toBe(0);
@@ -896,9 +908,148 @@ describe('EDClient', () => {
 		expect(frames[2].skipped).toBe(1);
 	});
 
-	it('auto-negotiates 225-byte 0x45 V5_RAW protocol for EverDrive, buffers initial probed frame, and tracks rollover', async () => {
-		const counters = [0xffff, 0x0000, 0x0005];
-		let v5Idx = 0;
+	it('auto-negotiates 52-byte 0x43 V5_SLICE protocol for EverDrive and GymP2, buffers initial probed frame, and tracks rollover', async () => {
+		for (const deviceId of ['everdrive', 'gymp2_usb']) {
+			const counters = [0xffff, 0x0000, 0x0005];
+			let v5Idx = 0;
+			const seenFifoCommands = [];
+
+			const { port } = createMockPort({
+				onWrite: (cmd, rx) => {
+					if (cmd[2] === 0x10) {
+						rx.push(EVERDRIVE_TAIL);
+					} else if (cmd[2] === 0x1a) {
+						seenFifoCommands.push(cmd[13]);
+						if (cmd[13] === 0x43) {
+							const fc = counters[v5Idx++];
+							if (fc !== undefined) {
+								rx.push(makeV5SliceFrame(fc));
+							}
+						}
+					}
+				},
+			});
+
+			const client = new EDClient(60, {
+				deviceId,
+				autoStart: false,
+				getPort: async () => port,
+				serial: null,
+				verifyTimeoutMs: 40,
+				infoTimeoutMs: 15,
+				v5ProbeTimeoutMs: 40,
+				frameTimeoutMs: 50,
+				drainIdleMs: 5,
+				drainMaxMs: 10,
+			});
+
+			const resetEvents = [];
+			client.addEventListener('reset', e => resetEvents.push(e.detail));
+
+			const frames = [];
+			const done = new Promise(resolve => {
+				client.addEventListener('frame', e => {
+					frames.push(e.detail);
+					if (frames.length === 3) resolve();
+				});
+			});
+
+			const startPromise = client.start();
+			await done;
+			await client.stop();
+			await startPromise;
+
+			expect(seenFifoCommands).toEqual([0x43, 0x43, 0x43]);
+			expect(frames[0].data).toHaveLength(GAME_V5_SLICE_FRAME_SIZE);
+			expect(frames[0].captureDetails.protocol).toBe('v5_slice');
+			expect(frames[0].skipped).toBe(0);
+			expect(frames[1].skipped).toBe(0);
+			expect(frames[2].skipped).toBe(4);
+			// Reset emitted on protocol switch to v5_slice and on stop() cleanup
+			expect(resetEvents.length).toBeGreaterThanOrEqual(2);
+			expect(resetEvents[0]).toEqual({ protocol: 'v5_slice' });
+		}
+	});
+
+	it('auto-negotiates 0x43 -> 0x44 -> 0x42 fallback order for GymP2 and 0x43 -> 0x42 for EverDrive', async () => {
+		const seenGymP2 = [];
+		const { port: gymp2Port } = createMockPort({
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) {
+					rx.push(EVERDRIVE_TAIL);
+				} else if (cmd[2] === 0x1a) {
+					seenGymP2.push(cmd[13]);
+					if (cmd[13] === 0x42) {
+						rx.push(makeFrame(1));
+					}
+				}
+			},
+		});
+
+		const gymp2Client = new EDClient(60, {
+			deviceId: 'gymp2_bt',
+			autoStart: false,
+			getPort: async () => gymp2Port,
+			serial: null,
+			verifyTimeoutMs: 30,
+			infoTimeoutMs: 10,
+			v5ProbeTimeoutMs: 15,
+			frameTimeoutMs: 40,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+		});
+
+		const gymp2Frame = await new Promise(resolve => {
+			gymp2Client.addEventListener('frame', e => resolve(e.detail), {
+				once: true,
+			});
+			gymp2Client.start();
+		});
+		await gymp2Client.stop();
+
+		expect(seenGymP2.slice(0, 3)).toEqual([0x43, 0x44, 0x42]);
+		expect(gymp2Frame.captureDetails.protocol).toBe('v1');
+
+		const seenEd = [];
+		const { port: edPort } = createMockPort({
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) {
+					rx.push(EVERDRIVE_TAIL);
+				} else if (cmd[2] === 0x1a) {
+					seenEd.push(cmd[13]);
+					if (cmd[13] === 0x42) {
+						rx.push(makeFrame(2));
+					}
+				}
+			},
+		});
+
+		const edClient = new EDClient(60, {
+			deviceId: 'everdrive',
+			autoStart: false,
+			getPort: async () => edPort,
+			serial: null,
+			verifyTimeoutMs: 30,
+			v5ProbeTimeoutMs: 15,
+			frameTimeoutMs: 40,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+		});
+
+		const edFrame = await new Promise(resolve => {
+			edClient.addEventListener('frame', e => resolve(e.detail), {
+				once: true,
+			});
+			edClient.start();
+		});
+		await edClient.stop();
+
+		expect(seenEd.slice(0, 2)).toEqual([0x43, 0x42]);
+		expect(edFrame.captureDetails.protocol).toBe('v1');
+	});
+
+	it('rejects 0x43 packets with invalid header during probe and active streaming', async () => {
+		let reqIndex = 0;
 		const seenFifoCommands = [];
 
 		const { port } = createMockPort({
@@ -907,10 +1058,23 @@ describe('EDClient', () => {
 					rx.push(EVERDRIVE_TAIL);
 				} else if (cmd[2] === 0x1a) {
 					seenFifoCommands.push(cmd[13]);
-					if (cmd[13] === 0x45) {
-						const fc = counters[v5Idx++];
-						if (fc !== undefined) {
-							rx.push(makeV5RawFrame(fc));
+					if (cmd[13] === 0x43) {
+						reqIndex += 1;
+						if (reqIndex === 1) {
+							// Probe receives bad header -> must reject & fall back / retry
+							const bad = makeV5SliceFrame(1);
+							bad[0] = 0x00;
+							rx.push(bad);
+						} else if (reqIndex === 2) {
+							// Second probe succeeds with valid header
+							rx.push(makeV5SliceFrame(10));
+						} else if (reqIndex === 3) {
+							// Active stream receives corrupt header -> must NOT emit frame
+							const bad = makeV5SliceFrame(11);
+							bad[1] = 0xff;
+							rx.push(bad);
+						} else {
+							rx.push(makeV5SliceFrame(12));
 						}
 					}
 				}
@@ -922,18 +1086,19 @@ describe('EDClient', () => {
 			autoStart: false,
 			getPort: async () => port,
 			serial: null,
-			verifyTimeoutMs: 40,
-			v5ProbeTimeoutMs: 40,
-			frameTimeoutMs: 50,
+			verifyTimeoutMs: 30,
+			v5ProbeTimeoutMs: 15,
+			frameTimeoutMs: 30,
 			drainIdleMs: 5,
 			drainMaxMs: 10,
+			retryDelayMs: 5,
 		});
 
 		const frames = [];
 		const done = new Promise(resolve => {
 			client.addEventListener('frame', e => {
 				frames.push(e.detail);
-				if (frames.length === 3) resolve();
+				if (frames.length === 2) resolve();
 			});
 		});
 
@@ -942,15 +1107,15 @@ describe('EDClient', () => {
 		await client.stop();
 		await startPromise;
 
-		expect(seenFifoCommands).toEqual([0x45, 0x45, 0x45]);
-		expect(frames[0].data).toHaveLength(GAME_V5_RAW_FRAME_SIZE);
-		expect(frames[0].captureDetails.protocol).toBe('v5_raw');
-		expect(frames[0].skipped).toBe(0);
-		expect(frames[1].skipped).toBe(0);
-		expect(frames[2].skipped).toBe(4);
+		// Only the valid frames (fc=10 and fc=12) were emitted; corrupt packets rejected
+		expect(frames).toHaveLength(2);
+		expect(frames[0].data[2]).toBe(10);
+		expect(frames[1].data[2]).toBe(12);
+		// Verify probe 1 rejected bad header and fell through to 0x42 check before retrying
+		expect(seenFifoCommands).toContain(0x42);
 	});
 
-	it('keeps re-probing on EverDrive when connected on SD menu and locks onto 0x45 once ROM boots', async () => {
+	it('keeps re-probing on EverDrive when connected on SD menu and locks onto 0x43 once ROM boots', async () => {
 		let romBooted = false;
 		const seenFifoCommands = [];
 		let fc = 10;
@@ -961,8 +1126,8 @@ describe('EDClient', () => {
 					rx.push(EVERDRIVE_TAIL);
 				} else if (cmd[2] === 0x1a) {
 					seenFifoCommands.push(cmd[13]);
-					if (romBooted && cmd[13] === 0x45) {
-						rx.push(makeV5RawFrame(fc++));
+					if (romBooted && cmd[13] === 0x43) {
+						rx.push(makeV5SliceFrame(fc++));
 					}
 				}
 			},
@@ -999,16 +1164,16 @@ describe('EDClient', () => {
 		await client.stop();
 		await startPromise;
 
-		expect(frames[0].data).toHaveLength(GAME_V5_RAW_FRAME_SIZE);
-		expect(frames[0].captureDetails.protocol).toBe('v5_raw');
-		expect(frames[1].data).toHaveLength(GAME_V5_RAW_FRAME_SIZE);
-		// Must have retried 0x45 during the menu/reset phase instead of sticking on 0x42
+		expect(frames[0].data).toHaveLength(GAME_V5_SLICE_FRAME_SIZE);
+		expect(frames[0].captureDetails.protocol).toBe('v5_slice');
+		expect(frames[1].data).toHaveLength(GAME_V5_SLICE_FRAME_SIZE);
+		// Must have retried 0x43 during the menu/reset phase instead of sticking on 0x42
 		expect(
-			seenFifoCommands.filter(c => c === 0x45).length
+			seenFifoCommands.filter(c => c === 0x43).length
 		).toBeGreaterThanOrEqual(2);
 	});
 
-	it('upgrades from v1 (0x42) to v5_raw (0x45) after a ROM reset timeout', async () => {
+	it('upgrades from v1 (0x42) to v5_slice (0x43) after a ROM reset timeout and emits reset', async () => {
 		let useV5Rom = false;
 		let v1Count = 0;
 		const seenFifoCommands = [];
@@ -1024,11 +1189,11 @@ describe('EDClient', () => {
 						if (v1Count <= 2) {
 							rx.push(makeFrame(v1Count));
 						} else {
-							// Simulate switching ROMs: next 0x42 times out, then 0x45 answers
+							// Simulate switching ROMs: next 0x42 times out, then 0x43 answers
 							useV5Rom = true;
 						}
-					} else if (useV5Rom && cmd[13] === 0x45) {
-						rx.push(makeV5RawFrame(50));
+					} else if (useV5Rom && cmd[13] === 0x43) {
+						rx.push(makeV5SliceFrame(50));
 					}
 				}
 			},
@@ -1047,6 +1212,9 @@ describe('EDClient', () => {
 			retryDelayMs: 5,
 		});
 
+		const resetEvents = [];
+		client.addEventListener('reset', e => resetEvents.push(e.detail));
+
 		const frames = [];
 		const done = new Promise(resolve => {
 			client.addEventListener('frame', e => {
@@ -1063,9 +1231,102 @@ describe('EDClient', () => {
 		expect(frames[0].data).toHaveLength(GAME_FRAME_SIZE);
 		expect(frames[0].captureDetails.protocol).toBe('v1');
 		expect(frames[1].data).toHaveLength(GAME_FRAME_SIZE);
-		expect(frames[2].data).toHaveLength(GAME_V5_RAW_FRAME_SIZE);
-		expect(frames[2].captureDetails.protocol).toBe('v5_raw');
+		expect(frames[2].data).toHaveLength(GAME_V5_SLICE_FRAME_SIZE);
+		expect(frames[2].captureDetails.protocol).toBe('v5_slice');
 		expect(frames[2].skipped).toBe(0);
-		expect(seenFifoCommands[seenFifoCommands.length - 1]).toBe(0x45);
+		expect(seenFifoCommands[seenFifoCommands.length - 1]).toBe(0x43);
+		expect(resetEvents).toContainEqual({ protocol: 'v5_slice' });
+	});
+
+	it('exports command table constants and supports multi-byte FIFO commands', () => {
+		expect(EVERDRIVE_CMD).toEqual({
+			SEND_STATS: 0x42,
+			SEND_V5_SLICE: 0x43,
+			SEND_V5: 0x44,
+			SET_SEED: 0x50,
+			SET_PLAYER_TAG: 0x51,
+			SEND_INPUT: 0x52,
+		});
+
+		const single = createFIFOCommand(EVERDRIVE_CMD.SEND_V5_SLICE);
+		expect(single).toHaveLength(14);
+		expect(single[8]).toBe(1);
+		expect(single[13]).toBe(0x43);
+
+		const multi = createFIFOCommand([EVERDRIVE_CMD.SET_SEED, 0x12, 0x34, 0x56]);
+		expect(multi).toHaveLength(17);
+		expect(Array.from(multi.slice(8, 13))).toEqual([4, 0, 0, 0, 0]);
+		expect(Array.from(multi.slice(13))).toEqual([0x50, 0x12, 0x34, 0x56]);
+	});
+
+	it('rejects 0x43 packets with invalid frameType during probe and streaming, and emits reset on ETIMEDOUT same-protocol recovery', async () => {
+		let reqIndex = 0;
+		const seenFifoCommands = [];
+
+		const { port } = createMockPort({
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) {
+					rx.push(EVERDRIVE_TAIL);
+				} else if (cmd[2] === 0x1a) {
+					seenFifoCommands.push(cmd[13]);
+					if (cmd[13] === 0x43) {
+						reqIndex += 1;
+						if (reqIndex === 1) {
+							// Probe receives invalid frameType (0x02) -> reject before V5SliceAssembler sees it
+							const badType = makeV5SliceFrame(1);
+							badType[8] = 0x02;
+							rx.push(badType);
+						} else if (reqIndex === 2) {
+							// Second probe succeeds with valid 0x43 packet
+							rx.push(makeV5SliceFrame(10));
+						} else if (reqIndex === 3) {
+							// Active stream receives invalid frameType (0x02) -> ETIMEDOUT triggers reset & re-probe
+							const badType = makeV5SliceFrame(11);
+							badType[8] = 0x02;
+							rx.push(badType);
+						} else {
+							// Renegotiation returns to v5_slice again; 'reset' must still have fired
+							rx.push(makeV5SliceFrame(20));
+						}
+					}
+				}
+			},
+		});
+
+		const client = new EDClient(60, {
+			deviceId: 'everdrive',
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			verifyTimeoutMs: 30,
+			v5ProbeTimeoutMs: 15,
+			frameTimeoutMs: 30,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+			retryDelayMs: 5,
+		});
+
+		const resetEvents = [];
+		client.addEventListener('reset', e => resetEvents.push(e.detail));
+
+		const frames = [];
+		const done = new Promise(resolve => {
+			client.addEventListener('frame', e => {
+				frames.push(e.detail);
+				if (frames.length === 2) resolve();
+			});
+		});
+
+		const startPromise = client.start();
+		await done;
+		await client.stop();
+		await startPromise;
+
+		expect(frames).toHaveLength(2);
+		expect(frames[0].data[2]).toBe(10);
+		expect(frames[1].data[2]).toBe(20);
+		// Re-probed after frameType error and emitted a reset event even though protocol remained v5_slice
+		expect(seenFifoCommands).toContain(0x42);
+		expect(resetEvents.length).toBeGreaterThanOrEqual(2);
 	});
 });

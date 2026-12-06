@@ -1,6 +1,15 @@
 import { describe, it, expect, jest } from '@jest/globals';
 import BinaryFrame from '../public/js/BinaryFrame.js';
 import {
+	ED_V5_SLICE_FRAME_SIZE,
+	ED_V5_SLICE_HEADER,
+	ED_V5_SLICE_TAIL,
+	ED_V5_SLICE_TYPE_STATE,
+	ED_V5_SLICE_TYPE_FIELD,
+	readEDV5SliceFrameCounter,
+	isValidEDV5SlicePacket,
+	decodeEDV5SlicePacket,
+	V5SliceAssembler,
 	decodeEDPacket,
 	decodeEDV5Packet,
 	unpackPackedPlayfield,
@@ -8,6 +17,7 @@ import {
 	encodeCompletedRows,
 	decodeCompletedRows,
 	isSameV5Frame,
+	isGymMemoryState,
 	projectMemoryFieldStateless,
 	MemoryFrameProjector,
 	InvisibleV5Projector,
@@ -114,6 +124,91 @@ function buildEmuMemValues(
 	return bytes;
 }
 
+function buildV5SliceStatePacket(overrides = {}) {
+	const buf = new Uint8Array(ED_V5_SLICE_FRAME_SIZE);
+	buf[0] = ED_V5_SLICE_HEADER[0];
+	buf[1] = ED_V5_SLICE_HEADER[1];
+
+	const fc = overrides.frameCounter ?? 1;
+	buf[2] = fc & 0xff;
+	buf[3] = (fc >> 8) & 0xff;
+
+	const gameStart = overrides.gameStart ?? 0;
+	const gameMode = overrides.gameMode ?? GAME_MODE.PLAY;
+	const gameModeState = overrides.gameModeState ?? GAME_MODE_STATE.PLAYING;
+	const playState = overrides.playState ?? PLAY_STATE.ACTIVE;
+	buf[4] = ((gameStart & 0xf) << 4) | (gameMode & 0xf);
+	buf[5] = ((gameModeState & 0xf) << 4) | (playState & 0xf);
+
+	buf[6] = overrides.flags ?? 0;
+	buf[7] = overrides.heldButtons ?? 0;
+	buf[8] = ED_V5_SLICE_TYPE_STATE;
+	buf[9] = overrides.completedRowXClear ?? 0;
+	const completedRows = overrides.completedRows ?? [0, 0, 0, 0];
+	buf[10] = completedRows[0];
+	buf[11] = completedRows[1];
+	buf[12] = completedRows[2];
+	buf[13] = completedRows[3];
+	buf[14] = overrides.linesLow ?? 0;
+	buf[15] = overrides.linesHigh ?? 0;
+	buf[16] = overrides.level ?? 18;
+
+	const score = overrides.score ?? 0;
+	buf[17] = score & 0xff;
+	buf[18] = (score >> 8) & 0xff;
+	buf[19] = (score >> 16) & 0xff;
+	buf[20] = (score >> 24) & 0xff;
+
+	buf[21] = overrides.nextPieceOrientation ?? 10;
+	buf[22] = overrides.tetriminoOrientation ?? 2;
+	buf[23] = overrides.tetriminoX ?? 5;
+	buf[24] = overrides.tetriminoY ?? 4;
+	buf[25] = overrides.autoRepeatX ?? 12;
+
+	const seed = overrides.seed ?? [0, 0, 0];
+	buf[26] = seed[0];
+	buf[27] = seed[1];
+	buf[28] = seed[2];
+	buf[29] = overrides.heartsAndReady ?? 0;
+
+	buf[50] = ED_V5_SLICE_TAIL[0];
+	buf[51] = ED_V5_SLICE_TAIL[1];
+	return buf;
+}
+
+function buildV5SliceFieldPacket(overrides = {}) {
+	const buf = new Uint8Array(ED_V5_SLICE_FRAME_SIZE);
+	buf[0] = ED_V5_SLICE_HEADER[0];
+	buf[1] = ED_V5_SLICE_HEADER[1];
+
+	const fc = overrides.frameCounter ?? 1;
+	buf[2] = fc & 0xff;
+	buf[3] = (fc >> 8) & 0xff;
+
+	const gameStart = overrides.gameStart ?? 0;
+	const gameMode = overrides.gameMode ?? GAME_MODE.PLAY;
+	const gameModeState = overrides.gameModeState ?? GAME_MODE_STATE.PLAYING;
+	const playState = overrides.playState ?? PLAY_STATE.ACTIVE;
+	buf[4] = ((gameStart & 0xf) << 4) | (gameMode & 0xf);
+	buf[5] = ((gameModeState & 0xf) << 4) | (playState & 0xf);
+
+	buf[6] = overrides.flags ?? 0;
+	buf[7] = overrides.heldButtons ?? 0;
+	buf[8] = ED_V5_SLICE_TYPE_FIELD;
+	buf[9] = overrides.vramRow ?? 0;
+	buf.fill(0xef, 10, 50);
+
+	if (overrides.tiles) {
+		for (let i = 0; i < Math.min(overrides.tiles.length, 40); i++) {
+			buf[10 + i] = overrides.tiles[i];
+		}
+	}
+
+	buf[50] = ED_V5_SLICE_TAIL[0];
+	buf[51] = ED_V5_SLICE_TAIL[1];
+	return buf;
+}
+
 function makeMemState(overrides = {}) {
 	return {
 		gameStart: null,
@@ -213,6 +308,7 @@ describe('MemoryFrame & addresses', () => {
 			noNextPiece: 1,
 			invisibleFlag: 1,
 			palFlag: 1,
+			heartsAndReady: 0x82,
 			stats: [1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0],
 			field: [[199, 0x7c]],
 		});
@@ -233,6 +329,15 @@ describe('MemoryFrame & addresses', () => {
 		expect(mem.noNextPiece).toBe(true);
 		expect(mem.isInvisible).toBe(true);
 		expect(mem.isPal).toBe(true);
+		expect(mem.heartsAndReady).toBe(0x82);
+		expect(mem.isReady).toBe(false); // gameMode is PLAY (4), not LEVEL_MENU (3)
+
+		const menuRaw = buildEmuMemValues({
+			gameMode: GAME_MODE.LEVEL_MENU,
+			heartsAndReady: 0x82,
+		});
+		const menuMem = decodeMemoryValues(menuRaw);
+		expect(menuMem.isReady).toBe(true);
 		expect(mem.T).toBe(1);
 		expect(mem.I).toBe(7);
 		expect(mem.field[199]).toBe(3);
@@ -293,37 +398,332 @@ describe('MemoryFrame & addresses', () => {
 		expect(unpackPackedPlayfield(buf.subarray(23, 73))[0]).toBe(1);
 	});
 
-	it('decodes a 225-byte 0x45 V5_RAW EverDrive packet with unpacked $0400 tiles', () => {
-		const buf = new Uint8Array(225);
-		buf.fill(0xef, 23, 223);
-		buf[0] = (1 << 4) | GAME_MODE.PLAY;
-		buf[1] = (GAME_MODE_STATE.PLAYING << 4) | PLAY_STATE.ACTIVE;
-		buf[2] = 0b101; // isPal + noNextPiece
-		buf[10] = 29;
-		buf[11] = 0x80; // score
-		buf[19] = 0x22;
-		buf[20] = 0x11;
-		buf[22] = 0x40; // B held
-		buf[23] = 0x7b;
-		buf[24] = 0x7d;
-		buf[25] = 0x7c;
-		buf[222] = 0x7c;
-		buf[223] = 0x55;
-		buf[224] = 0xaa;
+	it('validates and decodes 52-byte 0x43 V5 Slice STATE and FIELD packets', () => {
+		const stateBuf = buildV5SliceStatePacket({
+			frameCounter: 0x1234,
+			gameStart: 5,
+			gameMode: GAME_MODE.PLAY,
+			gameModeState: GAME_MODE_STATE.PLAYING,
+			playState: PLAY_STATE.ACTIVE,
+			flags: 0b111, // isPal + isInvisible + noNextPiece
+			heldButtons: 0xc3,
+			completedRowXClear: 3,
+			completedRows: [16, 17, 18, 19],
+			linesLow: 0x30,
+			linesHigh: 0x01, // 130
+			level: 29,
+			score: 1500000,
+			nextPieceOrientation: 18,
+			tetriminoOrientation: 2,
+			tetriminoX: 4,
+			tetriminoY: 6,
+			autoRepeatX: 15,
+			seed: [0x89, 0xab, 0xcd],
+			heartsAndReady: 0x25,
+		});
 
-		const mem = decodeEDPacket(buf);
+		expect(isValidEDV5SlicePacket(stateBuf)).toBe(true);
+		expect(readEDV5SliceFrameCounter(stateBuf)).toBe(0x1234);
 
-		expect(mem.gameStart).toBe(1);
-		expect(mem.isPal).toBe(true);
-		expect(mem.isInvisible).toBe(false);
-		expect(mem.noNextPiece).toBe(true);
-		expect(mem.level).toBe(29);
-		expect(mem.score).toBe(0x80);
-		expect(mem.frameCounter).toBe(0x1122);
-		expect(mem.heldButtons).toBe(0x40);
-		expect(mem.T).toBeNull();
-		expect(mem.field.slice(0, 4)).toEqual(new Uint8Array([1, 2, 3, 0]));
-		expect(mem.field[199]).toBe(3);
+		const state = decodeEDV5SlicePacket(stateBuf);
+		expect(state).toEqual({
+			frameCounter: 0x1234,
+			gameStart: 5,
+			gameMode: GAME_MODE.PLAY,
+			gameModeState: GAME_MODE_STATE.PLAYING,
+			playState: PLAY_STATE.ACTIVE,
+			isPal: true,
+			isInvisible: true,
+			noNextPiece: true,
+			heldButtons: 0xc3,
+			frameType: ED_V5_SLICE_TYPE_STATE,
+			completedRowXClear: 3,
+			completedRows: [16, 17, 18, 19],
+			lines: 130,
+			level: 29,
+			score: 1500000,
+			nextPieceOrientation: 18,
+			tetriminoOrientation: 2,
+			tetriminoX: 4,
+			tetriminoY: 6,
+			autoRepeatX: 15,
+			seed: [0x89, 0xab, 0xcd],
+			heartsAndReady: 0x25,
+		});
+
+		const tiles = new Uint8Array(40).fill(0xef);
+		tiles[0] = 0x7b;
+		tiles[1] = 0x7d;
+		tiles[2] = 0x7c;
+		tiles[39] = 0x4f;
+		const fieldBuf = buildV5SliceFieldPacket({
+			frameCounter: 0x1235,
+			gameStart: 5,
+			flags: 0b010,
+			heldButtons: 0x40,
+			vramRow: 8,
+			tiles,
+		});
+
+		expect(isValidEDV5SlicePacket(fieldBuf)).toBe(true);
+		const fieldPkt = decodeEDV5SlicePacket(fieldBuf);
+		expect(fieldPkt.frameCounter).toBe(0x1235);
+		expect(fieldPkt.frameType).toBe(ED_V5_SLICE_TYPE_FIELD);
+		expect(fieldPkt.isPal).toBe(false);
+		expect(fieldPkt.isInvisible).toBe(true);
+		expect(fieldPkt.noNextPiece).toBe(false);
+		expect(fieldPkt.heldButtons).toBe(0x40);
+		expect(fieldPkt.vramRow).toBe(8);
+		expect(fieldPkt.fieldSlice).toHaveLength(40);
+		expect(fieldPkt.fieldSlice[0]).toBe(0x7b);
+		expect(fieldPkt.fieldSlice[39]).toBe(0x4f);
+
+		// Invalid length, header, tail, and frameType
+		expect(isValidEDV5SlicePacket(new Uint8Array(51))).toBe(false);
+		const badHeader = stateBuf.slice();
+		badHeader[0] = 0x00;
+		expect(isValidEDV5SlicePacket(badHeader)).toBe(false);
+		expect(() => decodeEDV5SlicePacket(badHeader)).toThrow(/Invalid V5 slice/);
+
+		const badTail = stateBuf.slice();
+		badTail[51] = 0x00;
+		expect(isValidEDV5SlicePacket(badTail)).toBe(false);
+
+		const badType = stateBuf.slice();
+		badType[8] = 2;
+		expect(isValidEDV5SlicePacket(badType)).toBe(false);
+		expect(() => decodeEDV5SlicePacket(badType)).toThrow(/Invalid V5 slice/);
+	});
+
+	it('reassembles multi-slice playfields, clips curtain rows, updates flags/heldButtons/seed, and resets on gameStart change in V5SliceAssembler', () => {
+		const assembler = new V5SliceAssembler();
+
+		// 1. State packet sets score, lines, level, seed, heartsAndReady, flags
+		const snap0 = assembler.applyPacket(
+			buildV5SliceStatePacket({
+				frameCounter: 1,
+				gameStart: 1,
+				flags: 0b101, // isPal + noNextPiece
+				heldButtons: 0x80,
+				linesLow: 0x10,
+				level: 19,
+				score: 543210,
+				seed: [0x11, 0x22, 0x33],
+				heartsAndReady: 0x07,
+			})
+		);
+		expect(isGymMemoryState(snap0)).toBe(true);
+		expect(snap0.isPal).toBe(true);
+		expect(snap0.isInvisible).toBe(false);
+		expect(snap0.noNextPiece).toBe(true);
+		expect(snap0.heldButtons).toBe(0x80);
+		expect(snap0.seed).toEqual([0x11, 0x22, 0x33]);
+		expect(snap0.heartsAndReady).toBe(0x07);
+		expect(snap0.score).toBe(543210);
+
+		// 2. Five field slices (vramRow = 0, 4, 8, 12, 16) populate the 200-cell board
+		//    while updating heldButtons and flags each packet
+		const expectedBlocks = [0, 1, 2, 3, 1];
+		let prevSnap = snap0;
+		[0, 4, 8, 12, 16].forEach((vramRow, idx) => {
+			const rawTile = [0xef, 0x7b, 0x7d, 0x7c, 0x7b][idx];
+			const sliceTiles = new Uint8Array(40).fill(rawTile);
+			prevSnap = assembler.applyPacket(
+				buildV5SliceFieldPacket({
+					frameCounter: 2 + idx,
+					gameStart: 1,
+					flags: 0b010, // isInvisible toggled on
+					heldButtons: 0x10 + idx,
+					vramRow,
+					tiles: sliceTiles,
+				})
+			);
+			expect(prevSnap.heldButtons).toBe(0x10 + idx);
+			expect(prevSnap.isInvisible).toBe(true);
+			expect(prevSnap.isPal).toBe(false);
+			expect(prevSnap.score).toBe(543210);
+			expect(prevSnap.seed).toEqual([0x11, 0x22, 0x33]);
+			expect(prevSnap.heartsAndReady).toBe(0x07);
+		});
+
+		// Verify earlier snapshot was not mutated by later field slices
+		expect(snap0.field[40]).toBe(0);
+
+		[0, 4, 8, 12, 16].forEach((vramRow, idx) => {
+			const start = vramRow * 10;
+			expect(prevSnap.field.slice(start, start + 40)).toEqual(
+				new Uint8Array(40).fill(expectedBlocks[idx])
+			);
+		});
+
+		// 3. Curtain clipping: vramRow = 17, 18, 19 only write within 0..199 without overflowing
+		const curtainSnap = assembler.applyPacket(
+			buildV5SliceFieldPacket({
+				frameCounter: 10,
+				gameStart: 1,
+				playState: PLAY_STATE.CURTAIN,
+				vramRow: 18,
+				tiles: new Uint8Array(40).fill(0x4f),
+			})
+		);
+		expect(curtainSnap.field).toHaveLength(200);
+		expect(curtainSnap.field.slice(180, 200)).toEqual(
+			new Uint8Array(20).fill(1)
+		);
+		expect(curtainSnap.field.slice(160, 180)).toEqual(
+			new Uint8Array(20).fill(1)
+		);
+
+		const curtain19 = assembler.applyPacket(
+			buildV5SliceFieldPacket({
+				frameCounter: 11,
+				gameStart: 1,
+				playState: PLAY_STATE.CURTAIN,
+				vramRow: 19,
+				tiles: new Uint8Array(40).fill(0x7c),
+			})
+		);
+		expect(curtain19.field.slice(190, 200)).toEqual(new Uint8Array(10).fill(3));
+
+		// vramRow >= 20 is safely ignored
+		const outOfRange = assembler.applyPacket(
+			buildV5SliceFieldPacket({
+				frameCounter: 12,
+				gameStart: 1,
+				vramRow: 20,
+				tiles: new Uint8Array(40).fill(0x7d),
+			})
+		);
+		expect(outOfRange.field.slice(190, 200)).toEqual(
+			new Uint8Array(10).fill(3)
+		);
+
+		// 4. gameStart change clears stale board before applying the new slice
+		const newGameSnap = assembler.applyPacket(
+			buildV5SliceFieldPacket({
+				frameCounter: 13,
+				gameStart: 2,
+				vramRow: 0,
+				tiles: new Uint8Array(40).fill(0x7d),
+			})
+		);
+		expect(newGameSnap.field.slice(0, 40)).toEqual(new Uint8Array(40).fill(2));
+		expect(newGameSnap.field.slice(40, 200)).toEqual(new Uint8Array(160));
+
+		// 5. reset() clears buffered state and field
+		assembler.reset();
+		const postReset = assembler.applyPacket(
+			buildV5SliceFieldPacket({
+				frameCounter: 14,
+				gameStart: 2,
+				vramRow: 0,
+				tiles: new Uint8Array(40).fill(0xef),
+			})
+		);
+		expect(postReset.score).toBe(0);
+		expect(postReset.lines).toBe(0);
+		expect(postReset.seed).toEqual([0, 0, 0]);
+		expect(postReset.heartsAndReady).toBe(0);
+		expect(postReset.field).toEqual(new Uint8Array(200));
+	});
+
+	it('integrates V5SliceAssembler packets end-to-end with EDGameTracker', () => {
+		const assembler = new V5SliceAssembler();
+		const tracker = new EDGameTracker();
+		const events = [];
+		tracker.addEventListener('frame', e => events.push(e.detail));
+
+		const feed = pkt => tracker.processFrame(assembler.applyPacket(pkt));
+
+		// Init state -> ignored
+		feed(
+			buildV5SliceStatePacket({
+				frameCounter: 1,
+				gameStart: 1,
+				gameModeState: GAME_MODE_STATE.INIT_STATE,
+			})
+		);
+		// Playing score 0 starts game 1
+		feed(
+			buildV5SliceStatePacket({
+				frameCounter: 2,
+				gameStart: 1,
+				gameModeState: GAME_MODE_STATE.PLAYING,
+				playState: PLAY_STATE.ACTIVE,
+				flags: 0b111,
+				heldButtons: 0x08,
+				score: 0,
+				tetriminoOrientation: 2,
+				tetriminoX: 5,
+				tetriminoY: 3,
+			})
+		);
+		// Field slice on row 16..19 with heldButtons changing mid-frame
+		const bottomTiles = new Uint8Array(40).fill(0xef);
+		bottomTiles.fill(0x7b, 30, 40); // row 19 filled
+		feed(
+			buildV5SliceFieldPacket({
+				frameCounter: 3,
+				gameStart: 1,
+				flags: 0b001,
+				heldButtons: 0x04,
+				playState: PLAY_STATE.LOCK,
+				vramRow: 16,
+				tiles: bottomTiles,
+			})
+		);
+
+		expect(events[0]).toBeNull();
+		expect(events[1].gameid).toBe(1);
+		expect(events[1].version).toBe(5);
+		expect(events[1].memory.is_pal).toBe(true);
+		expect(events[1].memory.is_invisible).toBe(true);
+		expect(events[1].memory.no_next_piece).toBe(true);
+		expect(events[1].memory.heldButtons).toBe(0x08);
+		expect(events[2].memory.heldButtons).toBe(0x04);
+		expect(events[2].memory.is_pal).toBe(true);
+		expect(events[2].memory.is_invisible).toBe(false);
+		expect(events[2].memory.field.slice(190, 200)).toEqual(
+			new Uint8Array(10).fill(1)
+		);
+	});
+
+	it('maps TetrisGYM heartsAndReady ($0767) into V5 is_ready only on LEVEL_MENU (gameMode 3)', () => {
+		const assembler = new V5SliceAssembler();
+		const tracker = new EDGameTracker();
+		const events = [];
+		tracker.addEventListener('frame', e => events.push(e.detail));
+
+		const feed = pkt => tracker.processFrame(assembler.applyPacket(pkt));
+
+		// On level menu with ready bit cleared (hearts=3, ready=0)
+		feed(
+			buildV5SliceStatePacket({
+				frameCounter: 1,
+				gameMode: GAME_MODE.LEVEL_MENU,
+				heartsAndReady: 0x03,
+			})
+		);
+		// On level menu with ready bit set (hearts=3, ready=1)
+		feed(
+			buildV5SliceStatePacket({
+				frameCounter: 2,
+				gameMode: GAME_MODE.LEVEL_MENU,
+				heartsAndReady: 0x83,
+			})
+		);
+		// Transition to PLAY -> is_ready must be false even before heartsAndReady clears
+		feed(
+			buildV5SliceStatePacket({
+				frameCounter: 3,
+				gameMode: GAME_MODE.PLAY,
+				gameModeState: GAME_MODE_STATE.PLAYING,
+				score: 0,
+				heartsAndReady: 0x83,
+			})
+		);
+
+		expect(events.map(e => e.memory.is_ready)).toEqual([false, true, false]);
 	});
 });
 
@@ -626,7 +1026,7 @@ describe('V5 Memory Frames & MemoryFrameProjector', () => {
 				is_pal: false,
 				is_invisible: false,
 				no_next_piece: false,
-				reserved_flag: false,
+				is_ready: false,
 				gameMode: GAME_MODE.PLAY,
 				gameModeState: GAME_MODE_STATE.PLAYING,
 				playState: PLAY_STATE.ACTIVE,
@@ -676,6 +1076,12 @@ describe('V5 Memory Frames & MemoryFrameProjector', () => {
 			memory: { frameCounter: 3, heldButtons: 0x01 },
 		});
 		expect(isSameV5Frame(a, changedBtn)).toBe(false);
+
+		const changedReady = makeV5Pojo({
+			ctime: 1033,
+			memory: { frameCounter: 3, is_ready: true },
+		});
+		expect(isSameV5Frame(a, changedReady)).toBe(false);
 
 		const changedPos = makeV5Pojo({
 			ctime: 1033,
@@ -1218,5 +1624,103 @@ describe('V5 Memory Frames & MemoryFrameProjector', () => {
 			)
 		);
 		expect(serverGame.over).toBe(true);
+	});
+
+	it('triggers view Player setReady on V5 is_ready edge transitions without clobbering initial state', async () => {
+		const hadLocation = Object.prototype.hasOwnProperty.call(
+			globalThis,
+			'location'
+		);
+		const hadDocument = Object.prototype.hasOwnProperty.call(
+			globalThis,
+			'document'
+		);
+		const hadAudioContext = Object.prototype.hasOwnProperty.call(
+			globalThis,
+			'AudioContext'
+		);
+		const prevLocation = globalThis.location;
+		const prevDocument = globalThis.document;
+		const prevAudioContext = globalThis.AudioContext;
+		if (!hadLocation) {
+			globalThis.location = 'http://localhost/';
+		}
+		if (!hadDocument) {
+			globalThis.document = {
+				createElement: () => ({
+					style: {},
+					classList: { add() {}, remove() {} },
+				}),
+			};
+		}
+		if (!hadAudioContext) {
+			globalThis.AudioContext = class {};
+		}
+
+		let Player;
+		try {
+			({ default: Player } = await import('../public/views/Player.js'));
+		} finally {
+			if (!hadLocation) {
+				delete globalThis.location;
+			} else {
+				globalThis.location = prevLocation;
+			}
+			if (!hadDocument) {
+				delete globalThis.document;
+			} else {
+				globalThis.document = prevDocument;
+			}
+			if (!hadAudioContext) {
+				delete globalThis.AudioContext;
+			} else {
+				globalThis.AudioContext = prevAudioContext;
+			}
+		}
+
+		const readyCalls = [];
+		const fakeViewPlayer = {
+			game: { setFrame: jest.fn() },
+			_last_v5_ready: null,
+			_gameReset: jest.fn(),
+			_resetFrameBuffer: jest.fn(),
+			setPeerId: jest.fn(),
+			_hideCurtain: jest.fn(),
+			setReady: jest.fn(ready => readyCalls.push(ready)),
+		};
+
+		// Initial not-ready V5 frame must not call setReady(false)
+		Player.prototype._setFrameOuter.call(fakeViewPlayer, {
+			version: 5,
+			memory: { is_ready: false },
+		});
+		expect(readyCalls).toEqual([]);
+
+		// Select toggled -> READY shown; repeated true frames do not re-trigger
+		Player.prototype._setFrameOuter.call(fakeViewPlayer, {
+			version: 5,
+			memory: { is_ready: true },
+		});
+		Player.prototype._setFrameOuter.call(fakeViewPlayer, {
+			version: 5,
+			memory: { is_ready: true },
+		});
+		expect(readyCalls).toEqual([true]);
+
+		// Leaving ready state hides READY overlay
+		Player.prototype._setFrameOuter.call(fakeViewPlayer, {
+			version: 5,
+			memory: { is_ready: false },
+		});
+		expect(readyCalls).toEqual([true, false]);
+
+		// Player reset clears _last_v5_ready so next player starting ready re-triggers
+		Player.prototype._playerReset.call(fakeViewPlayer);
+		expect(fakeViewPlayer._last_v5_ready).toBeNull();
+		Player.prototype._setFrameOuter.call(fakeViewPlayer, {
+			version: 5,
+			memory: { is_ready: true },
+		});
+		expect(readyCalls).toEqual([true, false, true]);
 	});
 });
