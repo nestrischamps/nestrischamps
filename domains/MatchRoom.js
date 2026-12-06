@@ -71,6 +71,7 @@ class MatchRoom extends Room {
 		this.state = {
 			bestof: 5,
 			concurrent_2_matches: undefined, // undefined|true|false
+			topology_override: null, // null|'single_match'|'dual_match'|'group'
 			layout_capabilities: getLayoutCapabilities(null),
 			connected_views: [],
 			selected_match: null, // 0|1|null
@@ -333,13 +334,22 @@ class MatchRoom extends Room {
 		this.state.connected_views = connectedViews;
 		this.state.layout_capabilities = nextCaps;
 
-		if (secretCaps.length > 0) {
-			if (this.state.concurrent_2_matches !== nextCaps.concurrent_2_matches) {
-				this.state.concurrent_2_matches = nextCaps.concurrent_2_matches;
-				this.state.selected_match = null;
-			}
+		let nextConcurrent2Matches;
+		if (this.state.topology_override === 'dual_match') {
+			nextConcurrent2Matches = true;
+		} else if (
+			this.state.topology_override === 'single_match' ||
+			this.state.topology_override === 'group'
+		) {
+			nextConcurrent2Matches = false;
+		} else if (secretCaps.length > 0) {
+			nextConcurrent2Matches = nextCaps.concurrent_2_matches;
 		} else {
-			this.state.concurrent_2_matches = undefined;
+			nextConcurrent2Matches = undefined;
+		}
+
+		if (this.state.concurrent_2_matches !== nextConcurrent2Matches) {
+			this.state.concurrent_2_matches = nextConcurrent2Matches;
 			this.state.selected_match = null;
 		}
 
@@ -367,45 +377,7 @@ class MatchRoom extends Room {
 			});
 		}
 
-		let stateChanged = this._recomputeViewsState();
-
-		if (is_secret_view) {
-			const layoutCaps = this.state.layout_capabilities;
-			const targetPlayers = Math.min(
-				Math.max(
-					layoutCaps.players || 2,
-					layoutCaps.concurrent_2_matches ? 4 : 2
-				),
-				MAX_PLAYERS
-			);
-
-			if (this.state.players.length < targetPlayers) {
-				const prevLen = this.state.players.length;
-				while (this.state.players.length < targetPlayers) {
-					this.state.players.push(getBasePlayerData());
-				}
-				// Inform already-connected secondary views of newly added slots
-				this.views.forEach(view => {
-					if (view === connection) return;
-					for (let pidx = prevLen; pidx < this.state.players.length; pidx++) {
-						const p = this.state.players[pidx];
-						view.send(['setId', pidx, p.id]);
-						view.send(['setLogin', pidx, p.login]);
-						view.send(['setDisplayName', pidx, p.display_name]);
-						view.send(['setCountryCode', pidx, p.country_code]);
-						view.send(['setProfileImageURL', pidx, p.profile_image_url]);
-						view.send(['setVictories', pidx, p.victories]);
-						view.send(['setVdoNinjaURL', pidx, p.vdo_ninja_url]);
-					}
-				});
-				if (this.state.autojoin) {
-					this.doAutoJoin();
-				}
-				stateChanged = true;
-			}
-		}
-
-		if (stateChanged) {
+		if (this._recomputeViewsState()) {
 			this.sendStateToAdmin();
 		}
 
@@ -1179,6 +1151,50 @@ class MatchRoom extends Room {
 						this.sendPlayerInfoToViews(pidx);
 					}
 					forward_to_views = false;
+					break;
+				}
+
+				case 'ensurePlayerSlots': {
+					forward_to_views = false;
+					const requested = parseInt(args[0], 10);
+					if (
+						!Number.isInteger(requested) ||
+						requested < 1 ||
+						requested > MAX_PLAYERS
+					) {
+						break;
+					}
+					const prevLen = this.state.players.length;
+					if (prevLen < requested) {
+						for (let pidx = prevLen; pidx < requested; pidx++) {
+							this.state.players.push(getBasePlayerData());
+							this.sendPlayerInfoToViews(pidx);
+						}
+						if (this.state.autojoin) {
+							this.doAutoJoin();
+						}
+					}
+					break;
+				}
+
+				case 'setTopologyOverride': {
+					forward_to_views = false;
+					const raw = args[0];
+					if (
+						raw === 'single_match' ||
+						raw === 'dual_match' ||
+						raw === 'group'
+					) {
+						this.state.topology_override = raw;
+					} else if (
+						raw === null ||
+						raw === undefined ||
+						raw === '' ||
+						raw === 'auto'
+					) {
+						this.state.topology_override = null;
+					}
+					this._recomputeViewsState();
 					break;
 				}
 

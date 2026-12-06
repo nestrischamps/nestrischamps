@@ -161,12 +161,16 @@ describe('MatchRoom', () => {
 		adminConn.sent.length = 0;
 	});
 
-	it('expands player slots based on connected view layout topology and never shrinks existing slots', () => {
+	it('decouples player roster from connected view layout topology and supports grow-only ensurePlayerSlots', async () => {
 		const ctwcView = new MockConnection('v1', owner, { _layout: 'ctwc23' });
 		room.addView(ctwcView, true);
 
 		expect(room.state.layout_capabilities.topology).toBe('dual_match');
 		expect(room.state.concurrent_2_matches).toBe(true);
+		// Roster remains at 2 until operator explicitly expands via addPlayer / ensurePlayerSlots
+		expect(room.state.players).toHaveLength(2);
+
+		await room.handleAdminMessage(['ensurePlayerSlots', 4]);
 		expect(room.state.players).toHaveLength(4);
 
 		const brView = new MockConnection('v2', owner, {
@@ -177,9 +181,13 @@ describe('MatchRoom', () => {
 
 		expect(room.state.layout_capabilities.topology).toBe('group');
 		expect(room.state.concurrent_2_matches).toBe(false);
+		expect(room.state.players).toHaveLength(4);
+
+		await room.handleAdminMessage(['ensurePlayerSlots', 8]);
 		expect(room.state.players).toHaveLength(8);
 
-		// Switching back to 2p layout preserves existing 8 slots without shrinking
+		// ensurePlayerSlots with smaller count or switching to 2p layout never shrinks existing slots
+		await room.handleAdminMessage(['ensurePlayerSlots', 2]);
 		const ctmView = new MockConnection('v3', owner, { _layout: 'ctm_1080' });
 		room.addView(ctmView, true);
 		expect(room.state.layout_capabilities.topology).toBe('single_match');
@@ -253,9 +261,10 @@ describe('MatchRoom', () => {
 		]);
 	});
 
-	it('routes setSeed only to can_set_seed producers in target match and handles consoleAck', () => {
+	it('routes setSeed only to can_set_seed producers in target match and handles consoleAck', async () => {
 		const view = new MockConnection('view1', owner, { _layout: 'ctwc23' });
 		room.addView(view, true);
+		await room.handleAdminMessage(['ensurePlayerSlots', 4]);
 
 		const ed = makeMockUser('u1', 'ed_player');
 		const ocr = makeMockUser('u2', 'ocr_player', { remote_calibration: true });
@@ -352,9 +361,10 @@ describe('MatchRoom', () => {
 		expect(room.state.players[2].last_seed).toBe('0F1E2D');
 	});
 
-	it('tracks setCurtain, resetVictories per match, game_over, runways, profile cards, and replays on addView', () => {
+	it('tracks setCurtain, resetVictories per match, game_over, runways, profile cards, and replays on addView', async () => {
 		const view = new MockConnection('view1', owner, { _layout: 'ctwc23' });
 		room.addView(view, true);
+		await room.handleAdminMessage(['ensurePlayerSlots', 4]);
 
 		adminConn.emit('message', ['setVictories', 0, 2]);
 		adminConn.emit('message', ['setVictories', 2, 1]);
@@ -421,6 +431,7 @@ describe('MatchRoom', () => {
 	it('hardens admin/producer inputs, clears last_seed on setPlayer, and cleans up removePlayer', async () => {
 		const view = new MockConnection('view1', owner, { _layout: 'ctwc23' });
 		room.addView(view, true);
+		await room.handleAdminMessage(['ensurePlayerSlots', 4]);
 
 		const p1 = makeMockUser('u1', 'alice');
 		const p2 = makeMockUser('u2', 'bob');
@@ -584,5 +595,34 @@ describe('MatchRoom', () => {
 		expect(room.last_view).toBeNull();
 		expect(room.state.layout_capabilities.layout).toBeNull();
 		expect(room.state.connected_views).toEqual([]);
+	});
+
+	it('allows setTopologyOverride to pin Dual Match / 1v1 / Group across side layout connections', async () => {
+		const ctmView = new MockConnection('ctm1', owner, { _layout: 'ctm_1080' });
+		room.addView(ctmView, true);
+		expect(room.state.concurrent_2_matches).toBe(false);
+		expect(room.state.topology_override).toBeNull();
+
+		// Operator pins Dual Match override even while a 1v1 layout is connected
+		await room.handleAdminMessage(['setTopologyOverride', 'dual_match']);
+		expect(room.state.topology_override).toBe('dual_match');
+		expect(room.state.concurrent_2_matches).toBe(true);
+
+		// Opening another 1v1 side layout must NOT clobber the Dual Match override
+		const leagueSide = new MockConnection('league1', owner, {
+			_layout: 'league',
+		});
+		room.addView(leagueSide, true);
+		expect(room.state.topology_override).toBe('dual_match');
+		expect(room.state.concurrent_2_matches).toBe(true);
+
+		// Invalid override values are ignored safely
+		await room.handleAdminMessage(['setTopologyOverride', 'bogus']);
+		expect(room.state.topology_override).toBe('dual_match');
+
+		// Clearing back to Auto restores the connected layout's topology
+		await room.handleAdminMessage(['setTopologyOverride', null]);
+		expect(room.state.topology_override).toBeNull();
+		expect(room.state.concurrent_2_matches).toBe(false);
 	});
 });

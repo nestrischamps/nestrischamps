@@ -185,6 +185,14 @@ function getMatchCurtainVisible(state, matchIdx) {
 }
 
 function getTopology(state) {
+	const override = state?.topology_override;
+	if (
+		override === 'dual_match' ||
+		override === 'single_match' ||
+		override === 'group'
+	) {
+		return override;
+	}
 	const meta = getLayoutMeta(state);
 	const vmTopo = meta.topology;
 	if (
@@ -201,6 +209,27 @@ function getTopology(state) {
 		return 'group';
 	}
 	return 'single_match';
+}
+
+function getExpectedSlotCount(state) {
+	const meta = getLayoutMeta(state);
+	const override = state?.topology_override;
+	if (override === 'dual_match') {
+		return Math.max(
+			4,
+			meta.layout && meta.topology === 'dual_match' ? meta.players || 4 : 4
+		);
+	}
+	if (override === 'single_match') {
+		return 2;
+	}
+	if (override === 'group') {
+		return meta.layout && meta.topology === 'group' ? meta.players || 4 : 0;
+	}
+	if (meta.layout) {
+		return meta.players || (meta.concurrent_2_matches ? 4 : 2);
+	}
+	return 2;
 }
 
 function getTopologyLabel(topology) {
@@ -1115,6 +1144,11 @@ class MatchCard {
 
 		// Player rows
 		this.playersContainer = el('div', { className: 'mt-3' });
+		this.emptySlotsMsg = el('p', {
+			className: 'is-size-7 has-text-grey is-hidden',
+			text: "No slots assigned to this match yet. Click 'Add Slots' above or '+ Add Player' in the Players tab.",
+		});
+		this.playersContainer.append(this.emptySlotsMsg);
 		this.playerRows = playerIndices.map(pIdx => {
 			const row = new LivePlayerRow(pIdx, {
 				onEditPlayer,
@@ -1202,15 +1236,18 @@ class MatchCard {
 		this.seedStrip.update({ serverSeed, showPush: anyCanSetSeed });
 
 		// Update player rows
+		let visibleRowCount = 0;
 		this.playerRows.forEach(row => {
 			const player = state.players[row.playerIdx];
 			if (player) {
+				visibleRowCount += 1;
 				row.root.classList.remove('is-hidden');
 				row.update(player, state, producersById);
 			} else {
 				row.root.classList.add('is-hidden');
 			}
 		});
+		this.emptySlotsMsg.classList.toggle('is-hidden', visibleRowCount > 0);
 	}
 }
 
@@ -2529,6 +2566,31 @@ class SettingsTabController {
 			remoteAPI.allowAutoJoin(this.autoJoinCheckbox.checked);
 		});
 
+		this.topologyOverrideSelect = el('select', {
+			attrs: { 'data-testid': 'settings-topology-override' },
+		});
+		this.topologyOverrideSelect.append(
+			el('option', {
+				text: 'Auto (Follow Connected Layout)',
+				attrs: { value: '' },
+			}),
+			el('option', {
+				text: '1v1 (Single Match)',
+				attrs: { value: 'single_match' },
+			}),
+			el('option', {
+				text: 'Dual Match (2 Concurrent)',
+				attrs: { value: 'dual_match' },
+			}),
+			el('option', {
+				text: 'Group / Multi-Player',
+				attrs: { value: 'group' },
+			})
+		);
+		this.topologyOverrideSelect.addEventListener('change', () => {
+			remoteAPI.setTopologyOverride(this.topologyOverrideSelect.value || null);
+		});
+
 		const configCard = el(
 			'div',
 			{ className: 'ntc-panel-card p-4' },
@@ -2542,6 +2604,24 @@ class SettingsTabController {
 					{ className: 'control' },
 					el('div', { className: 'select is-small' }, this.bestOfSelect)
 				)
+			),
+			el(
+				'div',
+				{ className: 'field' },
+				el('label', { className: 'label is-small', text: 'Layout Topology' }),
+				el(
+					'div',
+					{ className: 'control' },
+					el(
+						'div',
+						{ className: 'select is-small' },
+						this.topologyOverrideSelect
+					)
+				),
+				el('p', {
+					className: 'help is-size-7 has-text-grey',
+					text: 'Override if a side layout alters the cockpit view or to stage Dual Match before OBS connects.',
+				})
 			),
 			el(
 				'div',
@@ -2670,6 +2750,10 @@ class SettingsTabController {
 	render(state) {
 		setFieldValueSafely(this.bestOfSelect, String(state.bestof || 5));
 		setFieldValueSafely(
+			this.topologyOverrideSelect,
+			state.topology_override || ''
+		);
+		setFieldValueSafely(
 			this.curtainInput,
 			state.curtain_logo || '',
 			this.debouncedCurtainSend.isPending()
@@ -2767,30 +2851,72 @@ function updateHeader(state) {
 			? state.connected_views
 			: [];
 		const layoutName = getLayoutMeta(state).layout;
-		if (layoutName) {
-			const topo = getTopology(state);
-			const distinctOther = [
-				...new Set(views.map(v => v.layout).filter(l => l && l !== layoutName)),
-			];
-			const layoutLabel =
-				distinctOther.length > 0
+		const override = state.topology_override;
+		const topo = getTopology(state);
+
+		if (layoutName || override) {
+			const distinctOther = layoutName
+				? [
+						...new Set(
+							views.map(v => v.layout).filter(l => l && l !== layoutName)
+						),
+					]
+				: [];
+			const layoutLabel = layoutName
+				? distinctOther.length > 0
 					? `${layoutName} +${distinctOther.length}`
-					: layoutName;
+					: layoutName
+				: null;
 			const countSuffix = views.length > 1 ? ` (${views.length} views)` : '';
-			layoutPillEl.textContent = `${layoutLabel} • ${getTopologyLabel(topo)}${countSuffix}`;
-			layoutPillEl.className = 'tag is-success is-light';
-			layoutPillEl.title = views
-				.map(
-					v =>
-						`${v.layout || 'unknown'}${v.match ? ` (match=${v.match})` : ''} [${v.is_primary ? 'primary' : v.is_secret ? 'secondary' : 'public'}]`
-				)
-				.join(', ');
+			const overrideSuffix = override ? ' (Override)' : '';
+			layoutPillEl.textContent = layoutLabel
+				? `${layoutLabel} • ${getTopologyLabel(topo)}${countSuffix}${overrideSuffix}`
+				: `${getTopologyLabel(topo)}${overrideSuffix}`;
+			layoutPillEl.className = override
+				? 'tag is-info is-light'
+				: 'tag is-success is-light';
+			if (views.length > 0) {
+				layoutPillEl.title = views
+					.map(
+						v =>
+							`${v.layout || 'unknown'}${v.match ? ` (match=${v.match})` : ''} [${v.is_primary ? 'primary' : v.is_secret ? 'secondary' : 'public'}]`
+					)
+					.join(', ');
+			} else {
+				layoutPillEl.removeAttribute('title');
+			}
 		} else {
 			layoutPillEl.textContent = 'No Layout Connected';
 			layoutPillEl.className = 'tag is-warning is-light';
 			layoutPillEl.removeAttribute('title');
 		}
 	}
+}
+
+function updateSlotSuggestionBanner(state) {
+	const banner = document.getElementById('slot_suggestion_banner');
+	const textEl = document.getElementById('slot_suggestion_text');
+	const btn = document.getElementById('add_suggested_slots_btn');
+	if (!banner || !textEl || !btn) return;
+
+	const current = state?.players?.length || 0;
+	const expected = getExpectedSlotCount(state);
+	const missing = expected - current;
+
+	if (missing <= 0) {
+		banner.classList.add('is-hidden');
+		return;
+	}
+
+	const meta = getLayoutMeta(state);
+	const sourceLabel = state?.topology_override
+		? `${getTopologyLabel(state.topology_override)} override`
+		: meta.layout || 'Connected layout';
+
+	textEl.textContent = `${sourceLabel} expects ${expected} player slots (room currently has ${current}).`;
+	btn.textContent = `Add ${missing} Slot${missing === 1 ? '' : 's'}`;
+	btn.dataset.targetSlots = String(expected);
+	banner.classList.remove('is-hidden');
 }
 
 function setActiveTab(tabName) {
@@ -2839,6 +2965,14 @@ function bootstrapApp() {
 	document.getElementById('reload_btn')?.addEventListener('click', () => {
 		location.reload();
 	});
+	document
+		.getElementById('add_suggested_slots_btn')
+		?.addEventListener('click', event => {
+			const target = parseInt(event.currentTarget.dataset.targetSlots, 10);
+			if (Number.isInteger(target) && target > 0) {
+				remoteAPI.ensurePlayerSlots(target);
+			}
+		});
 
 	document.querySelectorAll('[data-tab]').forEach(btn => {
 		btn.addEventListener('click', () => {
@@ -2869,6 +3003,7 @@ function bootstrapApp() {
 		}
 		const producersById = new Map((state.producers || []).map(p => [p.id, p]));
 		updateHeader(state);
+		updateSlotSuggestionBanner(state);
 		liveTab.render(state, producersById);
 		playersTab.render(state, producersById);
 		settingsTab.render(state);
