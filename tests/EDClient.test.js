@@ -1418,4 +1418,201 @@ describe('EDClient', () => {
 		expect(frame.captureDetails.firmwareGen).toBe('gen2');
 		expect(frame.captureDetails.protocol).toBe('v5_slice');
 	});
+
+	it('emits menu_detected when EverDrive responds to *t on the OS menu and clears it once ROM frames arrive', async () => {
+		let romBooted = false;
+		const { port } = createMockPort({
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) {
+					rx.push(EVERDRIVE_TAIL);
+				} else if (cmd[2] === 0x40) {
+					rx.push(new Uint8Array([0x5a, 0x06, 0x17, 0x00]));
+				} else if (cmd[2] === 0x1a) {
+					if (cmd.length === 15 && cmd[13] === 0x2a && cmd[14] === 0x74) {
+						if (!romBooted) {
+							rx.push(new Uint8Array([0x6b])); // 'k' from menu
+						}
+					} else if (romBooted && cmd[13] === 0x43) {
+						rx.push(makeV5SliceFrame(1));
+					}
+				}
+			},
+		});
+
+		const client = new EDClient(60, {
+			deviceId: 'everdrive',
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			verifyTimeoutMs: 30,
+			infoTimeoutMs: 25,
+			v5ProbeTimeoutMs: 15,
+			frameTimeoutMs: 30,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+			retryDelayMs: 5,
+		});
+
+		const menuEvents = [];
+		client.addEventListener('menu_detected', e => menuEvents.push(e.detail));
+
+		const gotMenu = new Promise(resolve => {
+			client.addEventListener('menu_detected', () => resolve(), { once: true });
+		});
+
+		const gotFrame = new Promise(resolve => {
+			client.addEventListener('frame', e => resolve(e.detail), { once: true });
+		});
+
+		const startPromise = client.start();
+		await gotMenu;
+		expect(menuEvents).toHaveLength(1);
+
+		romBooted = true;
+		const frame = await gotFrame;
+		await client.stop();
+		await startPromise;
+
+		expect(frame.captureDetails.protocol).toBe('v5_slice');
+		// Repeated menu polls before boot must only fire menu_detected once per menu stay
+		expect(menuEvents).toHaveLength(1);
+	});
+
+	it('releases open serial port cleanly when stop() is called while getEverDrive() is in flight', async () => {
+		let finishOpen;
+		const openGate = new Promise(resolve => {
+			finishOpen = resolve;
+		});
+
+		const { port, closeMock } = createMockPort({
+			openImpl: async () => {
+				await openGate;
+			},
+		});
+
+		const client = new EDClient(60, {
+			deviceId: 'everdrive',
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			verifyTimeoutMs: 25,
+			drainIdleMs: 5,
+			drainMaxMs: 10,
+		});
+
+		const startPromise = client.start();
+		await new Promise(r => setTimeout(r, 15));
+
+		// Stop while getEverDrive() is still awaiting port.open()
+		const stopPromise = client.stop();
+		finishOpen();
+		await stopPromise;
+		await startPromise;
+
+		expect(client.everdrive).toBeNull();
+		expect(closeMock).toHaveBeenCalledTimes(1);
+		expect(port.readable).toBeNull();
+		expect(port.writable).toBeNull();
+	});
+
+	it('emits menu_left when leaving OS menu for a non-ED2NTC game, re-emits menu_detected on return, and never polls *t on GymP2', async () => {
+		let state = 'menu'; // 'menu' | 'other_game' | 'menu2'
+		const { port } = createMockPort({
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) {
+					rx.push(EVERDRIVE_TAIL);
+				} else if (cmd[2] === 0x40) {
+					rx.push(new Uint8Array([0x5a, 0x06, 0x17, 0x00]));
+				} else if (cmd[2] === 0x1a) {
+					if (
+						cmd.length === 15 &&
+						cmd[13] === 0x2a &&
+						cmd[14] === 0x74 &&
+						(state === 'menu' || state === 'menu2')
+					) {
+						rx.push(new Uint8Array([0x6b]));
+					}
+				}
+			},
+		});
+
+		const client = new EDClient(60, {
+			deviceId: 'everdrive',
+			autoStart: false,
+			getPort: async () => port,
+			serial: null,
+			verifyTimeoutMs: 30,
+			infoTimeoutMs: 20,
+			v5ProbeTimeoutMs: 12,
+			frameTimeoutMs: 20,
+			drainIdleMs: 4,
+			drainMaxMs: 8,
+			retryDelayMs: 4,
+		});
+
+		const events = [];
+		client.addEventListener('menu_detected', () =>
+			events.push('menu_detected')
+		);
+		client.addEventListener('menu_left', () => events.push('menu_left'));
+
+		const waitForCount = n =>
+			new Promise(resolve => {
+				const check = () => {
+					if (events.length >= n) resolve();
+					else setTimeout(check, 5);
+				};
+				check();
+			});
+
+		const startPromise = client.start();
+		await waitForCount(1);
+		state = 'other_game';
+		await waitForCount(2);
+		state = 'menu2';
+		await waitForCount(3);
+		await client.stop();
+		await startPromise;
+
+		expect(events.slice(0, 3)).toEqual([
+			'menu_detected',
+			'menu_left',
+			'menu_detected',
+		]);
+
+		// Verify GymP2 never sends EverDrive *t menu command
+		const gymFifoCmds = [];
+		const gymMock = createMockPort({
+			onWrite: (cmd, rx) => {
+				if (cmd[2] === 0x10) rx.push(EVERDRIVE_TAIL);
+				else if (cmd[2] === 0x1a) {
+					gymFifoCmds.push(cmd.slice(13));
+					if (gymFifoCmds.length >= 4) {
+						if (cmd[13] === 0x43) rx.push(makeV5SliceFrame(1));
+					}
+				}
+			},
+		});
+		const gymClient = new EDClient(60, {
+			deviceId: 'gymp2_usb',
+			autoStart: false,
+			getPort: async () => gymMock.port,
+			serial: null,
+			verifyTimeoutMs: 25,
+			infoTimeoutMs: 15,
+			v5ProbeTimeoutMs: 10,
+			frameTimeoutMs: 20,
+			drainIdleMs: 4,
+			drainMaxMs: 8,
+			retryDelayMs: 4,
+		});
+		await new Promise(resolve => {
+			gymClient.addEventListener('frame', () => resolve(), { once: true });
+			gymClient.start();
+		});
+		await gymClient.stop();
+		expect(
+			gymFifoCmds.some(p => p.length === 2 && p[0] === 0x2a && p[1] === 0x74)
+		).toBe(false);
+	});
 });
