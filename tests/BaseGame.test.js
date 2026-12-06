@@ -238,4 +238,35 @@ describe('BaseGame', () => {
 		);
 		expect(validFrames).toHaveLength(framesAtGameOver);
 	});
+
+	it('does not throw in _recordLineClearEvent when pieces array is empty after mid-game restart', () => {
+		game.setFrame({
+			gameid: 50,
+			ctime: 1000,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			level: 18,
+			lines: 40,
+			score: 200000,
+			preview: null,
+			field: Array(200).fill(0),
+		});
+
+		const clearFrame = {
+			gameid: 50,
+			ctime: 1050,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			level: 18,
+			lines: 44,
+			score: 222800,
+			preview: null,
+			field: Array(200).fill(0),
+		};
+
+		expect(game.pieces).toHaveLength(0);
+		expect(() => {
+			game.setFrame(clearFrame);
+			game.setFrame({ ...clearFrame, ctime: 1066 });
+		}).not.toThrow();
+		expect(game.clears).toHaveLength(1);
+	});
 });

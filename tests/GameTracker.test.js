@@ -36,8 +36,14 @@ function makeRawOcrFrame({
 	};
 }
 
+function feedFrames(tracker, count, frameOpts) {
+	for (let i = 0; i < count; i++) {
+		tracker.processFrame(makeRawOcrFrame(frameOpts));
+	}
+}
+
 describe('GameTracker.dumpGame', () => {
-	it('resets active game tracking and starts a new gameid reading updated level and score', () => {
+	it('resets active game tracking across an in-flight delay and assigns a new gameid', () => {
 		const tracker = new GameTracker({
 			tasks: { T: true },
 		});
@@ -45,54 +51,128 @@ describe('GameTracker.dumpGame', () => {
 		const emitted = [];
 		tracker.addEventListener('frame', e => emitted.push(e.detail));
 
-		// Start game on misread level 29 (buffered 3 frames + 1 dispatch frame)
-		for (let i = 0; i < 4; i++) {
-			tracker.processFrame(
-				makeRawOcrFrame({
-					score: [0, 0, 0, 0, 0, 0],
-					lines: [0, 0, 0],
-					level: [2, 9],
-				})
-			);
-		}
+		// Start game on misread level 29 (3 buffered frames + 1 dispatch frame)
+		feedFrames(tracker, 4, {
+			score: [0, 0, 0, 0, 0, 0],
+			lines: [0, 0, 0],
+			level: [2, 9],
+		});
 
 		expect(emitted).toHaveLength(1);
 		const firstGameId = emitted[0].gameid;
 		expect(emitted[0].level).toBe(29);
 		expect(tracker.in_game).toBe(true);
-		expect(tracker.frame_buffer).toHaveLength(3);
 
-		// Simulate mid-game pending delays before dumpGame()
-		tracker.score_frame_delay = 2;
-		tracker.lines_frame_delay = 1;
-		tracker.piece_frame_delay = 2;
+		// Start an in-flight score/lines change (sets score_frame_delay & lines_frame_delay > 0 organically)
+		feedFrames(tracker, 1, {
+			score: [0, 0, 1, 9, 0, 0],
+			lines: [0, 0, 2],
+			level: [2, 9],
+		});
+		expect(tracker.score_frame_delay).toBeGreaterThan(0);
+
 		const fixerResetSpy = jest.spyOn(tracker.score_fixer, 'reset');
-
 		tracker.dumpGame();
 
 		expect(tracker.in_game).toBe(false);
+		expect(tracker.force_new_game).toBe(true);
 		expect(tracker.cur_lines).toBeUndefined();
+		expect(tracker.transition).toBeUndefined();
+		expect(tracker.start_level).toBe(0);
+		expect(tracker.cur_T).toBeUndefined();
 		expect(tracker.frame_buffer).toHaveLength(0);
 		expect(tracker.score_frame_delay).toBe(0);
 		expect(tracker.lines_frame_delay).toBe(0);
 		expect(tracker.piece_frame_delay).toBe(0);
 		expect(fixerResetSpy).toHaveBeenCalledTimes(1);
 
-		// Next frames with corrected level 18 mid-game must assign a brand new gameid and level 18
-		for (let i = 0; i < 4; i++) {
-			tracker.processFrame(
-				makeRawOcrFrame({
-					score: [1, 2, 3, 4, 0, 0],
-					lines: [0, 2, 4],
-					level: [1, 8],
-				})
-			);
-		}
+		// Partial-null frame (lines readable, score/level null) before re-init must NOT block new gameid
+		tracker.processFrame(
+			makeRawOcrFrame({
+				score: null,
+				lines: [0, 2, 4],
+				level: null,
+			})
+		);
+		expect(tracker.in_game).toBe(false);
+		expect(tracker.force_new_game).toBe(true);
+		expect(tracker.cur_lines).toBeUndefined();
 
-		expect(emitted).toHaveLength(2);
-		expect(emitted[1].gameid).toBe(firstGameId + 1);
-		expect(emitted[1].level).toBe(18);
-		expect(emitted[1].lines).toBe(24);
-		expect(emitted[1].score).toBe(123400);
+		// Valid mid-game frames on corrected level 18 must now assign a brand new gameid and level 18
+		feedFrames(tracker, 4, {
+			score: [1, 2, 3, 4, 0, 0],
+			lines: [0, 2, 4],
+			level: [1, 8],
+		});
+
+		const last = emitted.at(-1);
+		expect(last.gameid).toBe(firstGameId + 1);
+		expect(last.level).toBe(18);
+		expect(last.lines).toBe(24);
+		expect(last.score).toBe(123400);
+	});
+
+	it('computes accurate level and 10-line transitions after post-transition mid-game dumpGame', () => {
+		const cases = [
+			{
+				start: [2, 6],
+				linesBefore: [2, 0, 0],
+				expectedLv: 26,
+				linesNext: [2, 1, 0],
+				expectedNextLv: 27,
+			},
+			{
+				start: [2, 9],
+				linesBefore: [2, 3, 0],
+				expectedLv: 29,
+				linesNext: [2, 4, 0],
+				expectedNextLv: 30,
+			},
+			{
+				start: [1, 2],
+				linesBefore: [1, 2, 0],
+				expectedLv: 12,
+				linesNext: [1, 3, 0],
+				expectedNextLv: 13,
+			},
+			{
+				start: [3, 0],
+				linesBefore: [2, 0, 0],
+				expectedLv: 30,
+				linesNext: [2, 1, 0],
+				expectedNextLv: 31,
+			},
+		];
+
+		for (const c of cases) {
+			const tracker = new GameTracker({ tasks: { T: true } });
+			const emitted = [];
+			tracker.addEventListener('frame', e => emitted.push(e.detail));
+
+			feedFrames(tracker, 4, {
+				score: [4, 0, 0, 0, 0, 0],
+				lines: c.linesBefore,
+				level: c.start,
+			});
+			expect(emitted.at(-1).level).toBe(c.expectedLv);
+
+			const prevGameId = emitted.at(-1).gameid;
+			tracker.dumpGame();
+
+			feedFrames(tracker, 4, {
+				score: [4, 0, 0, 0, 0, 0],
+				lines: c.linesBefore,
+				level: c.start,
+			});
+			expect(emitted.at(-1).gameid).toBe(prevGameId + 1);
+			expect(emitted.at(-1).level).toBe(c.expectedLv);
+
+			feedFrames(tracker, 4, {
+				score: [4, 5, 0, 0, 0, 0],
+				lines: c.linesNext,
+				level: c.start,
+			});
+			expect(emitted.at(-1).level).toBe(c.expectedNextLv);
+		}
 	});
 });

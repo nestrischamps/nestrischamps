@@ -943,9 +943,11 @@ class MatchRoom extends Room {
 					this.assertValidPlayer(p_num);
 
 					const player_id = this.state.players[p_num].id;
-					const user = this.getProducer(player_id);
+					const producer = this.getProducer(player_id)?.getProducer();
 
-					user?.getProducer()?.send(['restartOcr']);
+					if (producer?.capabilities?.can_restart_ocr) {
+						producer.send(['restartOcr']);
+					}
 
 					break;
 				}

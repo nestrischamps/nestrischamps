@@ -16,6 +16,7 @@ export function getDefaultCapabilities() {
 		protocol: null,
 		firmware_gen: null,
 		remote_calibration: false,
+		can_restart_ocr: false,
 		can_set_seed: false,
 		can_set_player_tag: false,
 		can_send_input: false,
@@ -44,6 +45,7 @@ function sanitizeCapabilities(raw, fallbackRemoteCalibration = false) {
 			raw && 'remote_calibration' in raw
 				? !!raw.remote_calibration
 				: !!fallbackRemoteCalibration,
+		can_restart_ocr: !!raw?.can_restart_ocr,
 		can_set_seed: !!raw?.can_set_seed,
 		can_set_player_tag: !!raw?.can_set_player_tag,
 		can_send_input: !!raw?.can_send_input,
@@ -88,6 +90,7 @@ class Producer extends EventEmitter {
 				this.capabilities = {
 					...this.capabilities,
 					protocol: null,
+					can_restart_ocr: false,
 					can_set_seed: false,
 					can_set_player_tag: false,
 					can_send_input: false,
