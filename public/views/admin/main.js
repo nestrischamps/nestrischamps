@@ -49,27 +49,29 @@ const bootstrap = readBootstrap();
  * Validates that a URL is either an http(s) URL or a same-origin relative path
  * (rejecting protocol-relative `//`, `javascript:`, `data:`, etc.).
  */
-function sanitizeUrl(url) {
+function sanitizeUrl(url, { allowRelative = true } = {}) {
 	if (typeof url !== 'string') return '';
 	const trimmed = url.trim();
 	if (!trimmed) return '';
-	if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
-		return trimmed;
-	}
+	if (trimmed.startsWith('//') || trimmed.startsWith('/\\')) return '';
+	if (!allowRelative && trimmed.startsWith('/')) return '';
 	try {
-		const parsed = new URL(trimmed);
-		if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-			return trimmed;
+		const parsed = new URL(trimmed, window.location.origin);
+		if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+			return '';
 		}
+		if (/[<>"'`\r\n]/.test(parsed.href)) {
+			return '';
+		}
+		return parsed.href;
 	} catch (_err) {
 		return '';
 	}
-	return '';
 }
 
 function buildVdoNinjaViewerUrl(rawUrl) {
-	const safe = sanitizeUrl(rawUrl);
-	if (!safe || safe.startsWith('/')) return null;
+	const safe = sanitizeUrl(rawUrl, { allowRelative: false });
+	if (!safe) return null;
 	try {
 		const u = new URL(safe);
 		const streamId = u.searchParams.get('view') || u.searchParams.get('push');
@@ -1951,10 +1953,9 @@ class PlayerSetupCard {
 				'data-testid': `setup-avatar-${idx}`,
 			},
 		});
-		this.avatarImg = el('img', {
-			className: 'ntc-avatar-preview is-hidden',
-			attrs: { alt: 'Avatar preview' },
-		});
+		this.avatarImg = document.createElement('img');
+		this.avatarImg.className = 'ntc-avatar-preview is-hidden';
+		this.avatarImg.alt = 'Avatar preview';
 		this.avatarImg.addEventListener('error', () => {
 			this.avatarImg.classList.add('is-hidden');
 		});
@@ -2145,7 +2146,7 @@ class PlayerSetupCard {
 
 	_updateAvatarPreview(rawUrl) {
 		const safe = sanitizeUrl(rawUrl);
-		if (safe) {
+		if (safe && (safe.startsWith('https://') || safe.startsWith('http://'))) {
 			if (this.avatarImg.getAttribute('src') !== safe) {
 				this.avatarImg.src = safe;
 			}
@@ -2526,10 +2527,9 @@ class SettingsTabController {
 			text: 'Clear',
 			attrs: { 'data-testid': 'settings-clear-curtain' },
 		});
-		this.curtainPreview = el('img', {
-			className: 'ntc-curtain-preview mt-2 is-hidden',
-			attrs: { alt: 'Curtain logo preview' },
-		});
+		this.curtainPreview = document.createElement('img');
+		this.curtainPreview.className = 'ntc-curtain-preview mt-2 is-hidden';
+		this.curtainPreview.alt = 'Curtain logo preview';
 		this.curtainPreview.addEventListener('error', () => {
 			this.curtainPreview.classList.add('is-hidden');
 		});
@@ -2737,7 +2737,7 @@ class SettingsTabController {
 
 	_updateCurtainPreview(rawUrl) {
 		const safe = sanitizeUrl(rawUrl);
-		if (safe) {
+		if (safe && (safe.startsWith('https://') || safe.startsWith('http://'))) {
 			if (this.curtainPreview.getAttribute('src') !== safe) {
 				this.curtainPreview.src = safe;
 			}
