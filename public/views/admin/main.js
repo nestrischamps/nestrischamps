@@ -11,6 +11,8 @@ import {
 	buildProducerOptions,
 	reconcileSelectOptions,
 	resolveDesiredProducerId,
+	resolvePendingSelectValue,
+	setSelectValue,
 } from '/views/admin/selectUtils.js';
 
 const MAX_BEST_OF = 19;
@@ -134,14 +136,6 @@ function setFieldValueSafely(el, nextValue, hasPendingEdit = false) {
 	const value = nextValue ?? '';
 	if (el.value !== value) {
 		el.value = value;
-	}
-}
-
-function setSelectValue(selectEl, nextValue) {
-	if (!selectEl) return;
-	const value = String(nextValue ?? '');
-	if (selectEl.value !== value) {
-		selectEl.value = value;
 	}
 }
 
@@ -311,6 +305,24 @@ document.addEventListener('keydown', event => {
 	}
 });
 
+function buildProducerLookup(state) {
+	const producers = state?.producers || [];
+	const producersById = new Map(producers.map(p => [String(p.id), p]));
+	const sortedProducers = [...producers].sort((a, b) =>
+		(a.login || '').localeCompare(b.login || '', undefined, {
+			sensitivity: 'base',
+		})
+	);
+	const assignedIds = new Map();
+	(state?.players || []).forEach(p => {
+		if (p.id) {
+			const idStr = String(p.id);
+			assignedIds.set(idStr, (assignedIds.get(idStr) || 0) + 1);
+		}
+	});
+	return { producersById, sortedProducers, assignedIds };
+}
+
 /**
  * Reusable Seed Strip controller (used by MatchCard and GroupLiveView).
  */
@@ -479,9 +491,10 @@ class SeedStripController {
  * Live Player Row component (used inside MatchCard and GroupLiveView).
  */
 class LivePlayerRow {
-	constructor(playerIdx, { onEditPlayer, getSeedForPlayer }) {
+	constructor(playerIdx, { onEditPlayer, onSwapPlayers, getSeedForPlayer }) {
 		this.playerIdx = playerIdx;
 		this.onEditPlayer = onEditPlayer;
+		this.onSwapPlayers = onSwapPlayers;
 		this.getSeedForPlayer = getSeedForPlayer;
 		this.bestOf = 0;
 
@@ -705,6 +718,7 @@ class LivePlayerRow {
 			if (val !== '') {
 				const targetIdx = parseInt(val, 10);
 				if (Number.isInteger(targetIdx) && targetIdx !== this.playerIdx) {
+					this.onSwapPlayers?.(this.playerIdx, targetIdx);
 					remoteAPI.swapPlayers(this.playerIdx, targetIdx);
 				}
 				this.swapSelect.value = '';
@@ -1007,6 +1021,7 @@ class MatchCard {
 		playerIndices,
 		showSingleLayoutExtras = false,
 		onEditPlayer,
+		onSwapPlayers,
 	}) {
 		this.matchIdx = matchIdx;
 		this.playerIndices = playerIndices;
@@ -1174,6 +1189,7 @@ class MatchCard {
 		this.playerRows = playerIndices.map(pIdx => {
 			const row = new LivePlayerRow(pIdx, {
 				onEditPlayer,
+				onSwapPlayers,
 				getSeedForPlayer: () => this.seedStrip.getNormalizedOrError(),
 			});
 			this.playersContainer.append(row.root);
@@ -1456,9 +1472,10 @@ class DualMatchActionBar {
  * Group Topology Live View.
  */
 class GroupLiveView {
-	constructor(playerCount, { onEditPlayer }) {
+	constructor(playerCount, { onEditPlayer, onSwapPlayers }) {
 		this.playerCount = playerCount;
 		this.onEditPlayer = onEditPlayer;
+		this.onSwapPlayers = onSwapPlayers;
 
 		this.root = el('div', { attrs: { 'data-testid': 'group-live-view' } });
 
@@ -1597,6 +1614,7 @@ class GroupLiveView {
 		for (let i = 0; i < playerCount; i++) {
 			const row = new LivePlayerRow(i, {
 				onEditPlayer: this.onEditPlayer,
+				onSwapPlayers: this.onSwapPlayers,
 				getSeedForPlayer: () => this.seedStrip.getNormalizedOrError(),
 			});
 			this.playerRows.push(row);
@@ -1657,9 +1675,10 @@ class GroupLiveView {
  * Live Tab Coordinator (maintains DOM instances across state updates).
  */
 class LiveTabController {
-	constructor(container, { onEditPlayer }) {
+	constructor(container, { onEditPlayer, onSwapPlayers }) {
 		this.container = container;
 		this.onEditPlayer = onEditPlayer;
+		this.onSwapPlayers = onSwapPlayers;
 		this.signature = null;
 		this.dualBar = null;
 		this.matchCards = [];
@@ -1703,12 +1722,14 @@ class LiveTabController {
 					title: 'Match 1',
 					playerIndices: [0, 1],
 					onEditPlayer: this.onEditPlayer,
+					onSwapPlayers: this.onSwapPlayers,
 				});
 				const m2 = new MatchCard({
 					matchIdx: 1,
 					title: 'Match 2',
 					playerIndices: [2, 3],
 					onEditPlayer: this.onEditPlayer,
+					onSwapPlayers: this.onSwapPlayers,
 				});
 				this.matchCards = [m1, m2];
 
@@ -1723,6 +1744,7 @@ class LiveTabController {
 			} else if (topology === 'group') {
 				this.groupView = new GroupLiveView(playerCount, {
 					onEditPlayer: this.onEditPlayer,
+					onSwapPlayers: this.onSwapPlayers,
 				});
 				this.container.replaceChildren(this.groupView.root);
 			} else {
@@ -1736,6 +1758,7 @@ class LiveTabController {
 					playerIndices: indices,
 					showSingleLayoutExtras: true,
 					onEditPlayer: this.onEditPlayer,
+					onSwapPlayers: this.onSwapPlayers,
 				});
 				this.matchCards = [m];
 				this.container.replaceChildren(
@@ -1793,12 +1816,17 @@ class LiveTabController {
  * Players Tab Setup Card for a single slot.
  */
 class PlayerSetupCard {
-	constructor(idx) {
+	constructor(idx, { onSwapPlayers = null } = {}) {
 		this.idx = idx;
+		this.onSwapPlayers = onSwapPlayers;
 		this.boundPlayerId = null;
 		this.pendingProducerId = undefined;
 		this.pendingProducerAt = 0;
 		this.pendingProducerTimer = null;
+		this.pendingUserId = undefined;
+		this.pendingUserAt = 0;
+		this.pendingCountryCode = undefined;
+		this.pendingCountryAt = 0;
 		this.vdoPreviewTimer = null;
 		this.vdoIframe = null;
 		this.lastProducersSig = null;
@@ -1830,8 +1858,10 @@ class PlayerSetupCard {
 			if (!this.swapSelect.value) return;
 			const targetIdx = parseInt(this.swapSelect.value, 10);
 			if (Number.isInteger(targetIdx) && targetIdx !== this.idx) {
+				this.clearPendingSelections();
 				this.debouncedNameSend.cancel();
 				this.debouncedAvatarSend.cancel();
+				this.onSwapPlayers?.(this.idx, targetIdx);
 				remoteAPI.swapPlayers(this.idx, targetIdx);
 			}
 			this.swapSelect.value = '';
@@ -1853,6 +1883,7 @@ class PlayerSetupCard {
 			) {
 				return;
 			}
+			this.clearPendingSelections();
 			this.debouncedNameSend.cancel();
 			this.debouncedAvatarSend.cancel();
 			remoteAPI.removePlayer(this.idx);
@@ -1937,6 +1968,8 @@ class PlayerSetupCard {
 			});
 			this.userSelect.addEventListener('change', () => {
 				if (!this.userSelect.value) return;
+				this.pendingUserId = this.userSelect.value;
+				this.pendingUserAt = Date.now();
 				this.debouncedNameSend.cancel();
 				this.debouncedAvatarSend.cancel();
 				remoteAPI.setPlayerOnBehalfOfUser(this.idx, this.userSelect.value);
@@ -2050,7 +2083,9 @@ class PlayerSetupCard {
 		});
 
 		this.countrySelect.addEventListener('change', () => {
-			const code = this.countrySelect.value;
+			const code = (this.countrySelect.value || '').trim().toUpperCase();
+			this.pendingCountryCode = code;
+			this.pendingCountryAt = Date.now();
 			remoteAPI.setCountryCode(this.idx, code);
 			this._updateFlagPreview(code);
 		});
@@ -2270,6 +2305,14 @@ class PlayerSetupCard {
 		}
 	}
 
+	clearPendingSelections() {
+		this._clearPendingProducer();
+		this.pendingUserId = undefined;
+		this.pendingUserAt = 0;
+		this.pendingCountryCode = undefined;
+		this.pendingCountryAt = 0;
+	}
+
 	_schedulePendingProducerTimeout() {
 		if (this.pendingProducerTimer) {
 			clearTimeout(this.pendingProducerTimer);
@@ -2283,20 +2326,8 @@ class PlayerSetupCard {
 				return;
 			}
 			this._clearPendingProducer();
-			const producers = roomState.producers || [];
-			const producersById = new Map(producers.map(p => [String(p.id), p]));
-			const sortedProducers = [...producers].sort((a, b) =>
-				(a.login || '').localeCompare(b.login || '', undefined, {
-					sensitivity: 'base',
-				})
-			);
-			const assignedIds = new Map();
-			roomState.players.forEach(p => {
-				if (p.id) {
-					const idStr = String(p.id);
-					assignedIds.set(idStr, (assignedIds.get(idStr) || 0) + 1);
-				}
-			});
+			const { producersById, sortedProducers, assignedIds } =
+				buildProducerLookup(roomState);
 			this.update(
 				player,
 				roomState,
@@ -2311,7 +2342,7 @@ class PlayerSetupCard {
 		if (this.idx !== idx) {
 			this.debouncedNameSend.cancel();
 			this.debouncedAvatarSend.cancel();
-			this._clearPendingProducer();
+			this.clearPendingSelections();
 		}
 		this.idx = idx;
 		this.column.className =
@@ -2348,7 +2379,7 @@ class PlayerSetupCard {
 	destroy() {
 		this.debouncedNameSend.cancel();
 		this.debouncedAvatarSend.cancel();
-		this._clearPendingProducer();
+		this.clearPendingSelections();
 		this.stopVdoPreview();
 		this.column.remove();
 	}
@@ -2364,7 +2395,7 @@ class PlayerSetupCard {
 			producersById,
 			timeoutMs: PRODUCER_PENDING_TIMEOUT_MS,
 		});
-		let desiredId = pendingResolution.desiredId;
+		const desiredId = pendingResolution.desiredId;
 
 		if (pendingResolution.confirmed) {
 			// Server confirmed our own producerSelect change; keep any typing started immediately after selection.
@@ -2376,18 +2407,20 @@ class PlayerSetupCard {
 				clearTimeout(this.pendingProducerTimer);
 				this.pendingProducerTimer = null;
 			}
-			if (occupantChanged) {
+			if (occupantChanged && this.pendingProducerId === undefined) {
 				this.debouncedNameSend.cancel();
 				this.debouncedAvatarSend.cancel();
-				if (nextPlayerId !== this.pendingProducerId) {
-					this._clearPendingProducer();
-					desiredId = nextPlayerId;
-				}
 			}
 		}
-		if (occupantChanged && this.userFilterInput) {
-			this.userFilterInput.value = '';
-			this._populateUserOptions('');
+		if (occupantChanged) {
+			this.pendingUserId = undefined;
+			this.pendingUserAt = 0;
+			this.pendingCountryCode = undefined;
+			this.pendingCountryAt = 0;
+			if (this.userFilterInput) {
+				this.userFilterInput.value = '';
+				this._populateUserOptions('');
+			}
 		}
 		this.boundPlayerId = nextPlayerId;
 
@@ -2436,7 +2469,8 @@ class PlayerSetupCard {
 			.join('|')}`;
 		if (
 			prodSig !== this.lastProducersSig ||
-			this.producerSelect.value !== desiredId
+			this.producerSelect.value !== desiredId ||
+			this.producerSelect.selectedIndex === -1
 		) {
 			this.lastProducersSig = prodSig;
 			reconcileSelectOptions(
@@ -2451,11 +2485,20 @@ class PlayerSetupCard {
 			const mappedId = player.on_behalf_of_user
 				? String(player.on_behalf_of_user)
 				: '';
+			const userRes = resolvePendingSelectValue({
+				serverValue: mappedId,
+				pendingValue: this.pendingUserId,
+				pendingAt: this.pendingUserAt,
+				timeoutMs: PRODUCER_PENDING_TIMEOUT_MS,
+			});
+			this.pendingUserId = userRes.nextPendingValue;
+			this.pendingUserAt = userRes.nextPendingAt;
+			const desiredUserId = userRes.desiredValue;
 			if (
-				!mappedId ||
-				Array.from(this.userSelect.options).some(o => o.value === mappedId)
+				!desiredUserId ||
+				Array.from(this.userSelect.options).some(o => o.value === desiredUserId)
 			) {
-				setSelectValue(this.userSelect, mappedId);
+				setSelectValue(this.userSelect, desiredUserId);
 			}
 		}
 
@@ -2474,9 +2517,18 @@ class PlayerSetupCard {
 			this._updateAvatarPreview(player.profile_image_url || '');
 		}
 
-		const countryCode = (player.country_code || '').toUpperCase();
-		setSelectValue(this.countrySelect, countryCode);
-		this._updateFlagPreview(countryCode);
+		const serverCountryCode = (player.country_code || '').trim().toUpperCase();
+		const countryRes = resolvePendingSelectValue({
+			serverValue: serverCountryCode,
+			pendingValue: this.pendingCountryCode,
+			pendingAt: this.pendingCountryAt,
+			timeoutMs: PRODUCER_PENDING_TIMEOUT_MS,
+		});
+		this.pendingCountryCode = countryRes.nextPendingValue;
+		this.pendingCountryAt = countryRes.nextPendingAt;
+		const desiredCountryCode = countryRes.desiredValue;
+		setSelectValue(this.countrySelect, desiredCountryCode);
+		this._updateFlagPreview(desiredCountryCode);
 
 		this.setVdoNinjaURL(player.vdo_ninja_url || '');
 	}
@@ -2489,6 +2541,7 @@ class PlayersTabController {
 	constructor(container) {
 		this.container = container;
 		this.cards = [];
+		this.lastPlayerCount = 0;
 
 		this.autoJoinCheckbox = el('input', {
 			type: 'checkbox',
@@ -2553,31 +2606,29 @@ class PlayersTabController {
 	render(state, producersById) {
 		this.autoJoinCheckbox.checked = Boolean(state.autojoin);
 
-		this.slotCountPill.textContent = `${state.players.length} / ${MAX_PLAYERS} slots`;
-		this.addPlayerBtn.disabled = state.players.length >= MAX_PLAYERS;
+		const nextCount = state.players.length;
+		const shrunk = nextCount < this.lastPlayerCount;
+		this.lastPlayerCount = nextCount;
 
-		while (this.cards.length > state.players.length) {
+		this.slotCountPill.textContent = `${nextCount} / ${MAX_PLAYERS} slots`;
+		this.addPlayerBtn.disabled = nextCount >= MAX_PLAYERS;
+
+		while (this.cards.length > nextCount) {
 			this.cards.pop().destroy();
 		}
-		while (this.cards.length < state.players.length) {
-			const card = new PlayerSetupCard(this.cards.length);
+		while (this.cards.length < nextCount) {
+			const card = new PlayerSetupCard(this.cards.length, {
+				onSwapPlayers: () => this.clearAllPendingSelections(),
+			});
 			this.cards.push(card);
 			this.grid.append(card.column);
 		}
 
-		const sortedProducers = [...state.producers].sort((a, b) =>
-			(a.login || '').localeCompare(b.login || '', undefined, {
-				sensitivity: 'base',
-			})
-		);
+		if (shrunk) {
+			this.clearAllPendingSelections();
+		}
 
-		const assignedIds = new Map();
-		state.players.forEach(p => {
-			if (p.id) {
-				const idStr = String(p.id);
-				assignedIds.set(idStr, (assignedIds.get(idStr) || 0) + 1);
-			}
-		});
+		const { sortedProducers, assignedIds } = buildProducerLookup(state);
 
 		const topology = getTopology(state);
 		this.cards.forEach((card, idx) => {
@@ -2589,6 +2640,14 @@ class PlayersTabController {
 				sortedProducers,
 				assignedIds
 			);
+		});
+	}
+
+	clearAllPendingSelections() {
+		this.cards.forEach(card => {
+			card.clearPendingSelections();
+			card.debouncedNameSend.cancel();
+			card.debouncedAvatarSend.cancel();
 		});
 	}
 
@@ -3098,6 +3157,9 @@ function bootstrapApp() {
 		onEditPlayer: pIdx => {
 			setActiveTab('players');
 			playersTab.focusPlayer(pIdx);
+		},
+		onSwapPlayers: () => {
+			playersTab.clearAllPendingSelections();
 		},
 	});
 
