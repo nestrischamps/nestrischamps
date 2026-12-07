@@ -2079,4 +2079,65 @@ describe('EDClient', () => {
 		await client.stop();
 		await startPromise;
 	});
+
+	it.each(['gymp2_usb', 'gymp2_bt'])(
+		'gates 2-way console commands off for %s even on active v5_slice',
+		async deviceId => {
+			let fc = 1;
+			const outgoingCmds = [];
+
+			const { port } = createMockPort({
+				onWrite: (cmd, rx) => {
+					if (cmd[2] === 0x10) {
+						rx.push(EVERDRIVE_TAIL);
+					} else if (cmd[2] === 0x1a) {
+						const op = cmd[13];
+						if (op === 0x43) {
+							rx.push(makeV5SliceFrame(fc++));
+						} else if (op === 0x50 || op === 0x51 || op === 0x52) {
+							outgoingCmds.push(Array.from(cmd.slice(13)));
+						}
+					}
+				},
+			});
+
+			const client = new EDClient(60, {
+				deviceId,
+				autoStart: false,
+				getPort: async () => port,
+				serial: null,
+				verifyTimeoutMs: 25,
+				infoTimeoutMs: 10,
+				v5ProbeTimeoutMs: 15,
+				frameTimeoutMs: 40,
+				drainIdleMs: 3,
+				drainMaxMs: 6,
+				retryDelayMs: 4,
+			});
+
+			const firstFrame = new Promise(resolve => {
+				client.addEventListener('frame', () => resolve(), { once: true });
+			});
+			const startPromise = client.start();
+			await firstFrame;
+
+			expect(client.getCapabilities()).toEqual({
+				capture_type: deviceId,
+				protocol: 'v5_slice',
+				firmware_gen: null,
+				remote_calibration: false,
+				can_set_seed: false,
+				can_set_player_tag: false,
+				can_send_input: false,
+			});
+
+			await expect(client.sendSeed('1a2b3c')).rejects.toThrow(/2-way v5_slice/);
+			await expect(client.sendPlayerTag('1')).rejects.toThrow(/2-way v5_slice/);
+			await expect(client.sendInput(0x80)).rejects.toThrow(/2-way v5_slice/);
+			expect(outgoingCmds).toEqual([]);
+
+			await client.stop();
+			await startPromise;
+		}
+	);
 });

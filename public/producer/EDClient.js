@@ -41,6 +41,7 @@ export const SERIAL_DEVICE_PROFILES = {
 		sendSyncFlush: true,
 		probeEverDriveGen2: true,
 		probeGymP2Info: false,
+		supportsConsoleCommands: true,
 		probeOrder: ['v5_slice', 'v1'],
 	},
 	gymp2_usb: {
@@ -59,6 +60,8 @@ export const SERIAL_DEVICE_PROFILES = {
 		verifyTimeoutMs: 400,
 		verifyAttempts: 20,
 		probeGymP2Info: true,
+		// Port 2 is currently 1-way (NES -> dongle); enable once GymP2 supports 2-way comm
+		supportsConsoleCommands: false,
 		probeOrder: ['v5_slice', 'v5', 'v1'],
 	},
 	gymp2_bt: {
@@ -81,6 +84,8 @@ export const SERIAL_DEVICE_PROFILES = {
 		verifyTimeoutMs: 500,
 		verifyAttempts: 16,
 		probeGymP2Info: true,
+		// Port 2 is currently 1-way (NES -> dongle); enable once GymP2 supports 2-way comm
+		supportsConsoleCommands: false,
 		probeOrder: ['v5_slice', 'v5', 'v1'],
 	},
 };
@@ -580,16 +585,16 @@ export default class EDClient extends EventTarget {
 
 	getCapabilities() {
 		const isSlice = this.#activeProtocol === 'v5_slice';
-		const isEverdrive = this.#profile.id === 'everdrive';
-		const isGymP2 =
-			this.#profile.id === 'gymp2_usb' || this.#profile.id === 'gymp2_bt';
+		const supportsConsoleCommands = Boolean(
+			this.#profile.supportsConsoleCommands
+		);
 		const connected = Boolean(this.everdrive);
 		const commandReady =
 			connected &&
 			isSlice &&
 			!this.#needsProtocolProbe &&
 			!this.#menuDetected &&
-			(isEverdrive || isGymP2);
+			supportsConsoleCommands;
 
 		return {
 			capture_type: this.#profile.id,
@@ -643,7 +648,7 @@ export default class EDClient extends EventTarget {
 	sendSeed(seedHex) {
 		if (!this.getCapabilities().can_set_seed) {
 			return Promise.reject(
-				new Error('Seed command requires an active v5_slice connection')
+				new Error('Seed command requires an active 2-way v5_slice connection')
 			);
 		}
 		if (typeof seedHex !== 'string' || !/^[0-9a-fA-F]{6}$/.test(seedHex)) {
@@ -663,7 +668,9 @@ export default class EDClient extends EventTarget {
 	sendPlayerTag(tag) {
 		if (!this.getCapabilities().can_set_player_tag) {
 			return Promise.reject(
-				new Error('Player tag command requires an active v5_slice connection')
+				new Error(
+					'Player tag command requires an active 2-way v5_slice connection'
+				)
 			);
 		}
 		const tileByte = charToNesTile(tag);
@@ -674,7 +681,9 @@ export default class EDClient extends EventTarget {
 	sendInput(buttonMask) {
 		if (!this.getCapabilities().can_send_input) {
 			return Promise.reject(
-				new Error('Send input command requires an active v5_slice connection')
+				new Error(
+					'Send input command requires an active 2-way v5_slice connection'
+				)
 			);
 		}
 		if (!Number.isInteger(buttonMask) || buttonMask < 0 || buttonMask > 255) {
@@ -693,6 +702,7 @@ export default class EDClient extends EventTarget {
 		if (
 			!this.everdrive ||
 			!this.#running ||
+			!this.#profile.supportsConsoleCommands ||
 			this.#commandQueue.length === 0 ||
 			this.#activeProtocol !== 'v5_slice' ||
 			(this.#needsProtocolProbe && this.#configuredProtocol === 'auto')
