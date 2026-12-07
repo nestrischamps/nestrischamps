@@ -1,4 +1,14 @@
-import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import {
+	jest,
+	describe,
+	it,
+	expect,
+	beforeEach,
+	afterEach,
+} from '@jest/globals';
+import fs from 'fs';
+import path from 'path';
+import zlib from 'zlib';
 import { PassThrough } from 'stream';
 import config from '../modules/config.js';
 import UserDAO from '../daos/UserDAO.js';
@@ -335,25 +345,132 @@ describe('Score History API & Configuration', () => {
 	});
 
 	describe('GET /files/games/:id/:bucket/:filename', () => {
-		it('should answer 404 instead of crashing when the game file is missing', async () => {
-			const routeLayer = apiRouter.stack.find(
-				s => s.route && s.route.path === '/files/games/:id/:bucket/:filename'
-			).route.stack[0].handle;
+		const routeLayer = apiRouter.stack.find(
+			s => s.route && s.route.path === '/files/games/:id/:bucket/:filename'
+		).route.stack[0].handle;
 
-			const req = {
-				params: { id: '999999999', bucket: 'NOPE', filename: 'MISSING.ngf' },
-			};
+		let createdGameDir;
+
+		afterEach(() => {
+			if (createdGameDir) {
+				fs.rmSync(createdGameDir, { recursive: true, force: true });
+				createdGameDir = null;
+			}
+		});
+
+		function makeStreamRes({ headersSent = false } = {}) {
 			const res = new PassThrough();
+			res.headersSent = headersSent;
 			res.status = jest.fn().mockReturnThis();
-			const responded = new Promise(resolve => {
-				res.json = jest.fn(resolve);
+			const settled = new Promise((resolve, reject) => {
+				const onUncaught = err => {
+					cleanup();
+					reject(err);
+				};
+				const onDone = () => {
+					setImmediate(() => {
+						cleanup();
+						resolve();
+					});
+				};
+				const cleanup = () => {
+					process.removeListener('uncaughtException', onUncaught);
+					res.removeListener('close', onDone);
+					res.removeListener('finish', onDone);
+				};
+				process.once('uncaughtException', onUncaught);
+				res.json = jest.fn(() => {
+					onDone();
+				});
+				res.once('close', onDone);
+				res.once('finish', onDone);
 			});
+			return { res, settled };
+		}
 
-			await routeLayer(req, res);
-			await responded;
+		it('should answer 404 instead of crashing when the game file is missing', async () => {
+			const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+			const { res, settled } = makeStreamRes();
+
+			await routeLayer(
+				{
+					params: { id: '999999999', bucket: 'NOPE', filename: 'MISSING.ngf' },
+				},
+				res
+			);
+			await settled;
 
 			expect(res.status).toHaveBeenCalledWith(404);
 			expect(res.json).toHaveBeenCalledWith({ error: 'Game file not found' });
+			expect(errSpy).toHaveBeenCalled();
+		});
+
+		it('should answer 500 without crashing when the game file is corrupt gzip', async () => {
+			const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+			createdGameDir = path.join('games', '999999998');
+			const dir = path.join(createdGameDir, 'CORR');
+			fs.mkdirSync(dir, { recursive: true });
+			fs.writeFileSync(path.join(dir, 'BADFILE.ngf'), 'not valid gzip data');
+
+			const { res, settled } = makeStreamRes();
+			await routeLayer(
+				{
+					params: { id: '999999998', bucket: 'CORR', filename: 'BADFILE.ngf' },
+				},
+				res
+			);
+			await settled;
+
+			expect(res.status).toHaveBeenCalledWith(500);
+			expect(res.json).toHaveBeenCalledWith({
+				error: 'Unable to read game file',
+			});
+			expect(errSpy).toHaveBeenCalled();
+		});
+
+		it('should destroy res without emitting an error when headers were already sent', async () => {
+			jest.spyOn(console, 'error').mockImplementation(() => {});
+			createdGameDir = path.join('games', '999999997');
+			const dir = path.join(createdGameDir, 'CORR');
+			fs.mkdirSync(dir, { recursive: true });
+			fs.writeFileSync(path.join(dir, 'BADFILE.ngf'), 'not valid gzip data');
+
+			const { res, settled } = makeStreamRes({ headersSent: true });
+			await routeLayer(
+				{
+					params: { id: '999999997', bucket: 'CORR', filename: 'BADFILE.ngf' },
+				},
+				res
+			);
+			await settled;
+
+			expect(res.destroyed).toBe(true);
+		});
+
+		it('should gunzip and stream a valid game file cleanly', async () => {
+			createdGameDir = path.join('games', '999999996');
+			const dir = path.join(createdGameDir, 'VALID');
+			fs.mkdirSync(dir, { recursive: true });
+			const payload = Buffer.from('hello-ngf-frames');
+			fs.writeFileSync(path.join(dir, 'GOODFILE.ngf'), zlib.gzipSync(payload));
+
+			const { res, settled } = makeStreamRes();
+			const chunks = [];
+			res.on('data', chunk => chunks.push(chunk));
+
+			await routeLayer(
+				{
+					params: {
+						id: '999999996',
+						bucket: 'VALID',
+						filename: 'GOODFILE.ngf',
+					},
+				},
+				res
+			);
+			await settled;
+
+			expect(Buffer.concat(chunks)).toEqual(payload);
 		});
 	});
 });

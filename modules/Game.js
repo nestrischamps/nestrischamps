@@ -47,6 +47,17 @@ class Game {
 
 			// Set up a streaming upload system to S3
 			this.frame_stream = zlib.createGzip();
+			const disableFrameSaving = (label, err) => {
+				console.log(`${label} ${this.frame_file}: ${err.message}`);
+				this.save_frame = false;
+				this.frame_file = '';
+				if (!this.frame_stream.destroyed) {
+					this.frame_stream.destroy();
+				}
+			};
+			this.frame_stream.on('error', err =>
+				disableFrameSaving('Unable to compress game file', err)
+			);
 
 			if (config.get('game.frames_bucket')) {
 				const upload = new Upload({
@@ -74,15 +85,17 @@ class Game {
 				);
 			} else if (!config.get('server.is_public')) {
 				// Saving on local filesystem
-
-				fs.mkdirSync(dir, { recursive: true }); // sync action is no good! Can we do without the sync? 😰
-				const file_stream = fs.createWriteStream(path.join(dir, file));
-				file_stream.on('error', err =>
-					console.log(
-						`Unable to write game file ${this.frame_file}: ${err.message}`
-					)
-				);
-				this.frame_stream.pipe(file_stream);
+				try {
+					fs.mkdirSync(dir, { recursive: true }); // sync action is no good! Can we do without the sync? 😰
+					const file_stream = fs.createWriteStream(path.join(dir, file));
+					file_stream.on('error', err => {
+						this.frame_stream.unpipe(file_stream);
+						disableFrameSaving('Unable to write game file', err);
+					});
+					this.frame_stream.pipe(file_stream);
+				} catch (err) {
+					disableFrameSaving('Unable to write game file', err);
+				}
 			}
 		}
 	}
