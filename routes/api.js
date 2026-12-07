@@ -84,11 +84,40 @@ router.get('/files/games/:id/:bucket/:filename', async (req, res) => {
 		return;
 	}
 
-	fs.createReadStream(
-		`games/${req.params.id}/${req.params.bucket}/${req.params.filename}`
-	)
-		.pipe(zlib.createGunzip())
-		.pipe(res);
+	const file_path = `games/${req.params.id}/${req.params.bucket}/${req.params.filename}`;
+	const file_stream = fs.createReadStream(file_path);
+	const gunzip = zlib.createGunzip();
+
+	let handled = false;
+	const handleStreamError = err => {
+		if (handled) return;
+		handled = true;
+
+		console.error(`Unable to serve game file ${file_path}:`, err.message);
+		file_stream.destroy();
+		gunzip.destroy();
+
+		if (res.headersSent) {
+			res.destroy();
+		} else if (err.code === 'ENOENT') {
+			res.status(404).json({ error: 'Game file not found' });
+		} else {
+			res.status(500).json({ error: 'Unable to read game file' });
+		}
+	};
+
+	// pipe() does not forward errors between streams; handle both read and
+	// gunzip errors explicitly and tear down both streams on failure or client abort.
+	file_stream.on('error', handleStreamError);
+	gunzip.on('error', handleStreamError);
+	res.on('close', () => {
+		if (!res.writableEnded) {
+			file_stream.destroy();
+			gunzip.destroy();
+		}
+	});
+
+	file_stream.pipe(gunzip).pipe(res);
 });
 
 router.get('/games/:id', async (req, res) => {
