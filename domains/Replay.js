@@ -15,7 +15,8 @@ class Replay {
 		this.frame_buffer = [];
 		this.frame_size = 0;
 
-		this.startStreaming();
+		// Kept so callers (and tests) can wait until game_stream is set up.
+		this.streaming = this.startStreaming();
 	}
 
 	async startStreaming() {
