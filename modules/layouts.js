@@ -16,8 +16,8 @@ const start = Date.now();
 
 // Layout directory is local checkout so it's controlled by us
 // we assume the files therein are correct with these 2 rules:
-// 1) every jpg MUST have a html layout for it
-// 2) html layouts may not have any jpg
+// 1) every webp MUST have a html layout for it
+// 2) html layouts may not have any webp
 //
 // NOTE: If we have trust issue on the directory, after collecting files via glob,
 // the structures should be inspected for cleanliness
@@ -40,7 +40,7 @@ const start = Date.now();
 			layouts._types[type].push(layout_data);
 		}
 
-		if (/\.jpg$/.test(filename)) {
+		if (/\.webp$/.test(filename)) {
 			layout_data.screenshot_uris.push(filename.replace(/^public\//, ''));
 		} else if (/\.json$/.test(filename)) {
 			try {
