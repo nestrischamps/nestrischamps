@@ -11,6 +11,7 @@ import os from 'os';
 import path from 'path';
 import config from '../modules/config.js';
 import Game from '../modules/Game.js';
+import BinaryFrame from '../public/js/BinaryFrame.js';
 
 describe('Game frame stream error handling', () => {
 	let logSpy;
@@ -112,5 +113,59 @@ describe('Game frame stream error handling', () => {
 		expect(game.frame_file).toBe('');
 		expect(game.frame_stream.destroyed).toBe(true);
 		expect(() => game.end()).not.toThrow();
+	});
+});
+
+describe('Game top_out tracking', () => {
+	afterEach(() => {
+		jest.restoreAllMocks();
+	});
+
+	it('marks top_out when row 0 fills without calling end() early, and sets top_out on end()', () => {
+		jest.spyOn(console, 'log').mockImplementation(() => {});
+		jest.spyOn(config, 'get').mockImplementation(key => {
+			if (key === 'game.save_frames') return false;
+			if (key === 'server.is_public') return false;
+			return undefined;
+		});
+
+		const user = { id: '999999993', login: 'topout_user', send: jest.fn() };
+		const game = new Game(user, {});
+		expect(game.top_out).toBe(false);
+
+		const makeFrame = field =>
+			BinaryFrame.encode({
+				version: 4,
+				game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+				player_num: 0,
+				gameid: 1,
+				ctime: 100,
+				lines: 0,
+				level: 18,
+				score: 50000,
+				instant_das: 0,
+				preview: 'T',
+				cur_piece_das: 0,
+				cur_piece: 'T',
+				field,
+			});
+
+		// Normal play frame: top_out and over stay false
+		game.setFrame(makeFrame(Array(200).fill(0)));
+		expect(game.top_out).toBe(false);
+		expect(game.over).toBe(false);
+
+		// First curtain frame: row 0 full (< 200 blocks total) sets top_out without ending game prematurely
+		const curtainRow0 = Array(200).fill(0);
+		curtainRow0.fill(1, 0, 10);
+		game.setFrame(makeFrame(curtainRow0));
+		expect(game.top_out).toBe(true);
+		expect(game.over).toBe(false);
+
+		// Manual end() on a clean game also sets top_out
+		const cleanGame = new Game(user, {});
+		cleanGame.end();
+		expect(cleanGame.over).toBe(true);
+		expect(cleanGame.top_out).toBe(true);
 	});
 });

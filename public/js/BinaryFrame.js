@@ -577,6 +577,13 @@ export default class BinaryFrame {
 		return pojo;
 	}
 
+	static getGameId(frame_arr) {
+		const isVersionGTE4 = frame_arr[0] & 0b10000000;
+		const bidx = isVersionGTE4 ? 2 : 1;
+		if (bidx + 1 >= frame_arr.length) return null;
+		return (frame_arr[bidx] << 8) | frame_arr[bidx + 1];
+	}
+
 	static getCTime(frame_arr) {
 		const isVersionGTE4 = frame_arr[0] & 0b10000000;
 		let bidx = isVersionGTE4 ? 4 : 3; // must account for v>=4 extra header byte

@@ -47,24 +47,49 @@ function makeMockUser(id, login, opts = {}) {
 	return { user, producer, conn };
 }
 
-function makeV5BinaryFrame({ is_ready = false, gameMode = 3 } = {}) {
+function makeV5BinaryFrame({
+	is_ready = false,
+	gameMode = 3,
+	gameModeState = 0,
+	playState = 0,
+	gameid = 1,
+	field = null,
+} = {}) {
 	return BinaryFrame.encode({
 		version: 5,
 		subtype: 0,
 		player_num: 0,
-		gameid: 1,
+		gameid,
 		ctime: 100,
 		memory: {
 			is_ready,
 			gameMode,
-			gameModeState: 0,
-			playState: 0,
+			gameModeState,
+			playState,
 			frameCounter: 1,
 			score: 0,
 			lines: 0,
 			level: 18,
-			field: Array(200).fill(0),
+			field: field || Array(200).fill(0),
 		},
+	});
+}
+
+function makeV4BinaryFrame({ gameid = 1, field = null, score = 0 } = {}) {
+	return BinaryFrame.encode({
+		version: 4,
+		game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+		player_num: 0,
+		gameid,
+		ctime: 100,
+		lines: 0,
+		level: 18,
+		score,
+		instant_das: 0,
+		preview: 'T',
+		cur_piece_das: 0,
+		cur_piece: 'T',
+		field: field || Array(200).fill(0),
 	});
 }
 
@@ -846,5 +871,306 @@ describe('MatchRoom', () => {
 		await localRoom.handleAdminMessage(['restartOcr', 99]);
 		expect(errSpy).toHaveBeenCalled();
 		errSpy.mockRestore();
+	});
+
+	describe('Lock After Top-Out', () => {
+		function viewFramesForPlayer(view, pIdx) {
+			return view.sent.filter(
+				m => m instanceof Uint8Array && BinaryFrame.parse(m).player_num === pIdx
+			);
+		}
+
+		it('defaults to OFF and passes new games freely (safe for Qualification)', () => {
+			const view = new MockConnection('view1', owner, {
+				_layout: 'iberiaqual',
+			});
+			room.addView(view, true);
+			const p1 = makeMockUser('u1', 'alice');
+			room.addProducer(p1.user);
+			room.setPlayer(0, 'u1');
+			view.sent.length = 0;
+
+			expect(room.state.lock_after_game_over).toBe(false);
+
+			const topOutField = Array(200).fill(0);
+			topOutField.fill(1, 0, 10);
+			p1.producer.game = { gameid: 10, over: true, top_out: true };
+			room.handleProducerMessage(
+				p1.user,
+				makeV4BinaryFrame({ gameid: 10, field: topOutField })
+			);
+
+			expect(room.state.players[0].game_locked).toBe(false);
+
+			p1.producer.game = { gameid: 11, over: false, top_out: false };
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 11 }));
+			expect(viewFramesForPlayer(view, 0)).toHaveLength(2);
+			expect(room.state.players[0].ignoring_practice).toBe(false);
+		});
+
+		it('locks on natural top-out, keeps curtain frames, drops practice frames + menu 0 frames cleanly, and still updates V5 ready', async () => {
+			const view = new MockConnection('view1', owner, { _layout: 'ctm_1080' });
+			room.addView(view, true);
+			const p1 = makeMockUser('u1', 'alice');
+			room.addProducer(p1.user);
+			room.setPlayer(0, 'u1');
+
+			await room.handleAdminMessage(['setLockAfterGameOver', true]);
+			expect(room.state.lock_after_game_over).toBe(true);
+			view.sent.length = 0;
+			adminConn.sent.length = 0;
+
+			// Normal play frame (gameid=10)
+			p1.producer.game = { gameid: 10, over: false, top_out: false };
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 10 }));
+			expect(room.state.players[0].game_locked).toBe(false);
+
+			// First curtain frame of gameid=10 triggers top_out lock, AND still forwards
+			const curtainRow0 = Array(200).fill(0);
+			curtainRow0.fill(1, 0, 10);
+			p1.producer.game = { gameid: 10, over: false, top_out: true };
+			room.handleProducerMessage(
+				p1.user,
+				makeV4BinaryFrame({ gameid: 10, field: curtainRow0 })
+			);
+			expect(room.state.players[0].game_locked).toBe(true);
+			expect(room.state.players[0].ignoring_practice).toBe(false);
+			expect(viewFramesForPlayer(view, 0)).toHaveLength(2);
+
+			// Subsequent curtain frame of same gameid=10 still forwards
+			room.handleProducerMessage(
+				p1.user,
+				makeV4BinaryFrame({ gameid: 10, field: Array(200).fill(1) })
+			);
+			expect(viewFramesForPlayer(view, 0)).toHaveLength(3);
+
+			// Idle V5 menu frame (gameid=0) is dropped WITHOUT setting ignoring_practice, while still syncing READY
+			room.handleProducerMessage(
+				p1.user,
+				makeV5BinaryFrame({ gameid: 0, is_ready: true })
+			);
+			expect(viewFramesForPlayer(view, 0)).toHaveLength(3);
+			expect(room.state.players[0].ignoring_practice).toBe(false);
+			expect(room.state.players[0].ready).toBe(true);
+			expect(view.sent).toContainEqual(['setReady', 0, true]);
+			expect(adminConn.sent).toContainEqual(['setReady', 0, true]);
+
+			// Practice game frame (gameid=11) is dropped and sets ignoring_practice
+			p1.producer.game = { gameid: 11, over: false, top_out: false };
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 11 }));
+			expect(viewFramesForPlayer(view, 0)).toHaveLength(3);
+			expect(room.state.players[0].ignoring_practice).toBe(true);
+		});
+
+		it('does NOT lock on pre-top-out false starts (new gameid while !over && !top_out)', async () => {
+			const view = new MockConnection('view1', owner, { _layout: 'ctm_1080' });
+			room.addView(view, true);
+			const p1 = makeMockUser('u1', 'alice');
+			room.addProducer(p1.user);
+			room.setPlayer(0, 'u1');
+			await room.handleAdminMessage(['setLockAfterGameOver', true]);
+			view.sent.length = 0;
+
+			p1.producer.game = { gameid: 10, over: false, top_out: false };
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 10 }));
+
+			// Player resets quickly before top-out -> new gameid 11 passes right through
+			p1.producer.game = { gameid: 11, over: false, top_out: false };
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 11 }));
+			expect(room.state.players[0].game_locked).toBe(false);
+			expect(room.state.players[0].ignoring_practice).toBe(false);
+			expect(viewFramesForPlayer(view, 0)).toHaveLength(2);
+		});
+
+		it('startCountDown ignores locked & practice gameids until fresh gameid, while leaving other Dual Match and live unlocked players unaffected', async () => {
+			const view = new MockConnection('view1', owner, { _layout: 'ctwc23' });
+			room.addView(view, true);
+			await room.handleAdminMessage(['ensurePlayerSlots', 4]);
+			const p1 = makeMockUser('u1', 'alice');
+			const p2 = makeMockUser('u2', 'bob');
+			const p3 = makeMockUser('u3', 'carol');
+			room.addProducer(p1.user);
+			room.addProducer(p2.user);
+			room.addProducer(p3.user);
+			room.setPlayer(0, 'u1');
+			room.setPlayer(1, 'u2');
+			room.setPlayer(2, 'u3');
+
+			await room.handleAdminMessage(['setLockAfterGameOver', true]);
+
+			// P1 tops out on 10 and starts practice 11
+			p1.producer.game = { gameid: 10, over: true, top_out: true };
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 10 }));
+			p1.producer.game = { gameid: 11, over: false, top_out: false };
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 11 }));
+
+			// P2 is alive mid-game on 20 (NOT over/locked)
+			p2.producer.game = { gameid: 20, over: false, top_out: false };
+			room.handleProducerMessage(p2.user, makeV4BinaryFrame({ gameid: 20 }));
+
+			// P3 (Match 2) topped out on 30 and is practicing 31
+			p3.producer.game = { gameid: 30, over: true, top_out: true };
+			room.handleProducerMessage(p3.user, makeV4BinaryFrame({ gameid: 30 }));
+			p3.producer.game = { gameid: 31, over: false, top_out: false };
+			room.handleProducerMessage(p3.user, makeV4BinaryFrame({ gameid: 31 }));
+
+			view.sent.length = 0;
+
+			// Countdown on Match 0 ONLY
+			await room.handleAdminMessage(['startCountDown', 5, 0]);
+			expect(room.state.players[0].game_locked).toBe(false);
+			expect(room.state.players[0].ignoring_practice).toBe(false);
+			expect(room.state.players[2].game_locked).toBe(true); // Match 2 untouched!
+
+			// P1 stale Game 10 and mid-practice Game 11 frames are still ignored
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 10 }));
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 11 }));
+			expect(viewFramesForPlayer(view, 0)).toHaveLength(0);
+
+			// P2 (unlocked mid-game) keeps streaming game 20 normally
+			room.handleProducerMessage(p2.user, makeV4BinaryFrame({ gameid: 20 }));
+			expect(viewFramesForPlayer(view, 1)).toHaveLength(1);
+
+			// P3 (Match 2) still locked against practice 31
+			room.handleProducerMessage(p3.user, makeV4BinaryFrame({ gameid: 31 }));
+			expect(viewFramesForPlayer(view, 2)).toHaveLength(0);
+
+			// P1 starts fresh Game 2 (gameid=12) -> accepted immediately!
+			p1.producer.game = { gameid: 12, over: false, top_out: false };
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 12 }));
+			expect(viewFramesForPlayer(view, 0)).toHaveLength(1);
+		});
+
+		it('clearFieldOverlays preserves score lock while clearing countdown ignored_gameids', async () => {
+			const view = new MockConnection('view1', owner, { _layout: 'ctm_1080' });
+			room.addView(view, true);
+			const p1 = makeMockUser('u1', 'alice');
+			room.addProducer(p1.user);
+			room.setPlayer(0, 'u1');
+			await room.handleAdminMessage(['setLockAfterGameOver', true]);
+
+			// P1 tops out on 10 and practices 11
+			p1.producer.game = { gameid: 10, over: true, top_out: true };
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 10 }));
+			view.sent.length = 0;
+
+			// clearFieldOverlays must NOT unlock locked_gameid=10
+			await room.handleAdminMessage(['clearFieldOverlays', 0]);
+			expect(room.state.players[0].game_locked).toBe(true);
+			p1.producer.game = { gameid: 11, over: false, top_out: false };
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 11 }));
+			expect(viewFramesForPlayer(view, 0)).toHaveLength(0);
+
+			// Now start countdown (adds 10 & 11 to ignored_gameids), then clearFieldOverlays cancels countdown -> 11 resumes!
+			await room.handleAdminMessage(['startCountDown', 5, 0]);
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 11 }));
+			expect(viewFramesForPlayer(view, 0)).toHaveLength(0);
+
+			await room.handleAdminMessage(['clearFieldOverlays', 0]);
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 11 }));
+			expect(viewFramesForPlayer(view, 0)).toHaveLength(1);
+		});
+
+		it('supports unlockMatch, unlockPlayer, cancelGameOver, restartOcr, resetVictories, and prevents re-lock on stale last_locked_gameid', async () => {
+			const view = new MockConnection('view1', owner, { _layout: 'ctm_1080' });
+			room.addView(view, true);
+			const p1 = makeMockUser('u1', 'alice');
+			const p2 = makeMockUser('u2', 'bob');
+			room.addProducer(p1.user);
+			room.addProducer(p2.user);
+			room.setPlayer(0, 'u1');
+			room.setPlayer(1, 'u2');
+			await room.handleAdminMessage(['setLockAfterGameOver', true]);
+
+			// 1. Both top out on 10 / 20; stale menu frame of 10 after unlockPlayer must NOT re-lock
+			p1.producer.game = { gameid: 10, over: true, top_out: true };
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 10 }));
+			await room.handleAdminMessage(['unlockPlayer', 0]);
+			expect(room.state.players[0].game_locked).toBe(false);
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 10 }));
+			expect(room.state.players[0].game_locked).toBe(false); // did NOT re-lock on 10
+
+			// 2. setWinner locks when enabled; unlockMatch unlocks whole match and clears game_over
+			p2.producer.game = { gameid: 20, over: false, top_out: false };
+			room.handleProducerMessage(p2.user, makeV4BinaryFrame({ gameid: 20 }));
+			await room.handleAdminMessage(['setWinner', 1]);
+			expect(room.state.players[0].game_locked).toBe(true);
+			expect(room.state.players[1].game_locked).toBe(true);
+
+			await room.handleAdminMessage(['unlockMatch', 0]);
+			expect(room.state.players[0].game_locked).toBe(false);
+			expect(room.state.players[0].game_over).toBe(false);
+			expect(room.state.players[1].game_locked).toBe(false);
+			expect(room.state.players[1].game_over).toBe(false);
+
+			// 3. setGameOver locks -> cancelGameOver unlocks -> next real top-out on 20 still auto-locks
+			await room.handleAdminMessage(['setGameOver', 1]);
+			expect(room.state.players[1].game_locked).toBe(true);
+			await room.handleAdminMessage(['cancelGameOver', 1]);
+			expect(room.state.players[1].game_locked).toBe(false);
+			p2.producer.game = { gameid: 20, over: true, top_out: true };
+			room.handleProducerMessage(p2.user, makeV4BinaryFrame({ gameid: 20 }));
+			expect(room.state.players[1].game_locked).toBe(true);
+
+			// 4. restartOcr unlocks false-topout slot so restarted OCR gameid renders
+			p1.conn.emit('message', [
+				'setCapabilities',
+				{ capture_type: 'ocr', can_restart_ocr: true },
+			]);
+			p1.producer.game = { gameid: 12, over: true, top_out: true };
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 12 }));
+			expect(room.state.players[0].game_locked).toBe(true);
+			await room.handleAdminMessage(['restartOcr', 0]);
+			expect(room.state.players[0].game_locked).toBe(false);
+			view.sent.length = 0;
+			p1.producer.game = { gameid: 13, over: false, top_out: false };
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 13 }));
+			expect(viewFramesForPlayer(view, 0)).toHaveLength(1);
+
+			// 5. resetVictories and disabling lock_after_game_over both unlock
+			await room.handleAdminMessage(['resetVictories', 0]);
+			expect(room.state.players[1].game_locked).toBe(false);
+
+			await room.handleAdminMessage(['setGameOver', 0]);
+			expect(room.state.players[0].game_locked).toBe(true);
+			await room.handleAdminMessage(['setLockAfterGameOver', false]);
+			expect(room.state.players[0].game_locked).toBe(false);
+		});
+
+		it('resets gate state cleanly on swapPlayers, removePlayer, and producer reconnect', async () => {
+			const view = new MockConnection('view1', owner, { _layout: 'ctm_1080' });
+			room.addView(view, true);
+			await room.handleAdminMessage(['ensurePlayerSlots', 3]);
+			const p1 = makeMockUser('u1', 'alice');
+			room.addProducer(p1.user);
+			room.setPlayer(0, 'u1');
+			await room.handleAdminMessage(['setLockAfterGameOver', true]);
+
+			p1.producer.game = { gameid: 10, over: true, top_out: true };
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 10 }));
+			expect(room.state.players[0].game_locked).toBe(true);
+
+			// Swap clears both slots' lock state
+			await room.handleAdminMessage(['swapPlayers', 0, 1]);
+			expect(room.state.players[0].game_locked).toBe(false);
+			expect(room.state.players[1].game_locked).toBe(false);
+
+			// Re-lock P2 (index 1) and remove P1 (index 0) -> shifted slot resets cleanly
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 10 }));
+			expect(room.state.players[1].game_locked).toBe(true);
+			await room.handleAdminMessage(['removePlayer', 0]);
+			expect(room.state.players[0].game_locked).toBe(false);
+
+			// Arm countdown ignored_gameids=[1], then reconnect same user -> gameid 1 is NOT blocked
+			p1.producer.game = { gameid: 1, over: true, top_out: true };
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 1 }));
+			await room.handleAdminMessage(['startCountDown', 5, 0]);
+
+			room.addProducer(p1.user);
+			view.sent.length = 0;
+			p1.producer.game = { gameid: 1, over: false, top_out: false };
+			room.handleProducerMessage(p1.user, makeV4BinaryFrame({ gameid: 1 }));
+			expect(viewFramesForPlayer(view, 0)).toHaveLength(1);
+		});
 	});
 });

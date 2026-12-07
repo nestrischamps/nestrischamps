@@ -613,4 +613,56 @@ describe('BinaryFrame', () => {
 			}
 		});
 	});
+
+	describe('getGameId', () => {
+		it('extracts 16-bit gameid without full parse across v1, v3, v4, and v5 frames', () => {
+			const v1 = Uint8Array.from([(1 << 5) | 0, 0x12, 0x34]);
+			expect(BinaryFrame.getGameId(v1)).toBe(0x1234);
+
+			const v3 = Uint8Array.from([(3 << 5) | 0, 0xfe, 0xdc]);
+			expect(BinaryFrame.getGameId(v3)).toBe(0xfedc);
+
+			const v4 = BinaryFrame.encode({
+				version: 4,
+				game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+				player_num: 3,
+				gameid: 42424,
+				ctime: 123,
+				lines: 0,
+				level: 18,
+				score: 0,
+				instant_das: 0,
+				preview: 'T',
+				cur_piece_das: 0,
+				cur_piece: 'I',
+				field: Array(200).fill(0),
+			});
+			expect(BinaryFrame.getGameId(v4)).toBe(42424);
+
+			const v5 = BinaryFrame.encode({
+				version: 5,
+				player_num: 1,
+				gameid: 65535,
+				ctime: 1,
+				memory: {
+					gameMode: GAME_MODE.PLAY,
+					gameModeState: GAME_MODE_STATE.PLAYING,
+					playState: PLAY_STATE.ACTIVE,
+					score: 0,
+					lines: 0,
+					level: 18,
+					field: Array(200).fill(0),
+				},
+			});
+			expect(BinaryFrame.getGameId(v5)).toBe(65535);
+		});
+
+		it('returns null when buffer is too short to hold gameid', () => {
+			expect(BinaryFrame.getGameId(Uint8Array.from([]))).toBeNull();
+			expect(BinaryFrame.getGameId(Uint8Array.from([0x20, 0x01]))).toBeNull();
+			expect(
+				BinaryFrame.getGameId(Uint8Array.from([0x80 | (4 << 2), 0x00, 0x01]))
+			).toBeNull();
+		});
+	});
 });

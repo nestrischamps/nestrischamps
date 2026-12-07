@@ -837,6 +837,7 @@ export default class Player extends EventTarget {
 	}
 
 	setReady(ready) {
+		this._last_v5_ready = Boolean(ready);
 		if (this.count_down_timer) return; // player ready state has less priority than count down
 
 		if (ready) {
@@ -848,8 +849,6 @@ export default class Player extends EventTarget {
 
 	startCountDown(seconds = 5) {
 		this.count_down_timer = clearTimeout(this.count_down_timer);
-		this.only_show_admin_started_game = true;
-		this.admin_only_pending_game = true;
 
 		const showRemainingTime = () => {
 			this.showCompMessage(seconds || '', true, 1000);

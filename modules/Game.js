@@ -30,6 +30,7 @@ class Game {
 		this.frame_count = 0;
 		this.data = null;
 		this.over = false;
+		this.top_out = false;
 		this.num_frames = 0;
 		this.memory_projector = new MemoryFrameProjector();
 
@@ -261,6 +262,12 @@ class Game {
 			}
 		}
 
+		// Mark top_out as soon as row 0 fills so competition views can lock early
+		// without cutting off S3 curtain-fall recording.
+		if (!this.top_out && this._isRowFull(data.field, 0)) {
+			this.top_out = true;
+		}
+
 		// Check board for gameover event (curtain has fallen)
 		if (
 			cur_num_blocks >= 200 ||
@@ -271,6 +278,13 @@ class Game {
 		} else if (this._isNoCurtainTopOut(data)) {
 			this.end();
 		}
+	}
+
+	_isRowFull(field, rowIdx = 0) {
+		for (let colIdx = 10; colIdx--;) {
+			if (!field[rowIdx * 10 + colIdx]) return false;
+		}
+		return true;
 	}
 
 	_isRowEmpty(field, rowIdx) {
@@ -323,6 +337,7 @@ class Game {
 
 	_doGameOver() {
 		this.over = true;
+		this.top_out = true;
 		this.end_ts = Date.now();
 
 		if (this.save_frame) {
