@@ -1634,6 +1634,7 @@ class GroupLiveView {
 			text: 'Clear Focus',
 			attrs: { 'data-testid': 'clear-focus' },
 		});
+		this.lockAfterTopOutBtn = createLockAfterTopOutButton();
 		this.runwaysBtn = el('button', {
 			type: 'button',
 			className: 'button is-small is-dark is-hidden',
@@ -1715,6 +1716,7 @@ class GroupLiveView {
 				this.showCardsBtn,
 				this.clearOverlaysBtn,
 				this.resetAllWinsBtn,
+				this.lockAfterTopOutBtn,
 				this.clearFocusBtn,
 				this.runwaysBtn
 			)
@@ -1752,6 +1754,11 @@ class GroupLiveView {
 				? 'button is-small is-warning'
 				: 'button is-small is-warning is-light';
 		}
+
+		updateLockAfterTopOutButton(
+			this.lockAfterTopOutBtn,
+			state.lock_after_game_over
+		);
 
 		const supportsFocus = Boolean(meta.supports_focus);
 		this.clearFocusBtn.classList.toggle('is-hidden', !supportsFocus);
