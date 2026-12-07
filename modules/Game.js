@@ -76,7 +76,13 @@ class Game {
 				// Saving on local filesystem
 
 				fs.mkdirSync(dir, { recursive: true }); // sync action is no good! Can we do without the sync? 😰
-				this.frame_stream.pipe(fs.createWriteStream(path.join(dir, file)));
+				const file_stream = fs.createWriteStream(path.join(dir, file));
+				file_stream.on('error', err =>
+					console.log(
+						`Unable to write game file ${this.frame_file}: ${err.message}`
+					)
+				);
+				this.frame_stream.pipe(file_stream);
 			}
 		}
 	}

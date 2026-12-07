@@ -1,4 +1,5 @@
 import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import { PassThrough } from 'stream';
 import config from '../modules/config.js';
 import UserDAO from '../daos/UserDAO.js';
 import ScoreDAO from '../daos/ScoreDAO.js';
@@ -330,6 +331,29 @@ describe('Score History API & Configuration', () => {
 
 			expect(res.status).toHaveBeenCalledWith(500);
 			expect(res.send).toHaveBeenCalledWith('Unable to update score');
+		});
+	});
+
+	describe('GET /files/games/:id/:bucket/:filename', () => {
+		it('should answer 404 instead of crashing when the game file is missing', async () => {
+			const routeLayer = apiRouter.stack.find(
+				s => s.route && s.route.path === '/files/games/:id/:bucket/:filename'
+			).route.stack[0].handle;
+
+			const req = {
+				params: { id: '999999999', bucket: 'NOPE', filename: 'MISSING.ngf' },
+			};
+			const res = new PassThrough();
+			res.status = jest.fn().mockReturnThis();
+			const responded = new Promise(resolve => {
+				res.json = jest.fn(resolve);
+			});
+
+			await routeLayer(req, res);
+			await responded;
+
+			expect(res.status).toHaveBeenCalledWith(404);
+			expect(res.json).toHaveBeenCalledWith({ error: 'Game file not found' });
 		});
 	});
 });
