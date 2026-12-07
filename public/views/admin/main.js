@@ -7,11 +7,17 @@ import {
 	slotToPlayerTag,
 } from '/views/admin/seedUtils.js';
 import { startRemoteCalibration } from '/views/admin/remoteCalibration.js';
+import {
+	buildProducerOptions,
+	reconcileSelectOptions,
+	resolveDesiredProducerId,
+} from '/views/admin/selectUtils.js';
 
 const MAX_BEST_OF = 19;
 const MAX_PLAYERS = 16;
 const SEED_PUSH_COOLDOWN_MS = 300;
 const DEBOUNCE_MS = 500;
+const PRODUCER_PENDING_TIMEOUT_MS = 1500;
 const VDO_PREVIEW_MS = 30000;
 
 let connection = null;
@@ -128,6 +134,14 @@ function setFieldValueSafely(el, nextValue, hasPendingEdit = false) {
 	const value = nextValue ?? '';
 	if (el.value !== value) {
 		el.value = value;
+	}
+}
+
+function setSelectValue(selectEl, nextValue) {
+	if (!selectEl) return;
+	const value = String(nextValue ?? '');
+	if (selectEl.value !== value) {
+		selectEl.value = value;
 	}
 }
 
@@ -695,6 +709,7 @@ class LivePlayerRow {
 				}
 				this.swapSelect.value = '';
 				this.dropdown.classList.remove('is-active');
+				this.toolsBtn.setAttribute('aria-expanded', 'false');
 			}
 		});
 
@@ -749,6 +764,7 @@ class LivePlayerRow {
 		a.addEventListener('click', event => {
 			event.preventDefault();
 			this.dropdown.classList.remove('is-active');
+			this.toolsBtn.setAttribute('aria-expanded', 'false');
 			onClick();
 		});
 		return a;
@@ -863,7 +879,7 @@ class LivePlayerRow {
 	}
 
 	update(player, state, producersById) {
-		const producer = player.id ? producersById.get(player.id) : null;
+		const producer = player.id ? producersById.get(String(player.id)) : null;
 		const isOnline = Boolean(producer);
 		const isAssigned = Boolean(player.id);
 
@@ -1198,9 +1214,7 @@ class MatchCard {
 
 		// Profile card toggle
 		const cardVisible = Boolean(state.profile_cards?.[this.matchIdx]);
-		if (document.activeElement !== this.profileCardCheckbox) {
-			this.profileCardCheckbox.checked = cardVisible;
-		}
+		this.profileCardCheckbox.checked = cardVisible;
 		this.profileCardLabel.className = cardVisible
 			? 'button is-small is-info'
 			: 'button is-small is-dark';
@@ -1231,7 +1245,7 @@ class MatchCard {
 			.map(i => state.players[i])
 			.filter(Boolean);
 		const anyCanSetSeed = matchPlayers.some(p => {
-			const prod = p.id ? producersById.get(p.id) : null;
+			const prod = p.id ? producersById.get(String(p.id)) : null;
 			return Boolean((p.capabilities || prod?.capabilities)?.can_set_seed);
 		});
 		const serverSeed =
@@ -1619,7 +1633,7 @@ class GroupLiveView {
 		}
 
 		const anyCanSetSeed = state.players.some(p => {
-			const prod = p.id ? producersById.get(p.id) : null;
+			const prod = p.id ? producersById.get(String(p.id)) : null;
 			return Boolean((p.capabilities || prod?.capabilities)?.can_set_seed);
 		});
 		this.seedBox.classList.toggle('is-hidden', !anyCanSetSeed);
@@ -1783,6 +1797,8 @@ class PlayerSetupCard {
 		this.idx = idx;
 		this.boundPlayerId = null;
 		this.pendingProducerId = undefined;
+		this.pendingProducerAt = 0;
+		this.pendingProducerTimer = null;
 		this.vdoPreviewTimer = null;
 		this.vdoIframe = null;
 		this.lastProducersSig = null;
@@ -1876,19 +1892,11 @@ class PlayerSetupCard {
 		});
 		this.producerSelect.addEventListener('change', () => {
 			this.pendingProducerId = this.producerSelect.value || '';
+			this.pendingProducerAt = Date.now();
+			this._schedulePendingProducerTimeout();
 			this.debouncedNameSend.cancel();
 			this.debouncedAvatarSend.cancel();
-			remoteAPI.setPlayer(this.idx, this.producerSelect.value);
-		});
-		this.producerSelect.addEventListener('blur', () => {
-			if (roomState?.players?.[this.idx]) {
-				this.lastProducersSig = null;
-				const p = roomState.players[this.idx];
-				const pId = p.id || '';
-				if (this.producerSelect.value !== pId) {
-					this.producerSelect.value = pId;
-				}
-			}
+			remoteAPI.setPlayer(this.idx, this.pendingProducerId);
 		});
 
 		const producerField = el(
@@ -2253,10 +2261,57 @@ class PlayerSetupCard {
 		this.vdoPlayBtn.textContent = '30s Preview';
 	}
 
+	_clearPendingProducer() {
+		this.pendingProducerId = undefined;
+		this.pendingProducerAt = 0;
+		if (this.pendingProducerTimer) {
+			clearTimeout(this.pendingProducerTimer);
+			this.pendingProducerTimer = null;
+		}
+	}
+
+	_schedulePendingProducerTimeout() {
+		if (this.pendingProducerTimer) {
+			clearTimeout(this.pendingProducerTimer);
+		}
+		this.pendingProducerTimer = setTimeout(() => {
+			this.pendingProducerTimer = null;
+			if (this.pendingProducerId === undefined) return;
+			const player = roomState?.players?.[this.idx];
+			if (!player) {
+				this._clearPendingProducer();
+				return;
+			}
+			this._clearPendingProducer();
+			const producers = roomState.producers || [];
+			const producersById = new Map(producers.map(p => [String(p.id), p]));
+			const sortedProducers = [...producers].sort((a, b) =>
+				(a.login || '').localeCompare(b.login || '', undefined, {
+					sensitivity: 'base',
+				})
+			);
+			const assignedIds = new Map();
+			roomState.players.forEach(p => {
+				if (p.id) {
+					const idStr = String(p.id);
+					assignedIds.set(idStr, (assignedIds.get(idStr) || 0) + 1);
+				}
+			});
+			this.update(
+				player,
+				roomState,
+				producersById,
+				sortedProducers,
+				assignedIds
+			);
+		}, PRODUCER_PENDING_TIMEOUT_MS);
+	}
+
 	setIndex(idx, topology = 'single_match') {
 		if (this.idx !== idx) {
 			this.debouncedNameSend.cancel();
 			this.debouncedAvatarSend.cancel();
+			this._clearPendingProducer();
 		}
 		this.idx = idx;
 		this.column.className =
@@ -2293,21 +2348,42 @@ class PlayerSetupCard {
 	destroy() {
 		this.debouncedNameSend.cancel();
 		this.debouncedAvatarSend.cancel();
+		this._clearPendingProducer();
 		this.stopVdoPreview();
 		this.column.remove();
 	}
 
 	update(player, state, producersById, sortedProducers, assignedIds) {
-		const nextPlayerId = player.id || '';
+		const nextPlayerId = player.id ? String(player.id) : '';
 		const occupantChanged =
 			this.boundPlayerId !== null && this.boundPlayerId !== nextPlayerId;
-		if (nextPlayerId === this.pendingProducerId) {
+		const pendingResolution = resolveDesiredProducerId({
+			serverPlayerId: nextPlayerId,
+			pendingProducerId: this.pendingProducerId,
+			pendingProducerAt: this.pendingProducerAt,
+			producersById,
+			timeoutMs: PRODUCER_PENDING_TIMEOUT_MS,
+		});
+		let desiredId = pendingResolution.desiredId;
+
+		if (pendingResolution.confirmed) {
 			// Server confirmed our own producerSelect change; keep any typing started immediately after selection.
-			this.pendingProducerId = undefined;
-		} else if (occupantChanged) {
-			this.pendingProducerId = undefined;
-			this.debouncedNameSend.cancel();
-			this.debouncedAvatarSend.cancel();
+			this._clearPendingProducer();
+		} else {
+			this.pendingProducerId = pendingResolution.nextPendingProducerId;
+			this.pendingProducerAt = pendingResolution.nextPendingProducerAt;
+			if (this.pendingProducerId === undefined && this.pendingProducerTimer) {
+				clearTimeout(this.pendingProducerTimer);
+				this.pendingProducerTimer = null;
+			}
+			if (occupantChanged) {
+				this.debouncedNameSend.cancel();
+				this.debouncedAvatarSend.cancel();
+				if (nextPlayerId !== this.pendingProducerId) {
+					this._clearPendingProducer();
+					desiredId = nextPlayerId;
+				}
+			}
 		}
 		if (occupantChanged && this.userFilterInput) {
 			this.userFilterInput.value = '';
@@ -2315,9 +2391,9 @@ class PlayerSetupCard {
 		}
 		this.boundPlayerId = nextPlayerId;
 
-		const producer = player.id ? producersById.get(player.id) : null;
+		const producer = nextPlayerId ? producersById.get(nextPlayerId) : null;
 		const isOnline = Boolean(producer);
-		const isAssigned = Boolean(player.id);
+		const isAssigned = Boolean(nextPlayerId);
 
 		this.statusDot.classList.toggle('is-online', isAssigned && isOnline);
 		this.statusDot.classList.toggle('is-offline', isAssigned && !isOnline);
@@ -2350,40 +2426,36 @@ class PlayerSetupCard {
 		this.swapSelect.disabled = total < 2;
 
 		// Producer select (sorted alphabetically by login, mark assigned elsewhere)
-		const prodSig = `${player.id || ''}>${sortedProducers
-			.map(p => `${p.id}:${p.login}:${assignedIds.get(p.id) || 0}`)
+		const producerOptions = buildProducerOptions(
+			sortedProducers,
+			assignedIds,
+			player
+		);
+		const prodSig = `${desiredId}>${producerOptions
+			.map(o => `${o.value}:${o.label}`)
 			.join('|')}`;
 		if (
-			prodSig !== this.lastProducersSig &&
-			document.activeElement !== this.producerSelect
+			prodSig !== this.lastProducersSig ||
+			this.producerSelect.value !== desiredId
 		) {
 			this.lastProducersSig = prodSig;
-			const opts = [
-				el('option', { text: '- Unassigned -', attrs: { value: '' } }),
-			];
-			for (const p of sortedProducers) {
-				const count = assignedIds.get(p.id) || 0;
-				const assignedElsewhere =
-					count > 0 && (player.id !== p.id || count > 1);
-				const label = assignedElsewhere ? `${p.login} (Assigned)` : p.login;
-				opts.push(
-					el('option', { text: label, attrs: { value: String(p.id) } })
-				);
-			}
-			this.producerSelect.replaceChildren(...opts);
+			reconcileSelectOptions(
+				this.producerSelect,
+				producerOptions,
+				desiredId,
+				(value, label) => el('option', { text: label, attrs: { value } })
+			);
 		}
-		setFieldValueSafely(this.producerSelect, player.id || '');
 
 		if (this.userSelect) {
 			const mappedId = player.on_behalf_of_user
 				? String(player.on_behalf_of_user)
 				: '';
 			if (
-				document.activeElement !== this.userSelect &&
-				(!mappedId ||
-					Array.from(this.userSelect.options).some(o => o.value === mappedId))
+				!mappedId ||
+				Array.from(this.userSelect.options).some(o => o.value === mappedId)
 			) {
-				setFieldValueSafely(this.userSelect, mappedId);
+				setSelectValue(this.userSelect, mappedId);
 			}
 		}
 
@@ -2402,10 +2474,9 @@ class PlayerSetupCard {
 			this._updateAvatarPreview(player.profile_image_url || '');
 		}
 
-		setFieldValueSafely(this.countrySelect, player.country_code || '');
-		if (document.activeElement !== this.countrySelect) {
-			this._updateFlagPreview(player.country_code || '');
-		}
+		const countryCode = (player.country_code || '').toUpperCase();
+		setSelectValue(this.countrySelect, countryCode);
+		this._updateFlagPreview(countryCode);
 
 		this.setVdoNinjaURL(player.vdo_ninja_url || '');
 	}
@@ -2480,9 +2551,7 @@ class PlayersTabController {
 	}
 
 	render(state, producersById) {
-		if (document.activeElement !== this.autoJoinCheckbox) {
-			this.autoJoinCheckbox.checked = Boolean(state.autojoin);
-		}
+		this.autoJoinCheckbox.checked = Boolean(state.autojoin);
 
 		this.slotCountPill.textContent = `${state.players.length} / ${MAX_PLAYERS} slots`;
 		this.addPlayerBtn.disabled = state.players.length >= MAX_PLAYERS;
@@ -2505,7 +2574,8 @@ class PlayersTabController {
 		const assignedIds = new Map();
 		state.players.forEach(p => {
 			if (p.id) {
-				assignedIds.set(p.id, (assignedIds.get(p.id) || 0) + 1);
+				const idStr = String(p.id);
+				assignedIds.set(idStr, (assignedIds.get(idStr) || 0) + 1);
 			}
 		});
 
@@ -2781,11 +2851,8 @@ class SettingsTabController {
 	}
 
 	render(state) {
-		setFieldValueSafely(this.bestOfSelect, String(state.bestof || 5));
-		setFieldValueSafely(
-			this.topologyOverrideSelect,
-			state.topology_override || ''
-		);
+		setSelectValue(this.bestOfSelect, String(state.bestof || 5));
+		setSelectValue(this.topologyOverrideSelect, state.topology_override || '');
 		setFieldValueSafely(
 			this.curtainInput,
 			state.curtain_logo || '',
@@ -2798,9 +2865,7 @@ class SettingsTabController {
 		const vm = getLayoutMeta(state);
 		this.customCurtainNote.classList.toggle('is-hidden', !vm.custom_curtain);
 
-		if (document.activeElement !== this.autoJoinCheckbox) {
-			this.autoJoinCheckbox.checked = Boolean(state.autojoin);
-		}
+		this.autoJoinCheckbox.checked = Boolean(state.autojoin);
 
 		const autoHideOn = Boolean(state.hide_profile_card_on_next_game);
 		this.autoHideBtn.textContent = `Auto-hide profile cards on next game: ${autoHideOn ? 'On' : 'Off'}`;
@@ -3044,7 +3109,9 @@ function bootstrapApp() {
 				consoleAcks.delete(idx);
 			}
 		}
-		const producersById = new Map((state.producers || []).map(p => [p.id, p]));
+		const producersById = new Map(
+			(state.producers || []).map(p => [String(p.id), p])
+		);
 		updateHeader(state);
 		updateSlotSuggestionBanner(state);
 		liveTab.render(state, producersById);
