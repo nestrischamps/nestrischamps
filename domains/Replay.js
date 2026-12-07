@@ -76,11 +76,22 @@ class Replay {
 				this.game_stream = got.stream(`${base_url}${file_path}`);
 			} else {
 				// data comes from local file
-				this.game_stream = fs
-					.createReadStream(file_path)
-					.pipe(zlib.createGunzip());
+				const file_stream = fs.createReadStream(file_path);
+				const gunzip = zlib.createGunzip();
+
+				// pipe() does not forward errors, so a missing or unreadable
+				// file would otherwise be an uncaught exception.
+				file_stream.on('error', err => gunzip.destroy(err));
+				this.game_stream = file_stream.pipe(gunzip);
 			}
 		}
+
+		this.game_stream.on('error', err => {
+			console.log(
+				`Replay Error: could not read replay ${this.game_id_or_url}:`,
+				err.message
+			);
+		});
 
 		this.game_stream.on('readable', () => {
 			/* eslint-disable no-constant-condition */
