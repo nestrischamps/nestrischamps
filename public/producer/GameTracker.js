@@ -42,6 +42,7 @@ export default class GameTracker extends EventTarget {
 
 		this.gameid = getNextGameId();
 		this.in_game = false;
+		this.force_new_game = false;
 		this.start_level = 0;
 
 		this.score_frame_delay = 0;
@@ -49,6 +50,25 @@ export default class GameTracker extends EventTarget {
 		this.piece_frame_delay = 0;
 
 		this.palette = Array(10).fill();
+	}
+
+	dumpGame() {
+		this.in_game = false;
+		this.force_new_game = true;
+		this.cur_lines = undefined;
+		this.start_level = 0;
+		this.transition = undefined;
+		this.palette = Array(10).fill();
+		if (this.config?.tasks?.T) {
+			PIECES.forEach(p => {
+				this[`cur_${p}`] = undefined;
+			});
+		}
+		this.frame_buffer.length = 0;
+		this.score_frame_delay = 0;
+		this.lines_frame_delay = 0;
+		this.piece_frame_delay = 0;
+		this.score_fixer.reset();
 	}
 
 	_getLevelFromLines(lines, ocr_level_digits) {
@@ -214,8 +234,10 @@ export default class GameTracker extends EventTarget {
 						peek(dispatch_frame.score) === 0) && // checks that score is 0 or 1; works for 6 and 7 digits scores
 					(GameTracker.arrEqual(dispatch_frame.lines, [0, 0, 0]) || // mode A
 						GameTracker.arrEqual(dispatch_frame.lines, [0, 2, 5]))) || // mode B
-				this.cur_lines === undefined
+				this.cur_lines === undefined ||
+				this.force_new_game
 			) {
+				this.force_new_game = false;
 				this.gameid = getNextGameId();
 
 				this.score_fixer.reset();
@@ -237,11 +259,17 @@ export default class GameTracker extends EventTarget {
 				}
 
 				if (!this.transition) {
-					console.warn(
-						`Unable to find transition lines for start level ${this.start_level}, set as 18-start.`
-					);
-					this.start_level = 18;
-					this.transition = TRANSITIONS[18];
+					if (this.start_level >= 30 && this.cur_lines >= 200) {
+						this.transition = (Math.floor(this.cur_lines / 10) + 1) * 10;
+					} else {
+						console.warn(
+							`Unable to find transition lines for start level ${this.start_level}, set as 18-start.`
+						);
+						this.start_level = 18;
+						this.transition = TRANSITIONS[18];
+					}
+				} else if (this.cur_lines >= this.transition) {
+					this.transition = (Math.floor(this.cur_lines / 10) + 1) * 10;
 				}
 			}
 		}
@@ -263,7 +291,8 @@ export default class GameTracker extends EventTarget {
 
 			lines = this.cur_lines;
 		} else {
-			lines = this.cur_lines = GameTracker.digitsToValue(dispatch_frame.lines);
+			lines = GameTracker.digitsToValue(dispatch_frame.lines);
+			if (this.in_game) this.cur_lines = lines;
 		}
 
 		// lastly we match the colors from the field to either the palette or the extracted colors
@@ -316,7 +345,7 @@ export default class GameTracker extends EventTarget {
 
 				if (dispatch_frame[p] === null) {
 					value = null;
-				} else if (this[`cur_${p}`] >= 100) {
+				} else if (this.in_game && this[`cur_${p}`] >= 100) {
 					const new_units = peek(dispatch_frame[p]);
 					const cur_units = this[`cur_${p}`] % 10;
 
@@ -329,9 +358,8 @@ export default class GameTracker extends EventTarget {
 
 					value = this[`cur_${p}`];
 				} else {
-					value = this[`cur_${p}`] = GameTracker.digitsToValue(
-						dispatch_frame[p]
-					);
+					value = GameTracker.digitsToValue(dispatch_frame[p]);
+					if (this.in_game) this[`cur_${p}`] = value;
 				}
 
 				pojo[p] = value;

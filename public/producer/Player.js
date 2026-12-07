@@ -241,6 +241,7 @@ export class Player extends EventTarget {
 			protocol: null,
 			firmware_gen: null,
 			remote_calibration: this.supportsRemoteCalibration,
+			can_restart_ocr: false,
 			can_set_seed: false,
 			can_set_player_tag: false,
 			can_send_input: false,

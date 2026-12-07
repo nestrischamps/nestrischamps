@@ -649,6 +649,11 @@ class LivePlayerRow {
 				});
 			}
 		);
+		this.itemRestartOcr = this._makeMenuItem('Restart OCR', () => {
+			remoteAPI.restartOcr(this.playerIdx);
+		});
+		this.itemRestartOcr.title =
+			'Reset OCR game tracking (starts a new game ID and re-reads level, score, and board from current video)';
 		this.itemRestartCam = this._makeMenuItem('Restart Camera', () => {
 			remoteAPI.restartCamera(this.playerIdx);
 		});
@@ -704,6 +709,7 @@ class LivePlayerRow {
 
 		this.toolsMenu.append(
 			this.itemRemoteCalibration,
+			this.itemRestartOcr,
 			this.itemRestartCam,
 			this.itemMirrorCam,
 			this.itemFocusPlayer,
@@ -933,6 +939,7 @@ class LivePlayerRow {
 			caps.remote_calibration ?? player.remote_calibration
 		);
 		this.itemRemoteCalibration.classList.toggle('is-hidden', !canRemoteCal);
+		this.itemRestartOcr.classList.toggle('is-hidden', !caps.can_restart_ocr);
 
 		const isMirrored = player.camera?.mirror === 1;
 		this.itemMirrorCam.textContent = isMirrored

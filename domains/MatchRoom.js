@@ -934,6 +934,24 @@ class MatchRoom extends Room {
 					break;
 				}
 
+				case 'restartOcr': {
+					update_admin = false;
+					forward_to_views = false;
+
+					const [p_num] = args;
+
+					this.assertValidPlayer(p_num);
+
+					const player_id = this.state.players[p_num].id;
+					const producer = this.getProducer(player_id)?.getProducer();
+
+					if (producer?.capabilities?.can_restart_ocr) {
+						producer.send(['restartOcr']);
+					}
+
+					break;
+				}
+
 				case 'requestRemoteCalibration': {
 					update_admin = false;
 					forward_to_views = false;

@@ -130,6 +130,12 @@ export class OcrPlayer extends Player {
 			}
 		};
 
+		this.API.restartOcr = () => {
+			this.gameTracker.dumpGame();
+			this.send(['consoleAck', 'restartOcr', { ok: true }]);
+			this.dispatchEvent(new CustomEvent('restart_ocr'));
+		};
+
 		// don't remove this, this.ocrPromise is used by the capture component T_T
 		this.ocrPromise = createOCRInstance(config);
 
@@ -185,6 +191,7 @@ export class OcrPlayer extends Player {
 			...super.getCapabilities(),
 			capture_type: 'ocr',
 			remote_calibration: true,
+			can_restart_ocr: true,
 		};
 	}
 

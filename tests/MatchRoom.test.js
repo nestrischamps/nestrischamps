@@ -219,6 +219,7 @@ describe('MatchRoom', () => {
 			protocol: 'v5_slice',
 			firmware_gen: 'gen2',
 			remote_calibration: false,
+			can_restart_ocr: false,
 			can_set_seed: true,
 			can_set_player_tag: true,
 			can_send_input: true,
@@ -789,5 +790,61 @@ describe('MatchRoom', () => {
 		} finally {
 			spy.mockRestore();
 		}
+	});
+
+	it('forwards restartOcr only to can_restart_ocr producers, without admin/view broadcasts, and validates slot', async () => {
+		const testOwner = { id: 'owner', login: 'owner' };
+		const localRoom = new MatchRoom(testOwner, 'room_ocr');
+		const ocr = makeMockUser('801', 'alice');
+		const ed = makeMockUser('802', 'bob');
+		const view = new MockConnection('view1', testOwner, {
+			_layout: 'ctm_1080',
+		});
+		const localAdminConn = new MockConnection('admin1', testOwner);
+
+		localRoom.addView(view, true);
+		localRoom.setAdmin(localAdminConn);
+		localRoom.addProducer(ocr.user);
+		localRoom.addProducer(ed.user);
+		localRoom.setPlayer(0, '801');
+		localRoom.setPlayer(1, '802');
+
+		ocr.conn.emit('message', [
+			'setCapabilities',
+			{
+				capture_type: 'ocr',
+				remote_calibration: false,
+				can_restart_ocr: true,
+			},
+		]);
+		ed.conn.emit('message', [
+			'setCapabilities',
+			{
+				capture_type: 'everdrive',
+				remote_calibration: true,
+				can_restart_ocr: false,
+			},
+		]);
+
+		ocr.conn.sent.length = 0;
+		ed.conn.sent.length = 0;
+		view.sent.length = 0;
+		localAdminConn.sent.length = 0;
+
+		// Forwards to OCR producer even when remote_calibration is false
+		await localRoom.handleAdminMessage(['restartOcr', 0]);
+		expect(ocr.conn.sent).toEqual([['restartOcr']]);
+		expect(view.sent).toEqual([]);
+		expect(localAdminConn.sent).toEqual([]);
+
+		// Does not forward to non-can_restart_ocr producer (e.g. EverDrive)
+		await localRoom.handleAdminMessage(['restartOcr', 1]);
+		expect(ed.conn.sent).toEqual([]);
+
+		// Out-of-range player index fails assertion (swallowed by handleAdminMessage error log)
+		const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+		await localRoom.handleAdminMessage(['restartOcr', 99]);
+		expect(errSpy).toHaveBeenCalled();
+		errSpy.mockRestore();
 	});
 });
