@@ -5,6 +5,30 @@ import { createOCRInstance } from '/producer/ocrStrategy.js';
 
 let activeCleanup = null;
 
+function createDoneCheckmark() {
+	const span = document.createElement('span');
+	span.className = 'done-check';
+	span.setAttribute('aria-hidden', 'true');
+
+	const svgNS = 'http://www.w3.org/2000/svg';
+	const svg = document.createElementNS(svgNS, 'svg');
+	svg.setAttribute('width', '16');
+	svg.setAttribute('height', '16');
+	svg.setAttribute('viewBox', '0 0 20 20');
+	svg.setAttribute('fill', 'none');
+
+	const path = document.createElementNS(svgNS, 'path');
+	path.setAttribute('d', 'M3.5 10.5L8 15L16.5 5.5');
+	path.setAttribute('stroke', 'currentColor');
+	path.setAttribute('stroke-width', '3.5');
+	path.setAttribute('stroke-linecap', 'round');
+	path.setAttribute('stroke-linejoin', 'round');
+
+	svg.appendChild(path);
+	span.appendChild(svg);
+	return span;
+}
+
 /**
  * Starts a remote calibration session for a player slot, opening the
  * `#remote_calibration_progress` modal and `/remote_calibration` iframe overlay.
@@ -14,12 +38,14 @@ let activeCleanup = null;
  * @param {string} options.playerName
  * @param {string} options.connectionId
  * @param {(playerIdx: number, peerId: string) => void} options.requestRemoteCalibration
+ * @param {((playerIdx: number) => void)|null} [options.restartOcr]
  */
 export function startRemoteCalibration({
 	playerIdx,
 	playerName,
 	connectionId,
 	requestRemoteCalibration,
+	restartOcr = null,
 }) {
 	if (!connectionId) {
 		console.warn('Cannot start remote calibration: WebSocket not connected');
@@ -61,8 +87,13 @@ export function startRemoteCalibration({
 				const p = document.createElement('p');
 				if (status === undefined) {
 					p.classList.add('pending');
+					p.textContent = `${label}: ...`;
+				} else {
+					p.append(
+						document.createTextNode(`${label}: DONE`),
+						createDoneCheckmark()
+					);
 				}
-				p.textContent = `${label}: ${status ? 'DONE' : '...'}`;
 				return p;
 			})
 		);
@@ -91,6 +122,7 @@ export function startRemoteCalibration({
 	let driver = null;
 	let ocr = null;
 	let saveCloseTimer = null;
+	let modalCloseTimer = null;
 	let cleanedUp = false;
 
 	const onModalCancel = event => {
@@ -101,6 +133,11 @@ export function startRemoteCalibration({
 	const clearAll = () => {
 		if (cleanedUp) return;
 		cleanedUp = true;
+
+		if (modalCloseTimer) {
+			clearTimeout(modalCloseTimer);
+			modalCloseTimer = null;
+		}
 
 		if (saveCloseTimer) {
 			clearTimeout(saveCloseTimer);
@@ -156,9 +193,19 @@ export function startRemoteCalibration({
 		const doc = overlay.contentDocument || overlay.contentWindow.document;
 		const closeOnly = doc.getElementById('close_only');
 		const saveAndClose = doc.getElementById('save_and_close');
+		const restartOcrWrap = doc.getElementById('restart_ocr_wrap');
+		const restartOcrCheckbox = doc.getElementById('restart_ocr_after_save');
 
 		// Unhide "Close WITHOUT Saving" so operators can exit cleanly
 		closeOnly?.classList.remove('is-hidden');
+
+		if (restartOcrCheckbox) {
+			restartOcrCheckbox.checked = false;
+		}
+		restartOcrWrap?.classList.toggle(
+			'is-hidden',
+			typeof restartOcr !== 'function'
+		);
 
 		const nameEl = doc.getElementById('name');
 		if (nameEl) {
@@ -189,10 +236,19 @@ export function startRemoteCalibration({
 
 		closeOnly?.addEventListener('click', clearAll);
 		saveAndClose?.addEventListener('click', () => {
+			const shouldRestartOcr = Boolean(
+				restartOcrCheckbox?.checked && typeof restartOcr === 'function'
+			);
 			if (saveAndClose) saveAndClose.disabled = true;
+			if (restartOcrCheckbox) restartOcrCheckbox.disabled = true;
 			saveConfig();
-			// Brief delay so the WebRTC DataChannel can flush { config } before closing
-			saveCloseTimer = setTimeout(clearAll, 150);
+			// Brief delay so the WebRTC DataChannel can flush { config } before restarting OCR and closing
+			saveCloseTimer = setTimeout(() => {
+				if (shouldRestartOcr) {
+					restartOcr(playerIdx);
+				}
+				clearAll();
+			}, 150);
 		});
 
 		const calibration = doc.getElementById('calibration');
@@ -213,6 +269,10 @@ export function startRemoteCalibration({
 			}
 
 			// Clean up any previous connection resources before wiring a new one
+			if (modalCloseTimer) {
+				clearTimeout(modalCloseTimer);
+				modalCloseTimer = null;
+			}
 			try {
 				dataConnection?.close?.();
 			} catch (_err) {}
@@ -247,10 +307,18 @@ export function startRemoteCalibration({
 			dc.on('data', async data => {
 				if (cleanedUp || dataConnection !== dc || !data?.img) return;
 
-				progress.waitingForFrame.status = true;
-				updateModal();
-				if (modal.open) {
-					modal.close();
+				if (!progress.waitingForFrame.status) {
+					progress.waitingForFrame.status = true;
+					updateModal();
+					if (modalCloseTimer) {
+						clearTimeout(modalCloseTimer);
+					}
+					modalCloseTimer = setTimeout(() => {
+						modalCloseTimer = null;
+						if (!cleanedUp && modal.open) {
+							modal.close();
+						}
+					}, 1000);
 				}
 
 				if (!drawFrame) {

@@ -39,13 +39,28 @@
 				<div class="left">
 					Remote calibration for user: <strong id="name"></strong>
 				</div>
-				<div class="right">
+				<div
+					class="right is-flex is-align-items-flex-start"
+					style="gap: 0.5rem"
+				>
 					<button id="close_only" class="button is-warning is-hidden">
 						Close WITHOUT Saving
 					</button>
-					<button id="save_and_close" class="button is-success">
-						Apply and Close
-					</button>
+					<div
+						class="is-flex is-flex-direction-column is-align-items-flex-start"
+					>
+						<button id="save_and_close" class="button is-success">
+							Apply and Close
+						</button>
+						<label
+							id="restart_ocr_wrap"
+							class="checkbox is-size-6 mt-2 is-flex is-align-items-center"
+							style="gap: 0.4rem"
+						>
+							<input type="checkbox" id="restart_ocr_after_save" />
+							<span>and restart OCR</span>
+						</label>
+					</div>
 				</div>
 			</div>
 			<ntc-calibration
