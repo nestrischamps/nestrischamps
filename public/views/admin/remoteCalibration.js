@@ -179,17 +179,25 @@ export function startRemoteCalibration({
 		const saveAndClose = doc.getElementById('save_and_close');
 		const restartOcrWrap = doc.getElementById('restart_ocr_wrap');
 		const restartOcrCheckbox = doc.getElementById('restart_ocr_after_save');
+		const restartOcrWarning = doc.getElementById('restart_ocr_warning');
 
 		// Unhide "Close WITHOUT Saving" so operators can exit cleanly
 		closeOnly?.classList.remove('is-hidden');
 
+		const canRestartOcr = typeof restartOcr === 'function';
+		const syncRestartOcrWarning = () => {
+			restartOcrWarning?.classList.toggle(
+				'is-hidden',
+				!canRestartOcr || !restartOcrCheckbox?.checked
+			);
+		};
+
 		if (restartOcrCheckbox) {
 			restartOcrCheckbox.checked = false;
+			restartOcrCheckbox.addEventListener('change', syncRestartOcrWarning);
 		}
-		restartOcrWrap?.classList.toggle(
-			'is-hidden',
-			typeof restartOcr !== 'function'
-		);
+		restartOcrWrap?.classList.toggle('is-hidden', !canRestartOcr);
+		syncRestartOcrWarning();
 
 		const nameEl = doc.getElementById('name');
 		if (nameEl) {
