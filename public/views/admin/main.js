@@ -2734,7 +2734,6 @@ class PlayersTabController {
 
 	render(state, producersById) {
 		this.autoJoinCheckbox.checked = Boolean(state.autojoin);
-		this.lockAfterTopOutCheckbox.checked = Boolean(state.lock_after_game_over);
 
 		const nextCount = state.players.length;
 		const shrunk = nextCount < this.lastPlayerCount;
