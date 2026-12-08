@@ -9,23 +9,7 @@ function createDoneCheckmark() {
 	const span = document.createElement('span');
 	span.className = 'done-check';
 	span.setAttribute('aria-hidden', 'true');
-
-	const svgNS = 'http://www.w3.org/2000/svg';
-	const svg = document.createElementNS(svgNS, 'svg');
-	svg.setAttribute('width', '16');
-	svg.setAttribute('height', '16');
-	svg.setAttribute('viewBox', '0 0 20 20');
-	svg.setAttribute('fill', 'none');
-
-	const path = document.createElementNS(svgNS, 'path');
-	path.setAttribute('d', 'M3.5 10.5L8 15L16.5 5.5');
-	path.setAttribute('stroke', 'currentColor');
-	path.setAttribute('stroke-width', '3.5');
-	path.setAttribute('stroke-linecap', 'round');
-	path.setAttribute('stroke-linejoin', 'round');
-
-	svg.appendChild(path);
-	span.appendChild(svg);
+	span.textContent = '✓';
 	return span;
 }
 

@@ -52,14 +52,22 @@
 						<button id="save_and_close" class="button is-success">
 							Apply and Close
 						</button>
-						<label
-							id="restart_ocr_wrap"
-							class="checkbox is-size-6 mt-2 is-flex is-align-items-center"
-							style="gap: 0.4rem"
-						>
-							<input type="checkbox" id="restart_ocr_after_save" />
-							<span>and restart OCR</span>
-						</label>
+						<div id="restart_ocr_wrap" class="mt-2">
+							<label
+								class="checkbox is-size-6 is-flex is-align-items-center"
+								style="gap: 0.4rem"
+							>
+								<input type="checkbox" id="restart_ocr_after_save" />
+								<span>and restart OCR</span>
+							</label>
+							<p
+								class="is-size-7 is-italic has-text-grey mt-1"
+								style="max-width: 16rem; line-height: 1.25"
+							>
+								(warning: starts a new game ID, and re-reads level, score, and
+								board)
+							</p>
+						</div>
 					</div>
 				</div>
 			</div>
