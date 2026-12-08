@@ -707,6 +707,8 @@ class LivePlayerRow {
 			'Remote Calibration',
 			() => {
 				const name = this.nameEl.textContent || `Player ${this.playerIdx + 1}`;
+				const canRestartOcr =
+					!this.itemRestartOcr.classList.contains('is-hidden');
 				startRemoteCalibration({
 					playerIdx: this.playerIdx,
 					playerName: name,
@@ -714,6 +716,11 @@ class LivePlayerRow {
 					requestRemoteCalibration: (idx, peerId) => {
 						remoteAPI.requestRemoteCalibration(idx, peerId);
 					},
+					restartOcr: canRestartOcr
+						? idx => {
+								remoteAPI.restartOcr(idx);
+							}
+						: null,
 				});
 			}
 		);
