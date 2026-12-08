@@ -323,6 +323,30 @@ function buildProducerLookup(state) {
 	return { producersById, sortedProducers, assignedIds };
 }
 
+function createLockAfterTopOutButton() {
+	const btn = el('button', {
+		type: 'button',
+		className: 'button is-small is-dark',
+		text: 'Lock After Top-Out: Off',
+		title:
+			"Hold each player's final score after top-out and ignore practice games until 5s Countdown or Unlock.",
+		attrs: { 'data-testid': 'toggle-lock-after-topout' },
+	});
+	btn.addEventListener('click', () => {
+		remoteAPI.setLockAfterGameOver(!roomState?.lock_after_game_over);
+	});
+	return btn;
+}
+
+function updateLockAfterTopOutButton(btn, enabled) {
+	if (!btn) return;
+	const on = Boolean(enabled);
+	btn.textContent = on
+		? '🔒 Lock After Top-Out: On'
+		: 'Lock After Top-Out: Off';
+	btn.className = on ? 'button is-small is-info' : 'button is-small is-dark';
+}
+
 /**
  * Reusable Seed Strip controller (used by MatchCard and GroupLiveView).
  */
@@ -522,6 +546,11 @@ class LivePlayerRow {
 			className: 'tag is-info is-light is-hidden',
 			text: 'Focused',
 		});
+		this.lockPill = el('span', {
+			className: 'tag is-warning is-light is-hidden',
+			text: '🔒 Score Locked',
+			attrs: { 'data-testid': `player-lock-${playerIdx}` },
+		});
 		this.seedAckPill = el('span', {
 			className: 'tag is-hidden ntc-mono',
 			attrs: { 'data-testid': `player-seed-ack-${playerIdx}` },
@@ -545,6 +574,7 @@ class LivePlayerRow {
 				this.captureTag,
 				this.readyPill,
 				this.focusPill,
+				this.lockPill,
 				this.seedAckPill
 			),
 			this._buildSecondaryControls()
@@ -605,6 +635,13 @@ class LivePlayerRow {
 			text: 'Game Over',
 			attrs: { 'data-testid': `player-gameover-${playerIdx}` },
 		});
+		this.unlockBtn = el('button', {
+			type: 'button',
+			className: 'button is-small is-warning is-light is-hidden',
+			text: 'Unlock',
+			title: 'Stop holding the ended score and allow live games to show again',
+			attrs: { 'data-testid': `player-unlock-${playerIdx}` },
+		});
 
 		this.winnerBtn.addEventListener('click', () => {
 			remoteAPI.setWinner(this.playerIdx);
@@ -617,6 +654,9 @@ class LivePlayerRow {
 				remoteAPI.setGameOver(this.playerIdx);
 			}
 		});
+		this.unlockBtn.addEventListener('click', () => {
+			remoteAPI.unlockPlayer(this.playerIdx);
+		});
 
 		const actionsRow = el(
 			'div',
@@ -624,7 +664,8 @@ class LivePlayerRow {
 				className: 'buttons are-small mb-0',
 			},
 			this.winnerBtn,
-			this.gameOverBtn
+			this.gameOverBtn,
+			this.unlockBtn
 		);
 
 		this.root.append(headerStrip, identityRow, actionsRow);
@@ -916,6 +957,18 @@ class LivePlayerRow {
 		this.root.classList.toggle('is-focused', isFocused);
 		this.focusPill.classList.toggle('is-hidden', !isFocused);
 
+		const isLocked = Boolean(player.game_locked);
+		const isIgnoring = isLocked && Boolean(player.ignoring_practice);
+		this.lockPill.classList.toggle('is-hidden', !isLocked);
+		if (isLocked) {
+			this.lockPill.textContent = isIgnoring
+				? '🔒 Practice Ignored'
+				: '🔒 Score Locked';
+			this.lockPill.className = isIgnoring
+				? 'tag is-warning has-text-weight-bold'
+				: 'tag is-warning is-light';
+		}
+
 		this._updateSeedAckPill(player, state, Boolean(caps.can_set_seed));
 
 		// Identity
@@ -953,7 +1006,7 @@ class LivePlayerRow {
 		const supportsHearts = meta.supports_hearts !== false;
 		this._renderHearts(state.bestof, player.victories, supportsHearts);
 
-		// Game Over toggle button
+		// Game Over & Unlock buttons
 		const isGameOver = Boolean(player.game_over);
 		this.gameOverBtn.dataset.gameOver = isGameOver ? 'true' : 'false';
 		if (isGameOver) {
@@ -962,6 +1015,13 @@ class LivePlayerRow {
 		} else {
 			this.gameOverBtn.textContent = 'Game Over';
 			this.gameOverBtn.className = 'button is-small is-danger is-light';
+		}
+
+		this.unlockBtn.classList.toggle('is-hidden', !isLocked);
+		if (isLocked) {
+			this.unlockBtn.className = isIgnoring
+				? 'button is-small is-warning'
+				: 'button is-small is-warning is-light';
 		}
 
 		// Tools dropdown items visibility
@@ -1090,6 +1150,14 @@ class MatchCard {
 			text: '5s Countdown',
 			attrs: { 'data-testid': `countdown-${matchIdx}` },
 		});
+		this.unlockMatchBtn = el('button', {
+			type: 'button',
+			className: 'button is-small is-warning is-light is-hidden',
+			text: 'Unlock Match',
+			title:
+				'Stop holding ended scores in this match and allow live games to show again',
+			attrs: { 'data-testid': `unlock-match-${matchIdx}` },
+		});
 
 		this.profileCardCheckbox = el('input', {
 			type: 'checkbox',
@@ -1117,6 +1185,9 @@ class MatchCard {
 		this.countdownBtn.addEventListener('click', () => {
 			remoteAPI.startCountDown(5, this.matchIdx);
 		});
+		this.unlockMatchBtn.addEventListener('click', () => {
+			remoteAPI.unlockMatch(this.matchIdx);
+		});
 		this.profileCardCheckbox.addEventListener('change', () => {
 			remoteAPI.showProfileCard(
 				this.profileCardCheckbox.checked,
@@ -1138,10 +1209,13 @@ class MatchCard {
 			),
 			this.profileCardLabel,
 			this.countdownBtn,
+			this.unlockMatchBtn,
 			this.clearOverlaysBtn
 		);
 
 		if (showSingleLayoutExtras) {
+			this.lockAfterTopOutBtn = createLockAfterTopOutButton();
+
 			this.runwaysBtn = el('button', {
 				type: 'button',
 				className: 'button is-small is-dark is-hidden',
@@ -1166,7 +1240,11 @@ class MatchCard {
 				remoteAPI.focusPlayer(null);
 			});
 
-			toolbar.append(this.runwaysBtn, this.clearFocusBtn);
+			toolbar.append(
+				this.lockAfterTopOutBtn,
+				this.runwaysBtn,
+				this.clearFocusBtn
+			);
 		}
 
 		// Seed Strip
@@ -1236,6 +1314,11 @@ class MatchCard {
 			: 'button is-small is-dark';
 
 		if (this.showSingleLayoutExtras) {
+			updateLockAfterTopOutButton(
+				this.lockAfterTopOutBtn,
+				state.lock_after_game_over
+			);
+
 			const supportsRunways = Boolean(meta.supports_runways);
 			this.runwaysBtn.classList.toggle('is-hidden', !supportsRunways);
 			if (supportsRunways) {
@@ -1260,6 +1343,16 @@ class MatchCard {
 		const matchPlayers = this.playerIndices
 			.map(i => state.players[i])
 			.filter(Boolean);
+		const anyLocked = matchPlayers.some(p => p.game_locked);
+		const anyIgnoring = matchPlayers.some(
+			p => p.game_locked && p.ignoring_practice
+		);
+		this.unlockMatchBtn.classList.toggle('is-hidden', !anyLocked);
+		if (anyLocked) {
+			this.unlockMatchBtn.className = anyIgnoring
+				? 'button is-small is-warning'
+				: 'button is-small is-warning is-light';
+		}
 		const anyCanSetSeed = matchPlayers.some(p => {
 			const prod = p.id ? producersById.get(String(p.id)) : null;
 			return Boolean((p.capabilities || prod?.capabilities)?.can_set_seed);
@@ -1350,6 +1443,7 @@ class DualMatchActionBar {
 			text: '5s Countdown (All)',
 			attrs: { 'data-testid': 'countdown-all' },
 		});
+		this.lockAfterTopOutBtn = createLockAfterTopOutButton();
 		this.runwaysBtn = el('button', {
 			type: 'button',
 			className: 'button is-small is-dark is-hidden',
@@ -1428,6 +1522,7 @@ class DualMatchActionBar {
 					this.hideAllCardsBtn,
 					this.showAllCardsBtn,
 					this.countdownAllBtn,
+					this.lockAfterTopOutBtn,
 					this.runwaysBtn,
 					this.clearFocusBtn
 				)
@@ -1445,6 +1540,11 @@ class DualMatchActionBar {
 			sel === 0 ? 'button is-small is-info' : 'button is-small is-dark';
 		this.btnM2.className =
 			sel === 1 ? 'button is-small is-info' : 'button is-small is-dark';
+
+		updateLockAfterTopOutButton(
+			this.lockAfterTopOutBtn,
+			state.lock_after_game_over
+		);
 
 		const meta = getLayoutMeta(state);
 		const supportsRunways = Boolean(meta.supports_runways);
@@ -1484,6 +1584,13 @@ class GroupLiveView {
 			className: 'button is-small is-primary is-light',
 			text: '5s Countdown (All)',
 			attrs: { 'data-testid': 'countdown-all' },
+		});
+		this.unlockAllBtn = el('button', {
+			type: 'button',
+			className: 'button is-small is-warning is-light is-hidden',
+			text: 'Unlock All',
+			title: 'Stop holding ended scores and allow live games to show again',
+			attrs: { 'data-testid': 'unlock-all' },
 		});
 		this.hideAllCurtainsBtn = el('button', {
 			type: 'button',
@@ -1527,6 +1634,7 @@ class GroupLiveView {
 			text: 'Clear Focus',
 			attrs: { 'data-testid': 'clear-focus' },
 		});
+		this.lockAfterTopOutBtn = createLockAfterTopOutButton();
 		this.runwaysBtn = el('button', {
 			type: 'button',
 			className: 'button is-small is-dark is-hidden',
@@ -1536,6 +1644,9 @@ class GroupLiveView {
 
 		this.countdownAllBtn.addEventListener('click', () =>
 			remoteAPI.startCountDown(5, null)
+		);
+		this.unlockAllBtn.addEventListener('click', () =>
+			remoteAPI.unlockMatch(null)
 		);
 		this.hideAllCurtainsBtn.addEventListener('click', () =>
 			remoteAPI.setCurtain(false, null)
@@ -1598,12 +1709,14 @@ class GroupLiveView {
 					attrs: { style: 'gap: 0.4rem' },
 				},
 				this.countdownAllBtn,
+				this.unlockAllBtn,
 				this.hideAllCurtainsBtn,
 				this.showAllCurtainsBtn,
 				this.hideCardsBtn,
 				this.showCardsBtn,
 				this.clearOverlaysBtn,
 				this.resetAllWinsBtn,
+				this.lockAfterTopOutBtn,
 				this.clearFocusBtn,
 				this.runwaysBtn
 			)
@@ -1630,6 +1743,22 @@ class GroupLiveView {
 		const meta = getLayoutMeta(state);
 		const supportsHearts = meta.supports_hearts !== false;
 		this.resetAllWinsBtn.classList.toggle('is-hidden', !supportsHearts);
+
+		const anyLocked = state.players.some(p => p.game_locked);
+		const anyIgnoring = state.players.some(
+			p => p.game_locked && p.ignoring_practice
+		);
+		this.unlockAllBtn.classList.toggle('is-hidden', !anyLocked);
+		if (anyLocked) {
+			this.unlockAllBtn.className = anyIgnoring
+				? 'button is-small is-warning'
+				: 'button is-small is-warning is-light';
+		}
+
+		updateLockAfterTopOutButton(
+			this.lockAfterTopOutBtn,
+			state.lock_after_game_over
+		);
 
 		const supportsFocus = Boolean(meta.supports_focus);
 		this.clearFocusBtn.classList.toggle('is-hidden', !supportsFocus);
@@ -2733,6 +2862,14 @@ class SettingsTabController {
 			remoteAPI.allowAutoJoin(this.autoJoinCheckbox.checked);
 		});
 
+		this.lockAfterTopOutCheckbox = el('input', {
+			type: 'checkbox',
+			attrs: { 'data-testid': 'settings-lock-after-topout' },
+		});
+		this.lockAfterTopOutCheckbox.addEventListener('change', () => {
+			remoteAPI.setLockAfterGameOver(this.lockAfterTopOutCheckbox.checked);
+		});
+
 		this.topologyOverrideSelect = el('select', {
 			attrs: { 'data-testid': 'settings-topology-override' },
 		});
@@ -2817,6 +2954,25 @@ class SettingsTabController {
 					this.autoJoinCheckbox,
 					el('span', { text: 'Allow auto-join' })
 				)
+			),
+			el(
+				'div',
+				{ className: 'field mt-3' },
+				el(
+					'label',
+					{
+						className: 'checkbox is-size-7 has-text-weight-semibold',
+						attrs: {
+							style: 'display: inline-flex; align-items: center; gap: 0.4rem',
+						},
+					},
+					this.lockAfterTopOutCheckbox,
+					el('span', { text: 'Lock After Top-Out' })
+				),
+				el('p', {
+					className: 'help is-size-7 has-text-grey',
+					text: "Hold each player's final score after top-out and ignore practice games until 5s Countdown or Unlock.",
+				})
 			)
 		);
 
@@ -2925,6 +3081,7 @@ class SettingsTabController {
 		this.customCurtainNote.classList.toggle('is-hidden', !vm.custom_curtain);
 
 		this.autoJoinCheckbox.checked = Boolean(state.autojoin);
+		this.lockAfterTopOutCheckbox.checked = Boolean(state.lock_after_game_over);
 
 		const autoHideOn = Boolean(state.hide_profile_card_on_next_game);
 		this.autoHideBtn.textContent = `Auto-hide profile cards on next game: ${autoHideOn ? 'On' : 'Off'}`;

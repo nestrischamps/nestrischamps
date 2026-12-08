@@ -47,6 +47,8 @@ function getBasePlayerData() {
 		victories: 0,
 		ready: false,
 		game_over: false,
+		game_locked: false,
+		ignoring_practice: false,
 		camera: {
 			mirror: 0, // horizontal mirror only (for now)
 			// can potentially add more here in term of xshift, yshift, zoomin, zoomout, etc...
@@ -69,8 +71,10 @@ class MatchRoom extends Room {
 		this.last_view = null;
 		this._producerCapListeners = new Map();
 		this._onBehalfProducerUsers = new Map();
+		this._slotGates = new WeakMap();
 		this.state = {
 			bestof: 5,
+			lock_after_game_over: false,
 			concurrent_2_matches: undefined, // undefined|true|false
 			topology_override: null, // null|'single_match'|'dual_match'|'group'
 			layout_capabilities: getLayoutCapabilities(null),
@@ -179,6 +183,13 @@ class MatchRoom extends Room {
 
 		this._attachProducerCapListener(user);
 
+		// Clear any countdown ignored_gameids on reconnect in case a producer restart resets gameid to 1
+		this.state.players.forEach(player => {
+			if (player.id === user.id) {
+				this._getSlotGate(player).ignored_gameids.clear();
+			}
+		});
+
 		if (is_new_user) {
 			this.producers.add(user);
 
@@ -218,6 +229,65 @@ class MatchRoom extends Room {
 				user.getProducer().send(['makePlayer', pidx, this.getViewMeta()]);
 			});
 		}
+	}
+
+	_getSlotGate(player) {
+		let gate = this._slotGates.get(player);
+		if (!gate) {
+			gate = {
+				locked_gameid: null,
+				last_locked_gameid: null,
+				last_seen_gameid: null,
+				ignored_gameids: new Set(),
+			};
+			this._slotGates.set(player, gate);
+		}
+		return gate;
+	}
+
+	_lockSlot(player, gameid, { isNaturalTopOut = false } = {}) {
+		const gate = this._getSlotGate(player);
+		gate.locked_gameid = gameid || 0;
+		if (isNaturalTopOut && gameid) {
+			gate.last_locked_gameid = gameid;
+		}
+		player.game_locked = true;
+	}
+
+	_unlockSlot(player, { ignoreCurrent = false } = {}) {
+		const gate = this._getSlotGate(player);
+		const wasLocked = gate.locked_gameid !== null;
+		const producerGame = player.id
+			? this.getProducer(player.id)?.getProducer()?.game
+			: null;
+		const isCurrentlyOver =
+			wasLocked ||
+			Boolean(player.game_over || producerGame?.over || producerGame?.top_out);
+
+		if (ignoreCurrent && this.state.lock_after_game_over && isCurrentlyOver) {
+			if (gate.locked_gameid) {
+				gate.ignored_gameids.add(gate.locked_gameid);
+			}
+			if (gate.last_seen_gameid) {
+				gate.ignored_gameids.add(gate.last_seen_gameid);
+			}
+		} else {
+			gate.ignored_gameids.clear();
+		}
+
+		gate.locked_gameid = null;
+		player.game_locked = false;
+		player.ignoring_practice = false;
+	}
+
+	_resetSlotGate(player) {
+		const gate = this._getSlotGate(player);
+		gate.locked_gameid = null;
+		gate.last_locked_gameid = null;
+		gate.last_seen_gameid = null;
+		gate.ignored_gameids.clear();
+		player.game_locked = false;
+		player.ignoring_practice = false;
 	}
 
 	getProducer(user_id) {
@@ -779,6 +849,7 @@ class MatchRoom extends Room {
 
 		for (const pidx of [idxA, idxB]) {
 			const player = this.state.players[pidx];
+			this._resetSlotGate(player);
 			const user = player.id ? this.getProducer(player.id) : null;
 			const peerid = user ? user.getProducer().getPeerId() : '';
 
@@ -942,7 +1013,19 @@ class MatchRoom extends Room {
 
 					this.assertValidPlayer(p_num);
 
-					const player_id = this.state.players[p_num].id;
+					const player = this.state.players[p_num];
+					const gate = this._getSlotGate(player);
+					if (
+						player.game_locked ||
+						player.game_over ||
+						gate.ignored_gameids.size > 0
+					) {
+						player.game_over = false;
+						this._unlockSlot(player, { ignoreCurrent: false });
+						update_admin = true;
+					}
+
+					const player_id = player.id;
 					const producer = this.getProducer(player_id)?.getProducer();
 
 					if (producer?.capabilities?.can_restart_ocr) {
@@ -1023,8 +1106,10 @@ class MatchRoom extends Room {
 				case 'resetVictories': {
 					const [matchIdx = null] = args;
 					this.getMatchPlayerIndices(matchIdx).forEach(idx => {
-						this.state.players[idx].victories = 0;
-						this.state.players[idx].game_over = false;
+						const player = this.state.players[idx];
+						player.victories = 0;
+						player.game_over = false;
+						this._unlockSlot(player, { ignoreCurrent: false });
 					});
 					break;
 				}
@@ -1094,21 +1179,87 @@ class MatchRoom extends Room {
 					break;
 				}
 
+				case 'setLockAfterGameOver': {
+					forward_to_views = false;
+					const enabled = !!args[0];
+					this.state.lock_after_game_over = enabled;
+
+					for (const player of this.state.players) {
+						if (!enabled) {
+							this._unlockSlot(player, { ignoreCurrent: false });
+							continue;
+						}
+						const gate = this._getSlotGate(player);
+						const producerGame = player.id
+							? this.getProducer(player.id)?.getProducer()?.game
+							: null;
+						if (player.game_over) {
+							this._lockSlot(player, gate.last_seen_gameid, {
+								isNaturalTopOut: false,
+							});
+						} else if (
+							producerGame &&
+							(producerGame.over || producerGame.top_out) &&
+							producerGame.gameid !== gate.last_locked_gameid
+						) {
+							this._lockSlot(
+								player,
+								producerGame.gameid || gate.last_seen_gameid,
+								{ isNaturalTopOut: true }
+							);
+						}
+					}
+					break;
+				}
+
+				case 'unlockPlayer': {
+					forward_to_views = false;
+					const [p_num] = args;
+					this.assertValidPlayer(p_num);
+					const player = this.state.players[p_num];
+					player.game_over = false;
+					this._unlockSlot(player, { ignoreCurrent: false });
+					break;
+				}
+
+				case 'unlockMatch': {
+					forward_to_views = false;
+					const [matchIdx = null] = args;
+					this.getMatchPlayerIndices(matchIdx).forEach(idx => {
+						const player = this.state.players[idx];
+						player.game_over = false;
+						this._unlockSlot(player, { ignoreCurrent: false });
+					});
+					break;
+				}
+
 				case 'setWinner': {
 					const [p_num] = args;
 					this.assertValidPlayer(p_num);
+					const markWinnerGameOver = player => {
+						player.game_over = true;
+						if (this.state.lock_after_game_over) {
+							this._lockSlot(
+								player,
+								this._getSlotGate(player).last_seen_gameid,
+								{
+									isNaturalTopOut: false,
+								}
+							);
+						}
+					};
 					if (this.state.concurrent_2_matches) {
 						if (p_num < 4) {
 							const matchIdx = p_num < 2 ? 0 : 1;
 							this.getMatchPlayerIndices(matchIdx).forEach(idx => {
-								this.state.players[idx].game_over = true;
+								markWinnerGameOver(this.state.players[idx]);
 							});
 						} else if (this.state.players[p_num]) {
-							this.state.players[p_num].game_over = true;
+							markWinnerGameOver(this.state.players[p_num]);
 						}
 					} else {
 						this.state.players.forEach(player => {
-							player.game_over = true;
+							markWinnerGameOver(player);
 						});
 					}
 					break;
@@ -1117,8 +1268,18 @@ class MatchRoom extends Room {
 				case 'setGameOver': {
 					const [p_num] = args;
 					this.assertValidPlayer(p_num);
-					if (this.state.players[p_num]) {
-						this.state.players[p_num].game_over = true;
+					const player = this.state.players[p_num];
+					if (player) {
+						player.game_over = true;
+						if (this.state.lock_after_game_over) {
+							this._lockSlot(
+								player,
+								this._getSlotGate(player).last_seen_gameid,
+								{
+									isNaturalTopOut: false,
+								}
+							);
+						}
 					}
 					break;
 				}
@@ -1126,8 +1287,10 @@ class MatchRoom extends Room {
 				case 'cancelGameOver': {
 					const [p_num] = args;
 					this.assertValidPlayer(p_num);
-					if (this.state.players[p_num]) {
-						this.state.players[p_num].game_over = false;
+					const player = this.state.players[p_num];
+					if (player) {
+						player.game_over = false;
+						this._unlockSlot(player, { ignoreCurrent: false });
 					}
 					break;
 				}
@@ -1149,7 +1312,9 @@ class MatchRoom extends Room {
 				case 'startCountDown': {
 					const [_seconds, matchIdx = null] = args;
 					this.getMatchPlayerIndices(matchIdx).forEach(idx => {
-						this.state.players[idx].game_over = false;
+						const player = this.state.players[idx];
+						this._unlockSlot(player, { ignoreCurrent: true });
+						player.game_over = false;
 					});
 					break;
 				}
@@ -1157,7 +1322,9 @@ class MatchRoom extends Room {
 				case 'clearFieldOverlays': {
 					const [matchIdx = null] = args;
 					this.getMatchPlayerIndices(matchIdx).forEach(idx => {
-						this.state.players[idx].game_over = false;
+						const player = this.state.players[idx];
+						player.game_over = false;
+						this._getSlotGate(player).ignored_gameids.clear();
 					});
 					if (matchIdx === 0 || matchIdx === 1) {
 						this.state.curtains[matchIdx] = false;
@@ -1362,6 +1529,7 @@ class MatchRoom extends Room {
 
 					const updatePlayer = pidx => {
 						const player = this.state.players[pidx];
+						this._resetSlotGate(player);
 
 						this.sendPlayerInfoToViews(pidx);
 						this.sendToViews([
@@ -1549,21 +1717,73 @@ class MatchRoom extends Room {
 			}
 		}
 
+		const isBinaryFrame = message instanceof Uint8Array;
+		const isLegacyFrame = !isBinaryFrame && !Array.isArray(message);
 		const isV5Frame =
-			message instanceof Uint8Array &&
+			isBinaryFrame &&
 			message.length >= 8 &&
 			BinaryFrame.getFrameVersion(message) === 5;
 		const v5Ready = isV5Frame ? Boolean(message[7] & 0x08) : false;
+		const frameGameId = isBinaryFrame
+			? BinaryFrame.getGameId(message)
+			: isLegacyFrame
+				? (message?.gameid ?? null)
+				: null;
+		const producerGame = user.getProducer()?.game;
+		let adminDirty = false;
 
 		this.state.players.forEach((player, p_idx) => {
 			if (player.id !== user.id) return;
 
-			if (message instanceof Uint8Array) {
+			if (isBinaryFrame || isLegacyFrame) {
+				let v5ReadyChanged = false;
 				if (isV5Frame && player.ready !== v5Ready) {
 					player.ready = v5Ready;
 					this.tellAdmin(['setReady', p_idx, v5Ready]);
+					v5ReadyChanged = true;
 				}
 
+				const gate = this._getSlotGate(player);
+				if (frameGameId) {
+					gate.last_seen_gameid = frameGameId;
+				}
+
+				if (gate.ignored_gameids.size > 0) {
+					if (!frameGameId || gate.ignored_gameids.has(frameGameId)) {
+						if (v5ReadyChanged) {
+							this.sendToViews(['setReady', p_idx, v5Ready]);
+						}
+						return;
+					}
+					gate.ignored_gameids.clear();
+				}
+
+				if (
+					this.state.lock_after_game_over &&
+					gate.locked_gameid === null &&
+					producerGame &&
+					frameGameId &&
+					producerGame.gameid === frameGameId &&
+					(producerGame.over || producerGame.top_out) &&
+					frameGameId !== gate.last_locked_gameid
+				) {
+					this._lockSlot(player, frameGameId, { isNaturalTopOut: true });
+					adminDirty = true;
+				}
+
+				if (gate.locked_gameid !== null && frameGameId !== gate.locked_gameid) {
+					if (frameGameId > 0 && !player.ignoring_practice) {
+						player.ignoring_practice = true;
+						adminDirty = true;
+					}
+					if (v5ReadyChanged) {
+						this.sendToViews(['setReady', p_idx, v5Ready]);
+					}
+					return;
+				}
+			}
+
+			if (isBinaryFrame) {
 				if (send_count++ > 0) {
 					// sendToViews() ultimately relies on socket.write(), which is not synchronous
 					// if the same user is assigned to multiple players in the room, then mutating message will
@@ -1581,6 +1801,10 @@ class MatchRoom extends Room {
 				this.sendGameFrameToViews(['frame', p_idx, message]);
 			}
 		});
+
+		if (adminDirty) {
+			this.sendStateToAdmin();
+		}
 	}
 
 	close(reason) {
