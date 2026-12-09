@@ -349,15 +349,26 @@
 				num_players = parseInt(QueryString.get('players'), 10);
 			}
 
+			const DEFAULT_REPLAY_SYNC_WINDOW_MS = 5000;
+
+			const is_replay = /^\/replay\//.test(location.pathname);
+
+			const replay_match = is_replay
+				? location.pathname.match(/^\/replay\/[a-z0-9_-]+\/(\d+(?:-\d+)*)/)
+				: null;
+			const replay_game_count = replay_match
+				? replay_match[1].split('-').length
+				: 0;
+
 			const sync_window = /^\d+$/.test(QueryString.get('sync_window'))
 				? parseInt(QueryString.get('sync_window'), 10)
-				: DEFAULT_SYNC_WINDOW_MS;
+				: is_replay
+					? DEFAULT_REPLAY_SYNC_WINDOW_MS
+					: DEFAULT_SYNC_WINDOW_MS;
 
 			const buffer_time = /^\d+$/.test(QueryString.get('buffer_time'))
 				? parseInt(QueryString.get('buffer_time'), 10)
 				: 0;
-
-			const is_replay = /^\/replay\//.test(location.pathname);
 
 			const time_scale =
 				is_replay && /^\d+$/.test(QueryString.get('speed'))
@@ -978,7 +989,12 @@
 							players.forEach((p, idx) => {
 								if (p.id) seated.push(idx);
 							});
-							return seated.length > 0 ? seated : players.map((_, idx) => idx);
+							if (seated.length > 0) return seated;
+							const count =
+								is_replay && replay_game_count > 0
+									? Math.min(players.length, replay_game_count)
+									: players.length;
+							return Array.from({ length: count }, (_, idx) => idx);
 						},
 						on_sync_release: info => {
 							console.log('RushRoyale sync release', info);

@@ -34,8 +34,8 @@ describe('GameSyncBuffer', () => {
 		jest.useRealTimers();
 	});
 
-	it('exports DEFAULT_SYNC_WINDOW_MS as 650', () => {
-		expect(DEFAULT_SYNC_WINDOW_MS).toBe(650);
+	it('exports DEFAULT_SYNC_WINDOW_MS as 1000', () => {
+		expect(DEFAULT_SYNC_WINDOW_MS).toBe(1000);
 	});
 
 	it('synchronizes all players starting within the window and plays back with per-player offsets', () => {
@@ -146,7 +146,7 @@ describe('GameSyncBuffer', () => {
 		});
 	});
 
-	it('releases after 650ms protection timeout if a player fails to start, and accepts latecomers', () => {
+	it('releases after 1000ms protection timeout if a player fails to start, and accepts latecomers', () => {
 		const delivered = [];
 		let releaseInfo = null;
 
@@ -172,26 +172,26 @@ describe('GameSyncBuffer', () => {
 		jest.advanceTimersByTime(200);
 		sync.setFrame(1, makeFrame({ gameid: 1, ctime: 2000, score: 2 }));
 
-		// Still held at 649ms
-		jest.advanceTimersByTime(449);
+		// Still held at 999ms
+		jest.advanceTimersByTime(799);
 		expect(delivered).toHaveLength(0);
 		expect(releaseInfo).toBeNull();
 
-		// Released at 650ms
+		// Released at 1000ms
 		jest.advanceTimersByTime(1);
 		expect(releaseInfo).toMatchObject({
 			timedOut: true,
 			syncedPlayers: [0, 1],
 			missingPlayers: [2],
-			offsets: { 0: 650, 1: 450 },
+			offsets: { 0: 1000, 1: 800 },
 		});
 		expect(delivered).toEqual([
-			{ playerIdx: 0, score: 1, at: 650 },
-			{ playerIdx: 1, score: 2, at: 650 },
+			{ playerIdx: 0, score: 1, at: 1000 },
+			{ playerIdx: 1, score: 2, at: 1000 },
 		]);
 
 		// Latecomer P2 starts at t=1500 -> delivers immediately with 0ms sync delay
-		jest.advanceTimersByTime(850); // t=1500
+		jest.advanceTimersByTime(500); // t=1500
 		sync.setFrame(2, makeFrame({ gameid: 5, ctime: 8000, score: 3 }));
 		expect(delivered[2]).toEqual({ playerIdx: 2, score: 3, at: 1500 });
 
@@ -335,7 +335,7 @@ describe('GameSyncBuffer', () => {
 		expect(releases).toHaveLength(2);
 	});
 
-	it('replaces buffered frames on mid-window restart without extending the 650ms deadline', () => {
+	it('replaces buffered frames on mid-window restart without extending the 1000ms deadline', () => {
 		const delivered = [];
 		let releaseInfo = null;
 
@@ -365,14 +365,14 @@ describe('GameSyncBuffer', () => {
 		jest.advanceTimersByTime(100);
 		sync.setFrame(0, makeFrame({ gameid: 11, ctime: 2000, score: 99 }));
 
-		// Original 650ms timer from t=0 still expires at t=650
-		jest.advanceTimersByTime(349);
+		// Original 1000ms timer from t=0 still expires at t=1000
+		jest.advanceTimersByTime(699);
 		expect(delivered).toHaveLength(0);
 		jest.advanceTimersByTime(1);
 		expect(releaseInfo.timedOut).toBe(true);
-		expect(releaseInfo.offsets[0]).toBe(350);
+		expect(releaseInfo.offsets[0]).toBe(700);
 		expect(delivered).toEqual([
-			{ playerIdx: 0, gameid: 11, score: 99, at: 650 },
+			{ playerIdx: 0, gameid: 11, score: 99, at: 1000 },
 		]);
 	});
 

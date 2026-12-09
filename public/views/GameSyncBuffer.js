@@ -1,4 +1,4 @@
-export const DEFAULT_SYNC_WINDOW_MS = 650;
+export const DEFAULT_SYNC_WINDOW_MS = 1000;
 
 const CTIME_MOD = 0x10000000;
 const CTIME_HALF = CTIME_MOD / 2;
