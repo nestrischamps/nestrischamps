@@ -319,6 +319,9 @@
 			import { translate, readableScoreFomatter, peek } from '/views/utils.js';
 			import Player from '/views/Player.js';
 			import Competition from '/views/competition.js';
+			import GameSyncBuffer, {
+				DEFAULT_SYNC_WINDOW_MS,
+			} from '/views/GameSyncBuffer.js';
 
 			let adjusRankToID;
 
@@ -345,6 +348,32 @@
 			if (players_re.test(QueryString.get('players'))) {
 				num_players = parseInt(QueryString.get('players'), 10);
 			}
+
+			const DEFAULT_REPLAY_SYNC_WINDOW_MS = 5000;
+
+			const is_replay = /^\/replay\//.test(location.pathname);
+
+			const replay_match = is_replay
+				? location.pathname.match(/^\/replay\/[a-z0-9_-]+\/(\d+(?:-\d+)*)/)
+				: null;
+			const replay_game_count = replay_match
+				? replay_match[1].split('-').length
+				: 0;
+
+			const sync_window = /^\d+$/.test(QueryString.get('sync_window'))
+				? parseInt(QueryString.get('sync_window'), 10)
+				: is_replay
+					? DEFAULT_REPLAY_SYNC_WINDOW_MS
+					: DEFAULT_SYNC_WINDOW_MS;
+
+			const buffer_time = /^\d+$/.test(QueryString.get('buffer_time'))
+				? parseInt(QueryString.get('buffer_time'), 10)
+				: 0;
+
+			const time_scale =
+				is_replay && /^\d+$/.test(QueryString.get('speed'))
+					? parseInt(QueryString.get('speed'), 10) || 1
+					: 1;
 
 			const cycle_match = (QueryString.get('cycle') || '').match(
 				/^[1-9]\d+,[1-9]\d+(,\d+,\d+)?$/
@@ -480,7 +509,7 @@
 						}
 
 						// show score diff for anyone not tied for last
-						for (let idx = cut_idx + 1; idx--; ) {
+						for (let idx = cut_idx + 1; idx--;) {
 							const player = active_players[idx];
 							const diff = player.getScore() - lastPlayerScore;
 
@@ -529,7 +558,7 @@
 				// so they should be marked eliminated right away
 				const eliminated = [];
 
-				for (let p_idx = sorted_players.length; p_idx--; ) {
+				for (let p_idx = sorted_players.length; p_idx--;) {
 					const player = sorted_players[p_idx];
 
 					if (!player.game?.over) break;
@@ -832,6 +861,7 @@
 								preview_align: 'tr',
 								stereo: players_stereo_source[player_idx],
 								format_score: readableScoreFomatter,
+								buffer_time: 0,
 							}
 						);
 
@@ -941,16 +971,85 @@
 					});
 
 				let countDownTimeoutId;
-				const competition = new Competition(players, {
-					startCountDown: function (seconds) {
+				let pending_round_start = false;
+				let competition;
+
+				const sync = new GameSyncBuffer(
+					num_players,
+					(player_idx, data) => {
+						competition.API.__frame(player_idx, data);
+					},
+					{
+						max_window_ms: sync_window,
+						base_buffer_ms: buffer_time,
+						time_scale,
+						get_expected_players: () => {
+							const seated = [];
+							players.forEach((p, idx) => {
+								if (p.id) seated.push(idx);
+							});
+							if (seated.length > 0) return seated;
+							const count =
+								is_replay && replay_game_count > 0
+									? Math.min(players.length, replay_game_count)
+									: players.length;
+							return Array.from({ length: count }, (_, idx) => idx);
+						},
+						on_sync_release: info => {
+							console.log('RushRoyale sync release', info);
+							if (pending_round_start) {
+								pending_round_start = false;
+								startRound();
+							}
+						},
+					}
+				);
+
+				competition = new Competition(players, {
+					frame: function (player_idx, data) {
+						sync.setFrame(player_idx, data);
+					},
+					setId: function (player_idx, id) {
+						this.__setId(player_idx, id);
+						sync.resetPlayer(player_idx);
+					},
+					clearFieldOverlays: function (...args) {
 						countDownTimeoutId = clearTimeout(countDownTimeoutId);
+						if (pending_round_start) {
+							pending_round_start = false;
+							reset();
+						}
+						if (
+							sync.state === 'STAGING' ||
+							sync.state === 'ARMED' ||
+							sync.state === 'COLLECTING'
+						) {
+							sync.reset();
+						}
+						this.__clearFieldOverlays(...args);
+					},
+					startCountDown: function (seconds = 5) {
+						countDownTimeoutId = clearTimeout(countDownTimeoutId);
+						pending_round_start = false;
 						reset();
 						roundInit();
+						players.forEach(player => {
+							player._gameReset();
+							player.clearFieldOverlays();
+						});
+						computeSortedPlayers();
+						renderPlayerList();
 
 						this.__startCountDown(seconds);
-						countDownTimeoutId = setTimeout(startRound, seconds * 1000);
 
 						timer.textContent = cycle_settings.initial_round.toFixed(2);
+
+						if (sync_window > 0) {
+							pending_round_start = true;
+							sync.arm({ delay_ms: Math.max(0, (seconds - 1) * 1000) });
+						} else {
+							countDownTimeoutId = setTimeout(startRound, seconds * 1000);
+						}
 					},
 				});
 
@@ -968,16 +1067,20 @@
 				});
 
 				window.competition = competition;
+				window.sync = sync;
 
 				computeSortedPlayers();
 				renderPlayerList();
+
+				if (is_replay) {
+					if (sync_window > 0) {
+						pending_round_start = true;
+						sync.arm();
+					} else {
+						startRound();
+					}
+				}
 			};
-
-			if (/^\/replay\//.test(location.pathname)) {
-				startRound();
-			}
-
-			// TODO: hijack countdown API to be a startRound()
 		</script>
 	</body>
 </html>
