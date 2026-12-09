@@ -971,7 +971,6 @@
 					});
 
 				let countDownTimeoutId;
-				let armSyncTimeoutId;
 				let pending_round_start = false;
 				let competition;
 
@@ -1014,12 +1013,30 @@
 						this.__setId(player_idx, id);
 						sync.resetPlayer(player_idx);
 					},
+					clearFieldOverlays: function (...args) {
+						countDownTimeoutId = clearTimeout(countDownTimeoutId);
+						if (pending_round_start) {
+							pending_round_start = false;
+							reset();
+						}
+						if (
+							sync.state === 'STAGING' ||
+							sync.state === 'ARMED' ||
+							sync.state === 'COLLECTING'
+						) {
+							sync.reset();
+						}
+						this.__clearFieldOverlays(...args);
+					},
 					startCountDown: function (seconds = 5) {
 						countDownTimeoutId = clearTimeout(countDownTimeoutId);
-						armSyncTimeoutId = clearTimeout(armSyncTimeoutId);
 						pending_round_start = false;
 						reset();
 						roundInit();
+						players.forEach(player => {
+							player._gameReset();
+							player.clearFieldOverlays();
+						});
 						computeSortedPlayers();
 						renderPlayerList();
 
@@ -1029,16 +1046,7 @@
 
 						if (sync_window > 0) {
 							pending_round_start = true;
-							sync.reset();
-							const arm_delay_ms = Math.max(0, (seconds - 1) * 1000);
-							if (arm_delay_ms > 0) {
-								armSyncTimeoutId = setTimeout(() => {
-									armSyncTimeoutId = null;
-									sync.arm();
-								}, arm_delay_ms);
-							} else {
-								sync.arm();
-							}
+							sync.arm({ delay_ms: Math.max(0, (seconds - 1) * 1000) });
 						} else {
 							countDownTimeoutId = setTimeout(startRound, seconds * 1000);
 						}

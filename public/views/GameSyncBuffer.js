@@ -42,6 +42,7 @@ export default class GameSyncBuffer {
 		this.state = 'IDLE';
 		this._epoch = 0;
 		this.window_start_ts = 0;
+		this.arm_timer = null;
 		this.window_timer = null;
 		this.release_timer = null;
 
@@ -68,6 +69,10 @@ export default class GameSyncBuffer {
 	}
 
 	_clearTimers() {
+		if (this.arm_timer) {
+			clearTimeout(this.arm_timer);
+			this.arm_timer = null;
+		}
 		if (this.window_timer) {
 			clearTimeout(this.window_timer);
 			this.window_timer = null;
@@ -108,7 +113,7 @@ export default class GameSyncBuffer {
 		}
 	}
 
-	arm() {
+	arm({ delay_ms = 0 } = {}) {
 		if (this.max_window_ms <= 0) {
 			this.reset();
 			return;
@@ -116,7 +121,6 @@ export default class GameSyncBuffer {
 
 		this._epoch += 1;
 		this._clearTimers();
-		this.state = 'ARMED';
 		this.window_start_ts = 0;
 
 		for (const slot of this.slots) {
@@ -125,6 +129,20 @@ export default class GameSyncBuffer {
 			if (slot.last_gameid != null) {
 				slot.ignored_gameids.add(slot.last_gameid);
 			}
+		}
+
+		const delay = Math.max(0, delay_ms || 0);
+		if (delay > 0) {
+			this.state = 'STAGING';
+			const epoch = this._epoch;
+			this.arm_timer = setTimeout(() => {
+				this.arm_timer = null;
+				if (this._epoch === epoch && this.state === 'STAGING') {
+					this.state = 'ARMED';
+				}
+			}, delay);
+		} else {
+			this.state = 'ARMED';
 		}
 	}
 
@@ -190,6 +208,15 @@ export default class GameSyncBuffer {
 		}
 	}
 
+	_passthroughFrame(slot, frame) {
+		slot.last_gameid = frame.gameid ?? null;
+		if (this.base_buffer_ms <= 0) {
+			this.frame_callback(slot.idx, frame);
+		} else {
+			this._enqueueRunningFrame(slot, frame, Date.now());
+		}
+	}
+
 	setFrame(player_idx, frame) {
 		if (player_idx < 0 || player_idx >= this.num_players) return;
 
@@ -201,12 +228,13 @@ export default class GameSyncBuffer {
 		}
 
 		if (this.max_window_ms <= 0) {
-			slot.last_gameid = frame.gameid ?? null;
-			if (this.base_buffer_ms <= 0) {
-				this.frame_callback(player_idx, frame);
-			} else {
-				this._enqueueRunningFrame(slot, frame, Date.now());
-			}
+			this._passthroughFrame(slot, frame);
+			return;
+		}
+
+		if (this.state === 'STAGING') {
+			// Hold off game frames during pre-arm countdown without overwriting last_gameid
+			// or adding early-start gameids to ignored_gameids.
 			return;
 		}
 
@@ -219,18 +247,19 @@ export default class GameSyncBuffer {
 			) {
 				this.arm();
 			} else {
-				slot.last_gameid = frame.gameid ?? null;
-				if (this.base_buffer_ms <= 0) {
-					this.frame_callback(player_idx, frame);
-				} else {
-					this._enqueueRunningFrame(slot, frame, Date.now());
-				}
+				this._passthroughFrame(slot, frame);
 				return;
 			}
 		}
 
 		if (this.state === 'ARMED') {
 			if (frame.gameid != null && slot.ignored_gameids.has(frame.gameid)) {
+				return;
+			}
+
+			const expectedPlayers = this._getExpectedPlayers();
+			if (expectedPlayers.length > 0 && !expectedPlayers.includes(player_idx)) {
+				this._passthroughFrame(slot, frame);
 				return;
 			}
 
@@ -244,7 +273,6 @@ export default class GameSyncBuffer {
 			slot.gameid = frame.gameid ?? null;
 			slot.queue = [frame];
 
-			const expectedPlayers = this._getExpectedPlayers();
 			this.on_sync_start({
 				startTime: now,
 				firstPlayerIdx: player_idx,
@@ -272,20 +300,30 @@ export default class GameSyncBuffer {
 				return;
 			}
 
-			slot.last_gameid = frame.gameid ?? null;
-			const now = Date.now();
-
 			if (!slot.arrived) {
+				const expectedPlayers = this._getExpectedPlayers();
+				if (
+					expectedPlayers.length > 0 &&
+					!expectedPlayers.includes(player_idx)
+				) {
+					this._passthroughFrame(slot, frame);
+					return;
+				}
+				slot.last_gameid = frame.gameid ?? null;
+				const now = Date.now();
 				slot.arrived = true;
 				slot.arrival_ts = now;
 				slot.gameid = frame.gameid ?? null;
 				slot.queue = [frame];
 				this._checkAllArrived();
 			} else if (frame.gameid !== slot.gameid) {
+				slot.last_gameid = frame.gameid ?? null;
+				const now = Date.now();
 				slot.gameid = frame.gameid ?? null;
 				slot.arrival_ts = now;
 				slot.queue = [frame];
 			} else {
+				slot.last_gameid = frame.gameid ?? null;
 				slot.queue.push(frame);
 			}
 			return;
@@ -400,6 +438,17 @@ export default class GameSyncBuffer {
 			slot.queue.length > 1
 		) {
 			return;
+		}
+
+		if (slot.timer && slot.queue.length > 1) {
+			const headTarget = this._getFrameTargetTime(slot, slot.queue[0]);
+			const maxAllowedDelay =
+				Math.max(0, this.max_window_ms) +
+				this.base_buffer_ms +
+				MAX_CLOCK_JUMP_SLACK_MS;
+			if (headTarget > now && headTarget - now <= maxAllowedDelay) {
+				return;
+			}
 		}
 
 		this._flushSlot(slot);

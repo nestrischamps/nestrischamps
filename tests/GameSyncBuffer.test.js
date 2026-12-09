@@ -665,4 +665,191 @@ describe('GameSyncBuffer', () => {
 			{ playerIdx: 1, gameid: 2 },
 		]);
 	});
+
+	it('supports arm({ delay_ms }) STAGING without black-holing early starters or leaking stale frames', () => {
+		const delivered = [];
+		const releases = [];
+
+		const sync = new GameSyncBuffer(
+			2,
+			(playerIdx, frame) => {
+				delivered.push({
+					playerIdx,
+					gameid: frame.gameid,
+					score: frame.score,
+					at: Date.now() - BASE_NOW,
+				});
+			},
+			{
+				on_sync_release: info => releases.push(info),
+			}
+		);
+
+		// Round 1
+		sync.arm();
+		sync.setFrame(0, makeFrame({ gameid: 1, ctime: 1000, score: 100 }));
+		sync.setFrame(1, makeFrame({ gameid: 10, ctime: 2000, score: 200 }));
+		expect(delivered).toHaveLength(2);
+
+		// Start countdown for Round 2 with 4s staging delay (e.g., 5s countdown)
+		sync.arm({ delay_ms: 4000 });
+		expect(sync.state).toBe('STAGING');
+
+		// Non-game frames (V5 is_ready) pass through immediately during STAGING
+		const readyFrame = {
+			version: 5,
+			score: null,
+			lines: null,
+			level: null,
+			memory: { is_ready: true },
+		};
+		sync.setFrame(0, readyFrame);
+		expect(delivered).toHaveLength(3);
+		expect(delivered[2].score).toBeNull();
+
+		// Round 1 leftover frames are dropped during STAGING
+		sync.setFrame(0, makeFrame({ gameid: 1, ctime: 1500, score: 150 }));
+		sync.setFrame(1, makeFrame({ gameid: 10, ctime: 2500, score: 250 }));
+		expect(sync.state).toBe('STAGING');
+		expect(delivered).toHaveLength(3);
+
+		// Accidental start at t=2000 is dropped without triggering sync or updating last_gameid
+		jest.advanceTimersByTime(2000); // t=2000
+		sync.setFrame(0, makeFrame({ gameid: 2, ctime: 3000, score: 0 }));
+		expect(sync.state).toBe('STAGING');
+		expect(delivered).toHaveLength(3);
+
+		// Early start at t=3800 (200ms before ARMED) is dropped in STAGING but NOT ignored once ARMED
+		jest.advanceTimersByTime(1800); // t=3800
+		sync.setFrame(0, makeFrame({ gameid: 3, ctime: 4000, score: 0 }));
+		expect(sync.state).toBe('STAGING');
+
+		// At t=4000, transitions STAGING -> ARMED
+		jest.advanceTimersByTime(200); // t=4000
+		expect(sync.state).toBe('ARMED');
+
+		// Round 1 stale gameid=1 / 10 must STILL be ignored in ARMED
+		sync.setFrame(0, makeFrame({ gameid: 1, ctime: 5000, score: 999 }));
+		sync.setFrame(1, makeFrame({ gameid: 10, ctime: 6000, score: 999 }));
+		expect(sync.state).toBe('ARMED');
+
+		// Subsequent frame of P0's early start (gameid=3) IS captured and synced with P1 (gameid=11)
+		jest.advanceTimersByTime(50); // t=4050
+		sync.setFrame(0, makeFrame({ gameid: 3, ctime: 4250, score: 10 }));
+		expect(sync.state).toBe('COLLECTING');
+		jest.advanceTimersByTime(150); // t=4200
+		sync.setFrame(1, makeFrame({ gameid: 11, ctime: 7000, score: 20 }));
+
+		expect(sync.state).toBe('RUNNING');
+		expect(releases[1].offsets).toEqual({ 0: 150, 1: 0 });
+		expect(delivered.slice(3)).toEqual([
+			{ playerIdx: 0, gameid: 3, score: 10, at: 4200 },
+			{ playerIdx: 1, gameid: 11, score: 20, at: 4200 },
+		]);
+
+		// Re-arming during STAGING cancels previous timer and keeps Round 2's ignored_gameids;
+		// calling reset() during STAGING cancels timer and stays IDLE.
+		sync.arm({ delay_ms: 4000 });
+		expect(sync.state).toBe('STAGING');
+		jest.advanceTimersByTime(2000);
+		sync.arm({ delay_ms: 4000 });
+		expect(sync.state).toBe('STAGING');
+		jest.advanceTimersByTime(2500);
+		expect(sync.state).toBe('STAGING');
+		sync.reset();
+		expect(sync.state).toBe('IDLE');
+		jest.advanceTimersByTime(5000);
+		expect(sync.state).toBe('IDLE');
+	});
+
+	it('does not let unexpected players open or join sync in ARMED or COLLECTING', () => {
+		const delivered = [];
+		const onSyncStart = jest.fn();
+		const releases = [];
+
+		const sync = new GameSyncBuffer(
+			4,
+			(playerIdx, frame) => {
+				delivered.push({
+					playerIdx,
+					score: frame.score,
+					at: Date.now() - BASE_NOW,
+				});
+			},
+			{
+				get_expected_players: () => [0, 1],
+				on_sync_start: onSyncStart,
+				on_sync_release: info => releases.push(info),
+			}
+		);
+
+		sync.arm();
+
+		// Unexpected player 2 passes through without starting collection
+		sync.setFrame(2, makeFrame({ gameid: 1, ctime: 1000, score: 5 }));
+		expect(sync.state).toBe('ARMED');
+		expect(onSyncStart).not.toHaveBeenCalled();
+		expect(delivered).toEqual([{ playerIdx: 2, score: 5, at: 0 }]);
+
+		// Expected player 0 starts collection; unexpected player 2 during COLLECTING does not release
+		sync.setFrame(0, makeFrame({ gameid: 1, ctime: 1000, score: 1 }));
+		expect(sync.state).toBe('COLLECTING');
+		sync.setFrame(2, makeFrame({ gameid: 1, ctime: 1100, score: 6 }));
+		expect(sync.state).toBe('COLLECTING');
+		expect(delivered).toEqual([
+			{ playerIdx: 2, score: 5, at: 0 },
+			{ playerIdx: 2, score: 6, at: 0 },
+		]);
+
+		// Expected player 1 arrives -> releases only expected synced players [0, 1]
+		jest.advanceTimersByTime(100);
+		sync.setFrame(1, makeFrame({ gameid: 1, ctime: 2000, score: 2 }));
+		expect(sync.state).toBe('RUNNING');
+		expect(releases[0].syncedPlayers).toEqual([0, 1]);
+	});
+
+	it('avoids redundant setTimeout/clearTimeout churn when queueing frames behind a scheduled head frame', () => {
+		const delivered = [];
+		const sync = new GameSyncBuffer(2, (playerIdx, frame) => {
+			delivered.push({
+				playerIdx,
+				score: frame.score,
+				at: Date.now() - BASE_NOW,
+			});
+		});
+
+		sync.arm();
+		sync.setFrame(0, makeFrame({ gameid: 1, ctime: 1000, score: 1 }));
+		jest.advanceTimersByTime(200);
+		sync.setFrame(1, makeFrame({ gameid: 1, ctime: 2000, score: 1 }));
+
+		// P0 has 200ms offset; send first future frame at ctime+100ms (due at t=300)
+		sync.setFrame(0, makeFrame({ gameid: 1, ctime: 1100, score: 2 }));
+
+		const setSpy = jest.spyOn(globalThis, 'setTimeout');
+		const clearSpy = jest.spyOn(globalThis, 'clearTimeout');
+
+		// Queue 4 more frames while head frame (due at t=300) is still pending
+		sync.setFrame(0, makeFrame({ gameid: 1, ctime: 1116, score: 3 }));
+		sync.setFrame(0, makeFrame({ gameid: 1, ctime: 1133, score: 4 }));
+		sync.setFrame(0, makeFrame({ gameid: 1, ctime: 1150, score: 5 }));
+		sync.setFrame(0, makeFrame({ gameid: 1, ctime: 1166, score: 6 }));
+
+		expect(setSpy).not.toHaveBeenCalled();
+		expect(clearSpy).not.toHaveBeenCalled();
+
+		setSpy.mockRestore();
+		clearSpy.mockRestore();
+
+		// All queued frames still deliver at exact scheduled times
+		jest.advanceTimersByTime(200); // t=400
+		expect(delivered.filter(d => d.playerIdx === 0)).toEqual([
+			{ playerIdx: 0, score: 1, at: 200 },
+			{ playerIdx: 0, score: 2, at: 300 },
+			{ playerIdx: 0, score: 3, at: 316 },
+			{ playerIdx: 0, score: 4, at: 333 },
+			{ playerIdx: 0, score: 5, at: 350 },
+			{ playerIdx: 0, score: 6, at: 366 },
+		]);
+	});
 });
