@@ -917,37 +917,50 @@
 					players[0].dom.score_box.classList.add('with_tdiff');
 				}
 
-				const competition = new Competition(players);
+				const competition = new Competition(players, {
+					setBestOf: function (num) {
+						document.querySelector('#stream_bg').classList.remove('bo7');
 
-				competition.API._setBestOf = competition.API.setBestOf;
-				competition.API.setBestOf = function (num) {
-					document.querySelector('#stream_bg').classList.remove('bo7');
+						if (num === 7) {
+							document.querySelector('#stream_bg').classList.add(`bo${num}`);
+						}
 
-					if (num === 7) {
-						document.querySelector('#stream_bg').classList.add(`bo${num}`);
-					}
+						this.__setBestOf(num);
+					},
+					showProfileCard: function (visible, match_idx) {
+						const match_players = players.slice(
+							2 * match_idx,
+							2 * match_idx + 2
+						);
 
-					this._setBestOf(num);
-				};
+						match_players.forEach(player => player.showProfileCard(visible));
+					},
+					setWinner: function (player_idx) {
+						const match_idx = player_idx < 2 ? 0 : 1;
+						const match_players = players.slice(
+							2 * match_idx,
+							2 * match_idx + 2
+						);
+
+						const winner = players[player_idx];
+						const loser = match_players.find(player => player !== winner);
+
+						loser.showLoserFrame();
+						winner.playWinnerAnimation();
+					},
+					showRunways: () => {
+						players.forEach(player => {
+							player.dom.runways_box.classList.add('visible');
+						});
+					},
+					hideRunways: () => {
+						players.forEach(player => {
+							player.dom.runways_box.classList.remove('visible');
+						});
+					},
+				});
 
 				competition.API.setBestOf(5); // default to Bo5
-
-				competition.API.showProfileCard = function (visible, match_idx) {
-					const match_players = players.slice(2 * match_idx, 2 * match_idx + 2);
-
-					match_players.forEach(player => player.showProfileCard(visible));
-				};
-
-				competition.API.setWinner = function (player_idx) {
-					const match_idx = player_idx < 2 ? 0 : 1;
-					const match_players = players.slice(2 * match_idx, 2 * match_idx + 2);
-
-					const winner = players[player_idx];
-					const loser = match_players.find(player => player !== winner);
-
-					loser.showLoserFrame();
-					winner.playWinnerAnimation();
-				};
 
 				for (let player_idx = 0; player_idx < players.length; player_idx += 2) {
 					const match_players = players.slice(player_idx, player_idx + 2);
@@ -964,17 +977,6 @@
 				// expose API into window for debugging
 				window._players = players;
 				window._NTC_API = competition.API;
-
-				window._NTC_API.showRunways = () => {
-					players.forEach(player => {
-						player.dom.runways_box.classList.add('visible');
-					});
-				};
-				window._NTC_API.hideRunways = () => {
-					players.forEach(player => {
-						player.dom.runways_box.classList.remove('visible');
-					});
-				};
 			}
 
 			// hard delay to ensure proper initalization in FF

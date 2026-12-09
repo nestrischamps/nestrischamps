@@ -526,50 +526,48 @@
 				});
 			});
 
-			const competition = new Competition(players);
+			const competition = new Competition(players, {
+				setMatch: function (match_idx) {
+					if (match_idx !== 0 && match_idx !== 1) {
+						document.querySelectorAll('.match').forEach(match_node => {
+							match_node.classList.add('small');
+							match_node.style.display = null;
+						});
 
-			competition.API.setMatch = function (match_idx) {
-				if (match_idx !== 0 && match_idx !== 1) {
-					document.querySelectorAll('.match').forEach(match_node => {
-						match_node.classList.add('small');
-						match_node.style.display = null;
-					});
+						return;
+					}
 
-					return;
-				}
+					let show_match, hide_match;
 
-				let show_match, hide_match;
+					if (match_idx === 0) {
+						show_match = document.querySelector('#match1');
+						hide_match = document.querySelector('#match2');
+					} else {
+						show_match = document.querySelector('#match2');
+						hide_match = document.querySelector('#match1');
+					}
 
-				if (match_idx === 0) {
-					show_match = document.querySelector('#match1');
-					hide_match = document.querySelector('#match2');
-				} else {
-					show_match = document.querySelector('#match2');
-					hide_match = document.querySelector('#match1');
-				}
+					show_match.classList.remove('small');
 
-				show_match.classList.remove('small');
+					hide_match.style.display = 'none';
+					show_match.style.display = null;
+				},
+				showProfileCard: function (visible, match_idx) {
+					const match_players = players.slice(2 * match_idx, 2 * match_idx + 2);
 
-				hide_match.style.display = 'none';
-				show_match.style.display = null;
-			};
+					match_players.forEach(player => player.showProfileCard(visible));
+				},
+				setWinner: function (player_idx) {
+					const match_idx = player_idx < 2 ? 0 : 1;
+					const match_players = players.slice(2 * match_idx, 2 * match_idx + 2);
 
-			competition.API.showProfileCard = function (visible, match_idx) {
-				const match_players = players.slice(2 * match_idx, 2 * match_idx + 2);
+					const winner = players[player_idx];
+					const loser = match_players.find(player => player !== winner);
 
-				match_players.forEach(player => player.showProfileCard(visible));
-			};
-
-			competition.API.setWinner = function (player_idx) {
-				const match_idx = player_idx < 2 ? 0 : 1;
-				const match_players = players.slice(2 * match_idx, 2 * match_idx + 2);
-
-				const winner = players[player_idx];
-				const loser = match_players.find(player => player !== winner);
-
-				loser.showLoserFrame();
-				winner.playWinnerAnimation();
-			};
+					loser.showLoserFrame();
+					winner.playWinnerAnimation();
+				},
+			});
 
 			for (let player_idx = 0; player_idx < players.length; player_idx += 2) {
 				const match_players = players.slice(player_idx, player_idx + 2);

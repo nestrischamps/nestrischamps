@@ -167,11 +167,11 @@
 				};
 			});
 
-			const competition = new Competition(players);
-
-			competition.API.setLogo = function (url) {
-				document.querySelector(`#logo`).style.backgroundImage = `url(${url})`;
-			};
+			const competition = new Competition(players, {
+				setLogo: function (url) {
+					document.querySelector(`#logo`).style.backgroundImage = `url(${url})`;
+				},
+			});
 
 			competition.computeScoreDifferentials = function () {
 				const score_p1 = players[0].getScore(),
