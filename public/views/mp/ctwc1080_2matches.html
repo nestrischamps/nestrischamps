@@ -470,9 +470,7 @@
 				}, CYCLE_TDIFF * 1000);
 			}
 
-			const competition = new Competition(players);
-
-			competition.API.setMatch = function (match_idx) {
+			function setMatch(match_idx) {
 				if (match_idx !== 0 && match_idx !== 1) {
 					document.querySelectorAll('.match').forEach(match_node => {
 						match_node.classList.add('small');
@@ -495,23 +493,28 @@
 				show_match.classList.remove('small');
 				hide_match.hidden = true;
 				show_match.hidden = false;
-			};
+			}
 
-			competition.API.showProfileCard = function (visible, match_idx) {
-				players
-					.slice(2 * match_idx, 2 * match_idx + 2)
-					.forEach(player => player.showProfileCard(visible));
-			};
+			const match_value = QueryString.get('match');
+			const is_match_locked = /^([01]|both)$/.test(match_value);
 
-			competition.API.setWinner = function (player_idx) {
-				const match_index = player_idx < 2 ? 0 : 1;
+			const competition = new Competition(players, {
+				setMatch: is_match_locked ? () => {} : setMatch,
+				showProfileCard: function (visible, match_idx) {
+					players
+						.slice(2 * match_idx, 2 * match_idx + 2)
+						.forEach(player => player.showProfileCard(visible));
+				},
+				setWinner: function (player_idx) {
+					const match_index = player_idx < 2 ? 0 : 1;
 
-				players
-					.slice(2 * match_index, 2 * match_index + 2)
-					.forEach(player => player.showLoserFrame());
+					players
+						.slice(2 * match_index, 2 * match_index + 2)
+						.forEach(player => player.showLoserFrame());
 
-				players[player_idx].playWinnerAnimation();
-			};
+					players[player_idx].playWinnerAnimation();
+				},
+			});
 
 			players.forEach((player, player_idx) => {
 				player.onScore = () => {
@@ -525,24 +528,15 @@
 				};
 			});
 
-			// layout starts in 2 matches view
-			competition.API.setMatch(null);
-
 			// expose API into window for debugging
 			window._NTC_API = competition.API;
 
-			const match_value = QueryString.get('match');
-
-			if (/^([01]|both)$/.test(match_value)) {
-				// show the requested view
-				competition.API.setMatch(
-					match_value == 'both' ? null : parseInt(match_value, 10)
-				);
-				// and then lock the view by disabling changes
-				competition.API.setMatch = () => {};
+			if (is_match_locked) {
+				// show the requested view (API.setMatch is locked to a no-op)
+				setMatch(match_value == 'both' ? null : parseInt(match_value, 10));
 			} else {
 				// Layout starts in 1 match view
-				competition.API.setMatch(0);
+				setMatch(0);
 			}
 		</script>
 	</body>

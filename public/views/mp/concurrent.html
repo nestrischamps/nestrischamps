@@ -256,66 +256,66 @@
 					});
 				});
 
-				const competition = new Competition(players);
+				const competition = new Competition(players, {
+					focusPlayer: player_idx => {
+						if (player_idx === null) {
+							players.forEach(player => {
+								player.dom.node.classList.remove('focus');
+								player.dom.node.style.transform = null;
+								player.dom.node.style.transformOrigin = null;
+								player.dom.node.style.zIndex = null;
+								player.dom.node.style.right = null;
+								player.dom.node.style.top = player._layout_data.top;
+								player.dom.node.style.left = player._layout_data.left;
 
-				competition.API.focusPlayer = player_idx => {
-					if (player_idx === null) {
-						players.forEach(player => {
+								player.setVolume(1);
+								player.panSounds(player._layout_data.stereo);
+							});
+							return;
+						}
+
+						const players_copy = [...players];
+						const focus_player = players_copy.splice(player_idx, 1)[0];
+
+						if (!focus_player) return;
+
+						// position focus player
+						focus_player.dom.node.classList.add('focus');
+						Object.assign(focus_player.dom.node.style, {
+							left: 0,
+							top: 0,
+							transform: null,
+							transformOrigin: null,
+							zIndex: 0,
+						});
+
+						focus_player.setVolume(1);
+						focus_player.panSounds(-0.8);
+
+						const scale = 0.41;
+						const top = 8;
+
+						const baseStyles = {
+							left: `10px`, // 118px for right 🤷
+							zIndex: 1,
+							transform: `scale(${scale})`,
+							transformOrigin: 'top left',
+						};
+
+						players_copy.forEach(player => {
 							player.dom.node.classList.remove('focus');
-							player.dom.node.style.transform = null;
-							player.dom.node.style.transformOrigin = null;
-							player.dom.node.style.zIndex = null;
-							player.dom.node.style.right = null;
-							player.dom.node.style.top = player._layout_data.top;
-							player.dom.node.style.left = player._layout_data.left;
-
-							player.setVolume(1);
-							player.panSounds(player._layout_data.stereo);
+							player.setVolume(0.25);
+							player.panSounds(1);
 						});
-						return;
-					}
 
-					const players_copy = [...players];
-					const focus_player = players_copy.splice(player_idx, 1)[0];
-
-					if (!focus_player) return;
-
-					// position focus player
-					focus_player.dom.node.classList.add('focus');
-					Object.assign(focus_player.dom.node.style, {
-						left: 0,
-						top: 0,
-						transform: null,
-						transformOrigin: null,
-						zIndex: 0,
-					});
-
-					focus_player.setVolume(1);
-					focus_player.panSounds(-0.8);
-
-					const scale = 0.41;
-					const top = 8;
-
-					const baseStyles = {
-						left: `10px`, // 118px for right 🤷
-						zIndex: 1,
-						transform: `scale(${scale})`,
-						transformOrigin: 'top left',
-					};
-
-					players_copy.forEach(player => {
-						player.dom.node.classList.remove('focus');
-						player.setVolume(0.25);
-						player.panSounds(1);
-					});
-
-					players_copy.forEach((player, pidx) => {
-						Object.assign(player.dom.node.style, {
-							...baseStyles,
-							top: `${top + pidx * player_height * scale}px`,
+						players_copy.forEach((player, pidx) => {
+							Object.assign(player.dom.node.style, {
+								...baseStyles,
+								top: `${top + pidx * player_height * scale}px`,
+							});
 						});
-					});
-				};
+					},
+				});
 
 				window._NTC_API = competition.API;
 			};

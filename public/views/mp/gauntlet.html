@@ -849,25 +849,23 @@
 				document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 			});
 
-			const competition = new Competition(players);
+			const competition = new Competition(players, {
+				setCurtainLogo: () => {},
+				showRunways: () => {
+					[...document.querySelectorAll('.runways')].forEach(elmt =>
+						elmt.classList.add('visible')
+					);
+				},
+				hideRunways: () => {
+					[...document.querySelectorAll('.runways')].forEach(elmt =>
+						elmt.classList.remove('visible')
+					);
+				},
+			});
 
 			// expose API into window for debugging
 			window._players = players;
 			window._NTC_API = competition.API;
-
-			window._NTC_API.setCurtainLogo = () => {};
-
-			window._NTC_API.showRunways = () => {
-				[...document.querySelectorAll('.runways')].forEach(elmt =>
-					elmt.classList.add('visible')
-				);
-			};
-
-			window._NTC_API.hideRunways = () => {
-				[...document.querySelectorAll('.runways')].forEach(elmt =>
-					elmt.classList.remove('visible')
-				);
-			};
 		</script>
 	</body>
 </html>

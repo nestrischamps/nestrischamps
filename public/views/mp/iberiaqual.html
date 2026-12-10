@@ -233,95 +233,95 @@
 							return player;
 						});
 
-					const competition = new Competition(players);
+					const competition = new Competition(players, {
+						focusPlayer: player_idx => {
+							if (player_idx === null) {
+								players.forEach(player => {
+									player.dom.node.classList.remove('focus');
+									player.dom.node.style.transform = null;
+									player.dom.node.style.transformOrigin = null;
+									player.dom.node.style.zIndex = null;
+									player.dom.node.style.top = null;
+									player.dom.node.style.right = null;
+									player.dom.node.style.left = player._layout_data.left;
+								});
+								return;
+							}
 
-					competition.API.focusPlayer = player_idx => {
-						if (player_idx === null) {
-							players.forEach(player => {
+							const players_copy = [...players];
+							const focus_player = players_copy.splice(player_idx, 1)[0];
+
+							// position focus player
+							if (focus_player) {
+								focus_player.dom.node.classList.add('focus');
+								Object.assign(focus_player.dom.node.style, {
+									left: null,
+									right: null,
+									top: null,
+									transform: null,
+									transformOrigin: null,
+									zIndex: 0,
+								});
+							}
+
+							const baseStyles = {
+								left: 'unset',
+								zIndex: 1,
+								transform: 'scale(0.5)',
+								transformOrigin: 'top right',
+								right: '50px',
+								top: '37px',
+							};
+
+							players_copy.forEach(player => {
 								player.dom.node.classList.remove('focus');
-								player.dom.node.style.transform = null;
-								player.dom.node.style.transformOrigin = null;
-								player.dom.node.style.zIndex = null;
-								player.dom.node.style.top = null;
-								player.dom.node.style.right = null;
-								player.dom.node.style.left = player._layout_data.left;
 							});
-							return;
-						}
 
-						const players_copy = [...players];
-						const focus_player = players_copy.splice(player_idx, 1)[0];
-
-						// position focus player
-						if (focus_player) {
-							focus_player.dom.node.classList.add('focus');
-							Object.assign(focus_player.dom.node.style, {
-								left: null,
-								right: null,
-								top: null,
-								transform: null,
-								transformOrigin: null,
-								zIndex: 0,
-							});
-						}
-
-						const baseStyles = {
-							left: 'unset',
-							zIndex: 1,
-							transform: 'scale(0.5)',
-							transformOrigin: 'top right',
-							right: '50px',
-							top: '37px',
-						};
-
-						players_copy.forEach(player => {
-							player.dom.node.classList.remove('focus');
-						});
-
-						// position remainding players
-						if (players_copy.length == 4) {
-							Object.assign(players_copy[0].dom.node.style, {
-								...baseStyles,
-								right: `${50 + player_width / 2}px`,
-							});
-							Object.assign(players_copy[1].dom.node.style, {
-								...baseStyles,
-							});
-							Object.assign(players_copy[2].dom.node.style, {
-								...baseStyles,
-								right: `${50 + player_width / 2}px`,
-								top: '538px',
-							});
-							Object.assign(players_copy[3].dom.node.style, {
-								...baseStyles,
-								top: '538px',
-							});
-						} else if (players_copy.length == 3) {
-							Object.assign(players_copy[0].dom.node.style, {
-								...baseStyles,
-								right: `${50 + player_width / 2}px`,
-							});
-							Object.assign(players_copy[1].dom.node.style, {
-								...baseStyles,
-							});
-							Object.assign(players_copy[2].dom.node.style, {
-								...baseStyles,
-								top: '538px',
-							});
-						} else if (players_copy.length == 2) {
-							Object.assign(players_copy[0].dom.node.style, {
-								...baseStyles,
-							});
-							Object.assign(players_copy[1].dom.node.style, {
-								...baseStyles,
-								top: '538px',
-							});
-						} else if (players_copy.length == 1) {
-							Object.assign(players_copy[0].dom.node.style, {
-								...baseStyles,
-							});
-						}
-					};
+							// position remainding players
+							if (players_copy.length == 4) {
+								Object.assign(players_copy[0].dom.node.style, {
+									...baseStyles,
+									right: `${50 + player_width / 2}px`,
+								});
+								Object.assign(players_copy[1].dom.node.style, {
+									...baseStyles,
+								});
+								Object.assign(players_copy[2].dom.node.style, {
+									...baseStyles,
+									right: `${50 + player_width / 2}px`,
+									top: '538px',
+								});
+								Object.assign(players_copy[3].dom.node.style, {
+									...baseStyles,
+									top: '538px',
+								});
+							} else if (players_copy.length == 3) {
+								Object.assign(players_copy[0].dom.node.style, {
+									...baseStyles,
+									right: `${50 + player_width / 2}px`,
+								});
+								Object.assign(players_copy[1].dom.node.style, {
+									...baseStyles,
+								});
+								Object.assign(players_copy[2].dom.node.style, {
+									...baseStyles,
+									top: '538px',
+								});
+							} else if (players_copy.length == 2) {
+								Object.assign(players_copy[0].dom.node.style, {
+									...baseStyles,
+								});
+								Object.assign(players_copy[1].dom.node.style, {
+									...baseStyles,
+									top: '538px',
+								});
+							} else if (players_copy.length == 1) {
+								Object.assign(players_copy[0].dom.node.style, {
+									...baseStyles,
+								});
+							}
+						},
+					});
 
 					window._NTC_API = competition.API;
 				};

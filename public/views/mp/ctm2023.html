@@ -261,33 +261,33 @@
 				return player;
 			});
 
-			const competition = new Competition(players);
-
 			// yuk, encapsulation down the toilet T_T
-			competition.API._repaintVictories = function (player_idx) {
-				const player = players[player_idx]; // direct access... not great
-				const victories = this.victories[player_idx];
-				const hearts = player.dom.hearts;
+			const competition = new Competition(players, {
+				_repaintVictories: function (player_idx) {
+					const player = players[player_idx]; // direct access... not great
+					const victories = this.victories[player_idx];
+					const hearts = player.dom.hearts;
 
-				if (!hearts || !hearts.childNodes) return;
+					if (!hearts || !hearts.childNodes) return;
 
-				// clear all the hearts
-				while (hearts.childNodes.length) {
-					hearts.removeChild(hearts.childNodes[0]);
-				}
-
-				// reset to specified value
-				for (let idx = 0; idx < this.first_to; idx++) {
-					const heart = document.createElement('div');
-					heart.innerHTML = '&nbsp;';
-
-					if (idx < victories) {
-						heart.classList.add('win');
+					// clear all the hearts
+					while (hearts.childNodes.length) {
+						hearts.removeChild(hearts.childNodes[0]);
 					}
 
-					hearts.prepend(heart);
-				}
-			};
+					// reset to specified value
+					for (let idx = 0; idx < this.first_to; idx++) {
+						const heart = document.createElement('div');
+						heart.innerHTML = '&nbsp;';
+
+						if (idx < victories) {
+							heart.classList.add('win');
+						}
+
+						hearts.prepend(heart);
+					}
+				},
+			});
 		</script>
 	</body>
 </html>
