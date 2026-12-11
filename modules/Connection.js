@@ -129,6 +129,8 @@ class Connection extends EventEmitter {
 	}
 
 	_onMessage(message, isBinary) {
+		this._onHeartBeat();
+
 		if (isBinary) {
 			// binary frames are always game frames
 			try {
@@ -165,9 +167,14 @@ class Connection extends EventEmitter {
 	}
 
 	_onHeartBeat() {
+		if (this._closed) return;
 		this.is_alive = true;
-		this.ping_to = clearTimeout(this.ping_to);
-		this.ping_to = setTimeout(this.ping, PING_INTERVAL);
+		if (this.ping_to?.refresh) {
+			this.ping_to.refresh();
+		} else {
+			this.ping_to = clearTimeout(this.ping_to);
+			this.ping_to = setTimeout(this.ping, PING_INTERVAL);
+		}
 	}
 
 	_onClose(code = 1000, reason = '') {
