@@ -1,0 +1,63 @@
+# Contributing
+
+Open issues and ideas are tracked on [GitHub Issues](https://github.com/nestrischamps/nestrischamps/issues). For larger changes or new layouts, ask on [Discord](https://discord.gg/Wzr4YdQWa4) before starting work.
+
+## Local Development
+
+Follow the [Self-Hosting Guide](./docs/self_hosting.md) to set up PostgreSQL, `.env`, and dependencies, then start the server:
+
+```bash
+npm install
+npm start
+```
+
+## Codebase Layout
+
+- `server.js` — Express and WebSocket server entry point
+- `routes/` — HTTP, OAuth, REST API, and WebSocket route handlers
+- `domains/` — room and session models (`Room`, `MatchRoom`, `PrivateRoom`, `Producer`, `User`, `Replay`, `ScoreService`)
+- `modules/` — configuration (`config.js`), server-side game tracking (`Game.js`), layout registry, middleware
+- `daos/` — PostgreSQL data access objects
+- `views/` — EJS templates (admin, renderers, replays, landing pages)
+- `public/producer/` — browser capture, OCR (CPU/WebGL/WebGPU), calibration, and EverDrive Web Serial capture
+- `public/emu/` — built-in Rustico WASM NES emulator
+- `public/views/` — OBS renderer layouts (`1p/`, `mp/`), `BaseGame.js`, `Player.js`, and StackRabbit worker assets (`stackrabbit/`)
+- `public/js/` — shared client/server frame codecs (`BinaryFrame.js`, `MemoryFrame.js`, `connection.js`)
+- `scripts/` — maintenance and event scripts (`update_stackrabbit.js`, `rerun.js`, `concat_games.js`)
+- `tests/` — Jest test suite
+
+## Tests, Linting, and Formatting
+
+Run the test suite and linters before opening a pull request:
+
+```bash
+npm test
+npm run lint
+```
+
+`npm run lint` runs both `npm run lint-be` (backend) and `npm run lint-fe` (`public/`).
+
+Formatting uses Prettier (configured in [.prettierrc.json](./.prettierrc.json)) and runs automatically via Husky on pre-commit. Note that `docs/` and `*.md` are listed in [.prettierignore](./.prettierignore).
+
+To verify or update the vendored StackRabbit WASM build:
+
+```bash
+npm run stackrabbit:check
+npm run stackrabbit:update
+```
+
+See [docs/stackrabbit.md](./docs/stackrabbit.md) for details.
+
+## Pull Request Conventions
+
+- Use conventional commit subjects (`feat(scope): ...`, `fix(scope): ...`, `docs: ...`).
+- Keep one concern per PR and avoid reformatting unrelated files.
+- Verify `npm test` and `npm run lint` pass locally.
+
+## Technical Reference
+
+- [BinaryFrame V5](./docs/binary_frame_v5.md) — direct memory frame format
+- [StackRabbit](./docs/stackrabbit.md) — WASM build and worker integration
+- [ArrayView](./docs/ArrayView.md) — seekable replay frame snapshots
+- [Admin APIs](./docs/admin_apis.md) — host RPC and match room APIs
+- [User APIs](./docs/user_apis.md) — player score APIs
