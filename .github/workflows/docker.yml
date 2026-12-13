@@ -2,6 +2,9 @@ name: Docker
 
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
 jobs:
   smoke-test:
     runs-on: ubuntu-latest
