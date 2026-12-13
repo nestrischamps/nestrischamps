@@ -59,8 +59,10 @@ All games captured in NTC are recorded by the server into a database, and can be
 - Games are recorded independently, so any 2 games can be replayed together in any match layout after the fact.
 
 ### Miscellaneous Features
-- Player webcam feeds via VDO.Ninja or WebRTC
+- Native player webcam support via VDO.Ninja and WebRTC
 - Many custom play mode layouts available (e.g. `teams`, `pairs`, `battleroyale`, `rushroyale`, etc.)
+- Detection (and cheeky rendering) of simul-tetris in matches
+- Computation and display of runway stats (i.e. max possible score achievable at different threshold levels - 19, 29, 39)
 
 
 
