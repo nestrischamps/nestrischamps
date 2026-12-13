@@ -62,7 +62,7 @@ cd docker
 docker compose up --build
 ```
 
-For an Ubuntu + systemd production example with PostgreSQL and TLS, see [setup/ec2_ubuntu/setup.sh](../setup/ec2_ubuntu/setup.sh).
+For an Ubuntu + systemd production example with PostgreSQL and TLS, see [setup/ec2_ubuntu/setup.sh](../setup/ec2_ubuntu/setup.sh). For a dedicated Raspberry Pi LAN tournament server, see [setup/local_rpi/readme.md](../setup/local_rpi/readme.md).
 
 ## Environment Variables
 
@@ -105,6 +105,8 @@ Used when `IS_PUBLIC_SERVER=true`:
 | `GOOGLE_AUTH_REDIRECT_URL` | `""` | Google OAuth callback URL |
 
 ### Local User Import (Event Mode)
+
+See [Local Event User Import](./event_users.md) for the Google Sheet format, CSV setup, and profile card QC steps.
 
 | Variable | Default | Description |
 | --- | --- | --- |
