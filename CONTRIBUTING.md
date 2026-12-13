@@ -4,12 +4,32 @@ Open issues and ideas are tracked on [GitHub Issues](https://github.com/nestrisc
 
 ## Local Development
 
-Follow the [Self-Hosting Guide](./docs/self_hosting.md) to set up PostgreSQL, `.env`, and dependencies, then start the server:
+The server listens on `http://localhost:5000` by default. Open `/auth`, click `Login as Player 1`, then open `/room/emu` or `/renderers` to test end-to-end.
+
+### Option 1: Native Node + Docker PostgreSQL
+
+If you prefer running Node directly without managing a local PostgreSQL install:
 
 ```bash
+docker compose up -d db
+cp .env.example .env
 npm install
-npm start
+npm run dev
 ```
+
+### Option 2: Full Docker (Live Reload)
+
+Run both PostgreSQL and the app in containers with file watching:
+
+```bash
+docker compose watch
+```
+
+Or build and run without live reload via `docker compose up --build`.
+
+### Option 3: Fully Native (Local PostgreSQL)
+
+Follow the Manual Setup steps in [docs/self_hosting.md](./docs/self_hosting.md), copy `.env.example` to `.env`, and run `npm run dev` (uses Node's built-in `--watch`).
 
 ## Codebase Layout
 
