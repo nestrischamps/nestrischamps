@@ -47,9 +47,11 @@ Details:
 - 720p and 1080p layouts implemented as vanilla web pages (HTML/CSS/JS)
 - Variety of 1-player layouts for single-player streaming from home
 - Variety of 1v1 competition layouts - good for matches being managed and broadcast by a game host, and also good for in-person events
-- Variety of multi-player layouts for 2v2, 3v3, and 4v4 matches, as well as other combinations and game modes (e.g. `rushroyale`)
+- Variety of multi-player layouts for 2v2, 3v3, and 4v4 matches, as well as custom play mode layouts (`teams`, `pairs`, `boss`, `battleroyale`, `rushroyale`, etc.)
 - Includes Invisible Tetris rendering, so an audience can see on stream what a player keeps in their head as they play.
-- Lots of real-time stats including score and Tetris differentials, Tetris rate (TRT), pace, runways, droughts, and DAS.
+- Lots of real-time stats including score and Tetris differentials, Tetris rate (TRT), pace, droughts, and DAS.
+- Computation and display of runway stats (max possible score achievable at threshold levels 19, 29, and 39)
+- Detection (and cheeky rendering) of simul-tetris in matches
 - [StackRabbit](./docs/stackrabbit.md) integration to show live move recommendations and move ratings.
 
 ### Game Replays
@@ -58,11 +60,17 @@ All games captured in NTC are recorded by the server into a database, and can be
 - A game can be replayed in any layout later on, so even if a player live-streamed in a simple layout, they can later replay that game in a stats-rich layout to see more details and StackRabbit recommendations for each move.
 - Games are recorded independently, so any 2 games can be replayed together in any match layout after the fact.
 
-### Miscellaneous Features
+### Broadcast & Event Tooling
 - Native player webcam support via VDO.Ninja and WebRTC
-- Many custom play mode layouts available (e.g. `teams`, `pairs`, `battleroyale`, `rushroyale`, etc.)
-- Detection (and cheeky rendering) of simul-tetris in matches
-- Computation and display of runway stats (i.e. max possible score achievable at different threshold levels - 19, 29, 39)
+- Player profile cards (`/view/profile_card/:login` showing country, play style, controller, PB, and rival)
+- Frame buffering (`buffer_time`) to smooth out jittery network connections, plus synchronized game starts in modes like `rushroyale`
+- Tournament host utilities: Lock After Top-Out (to ignore practice games between match games), local CSV player import for LAN events, and standalone overlay tools (timers, cycling footers, camera grids)
+- Audio and accessibility options: configurable Tetris flash styles (including no-flash and fade for light sensitivity), optional Tetris sound effects, Twitch chat TTS, and a speech-synthesis commentary bot (`combot`)
+
+### Player Stats, Accounts & APIs
+- Score history, personal bests, and progress tracking backed by the server database
+- OAuth-only login via Twitch, Discord, and Google with account linking on `nestrischamps.io` — NESTrisChamps stores no passwords by design; private and LAN servers use local accounts with no OAuth required
+- HTTP and RPC APIs ([User APIs](./docs/user_apis.md), [Admin APIs](./docs/admin_apis.md)) for bots, bracket automation, and external tools
 
 
 
