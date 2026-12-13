@@ -22,7 +22,11 @@ import {
 	RETRON_HD_CONFIG,
 } from '../constants.js';
 import loadPalettes from '../palettes.js';
-import { getFieldCoordinates, getCaptureCoordinates } from '../calibration.js';
+import {
+	getFieldCoordinates,
+	getCaptureCoordinates,
+	analyzeScoreFromVideo,
+} from '../calibration.js';
 import {
 	SERIAL_DEVICE_PROFILES,
 	getSerialPort,
@@ -1184,26 +1188,45 @@ export class NTC_Producer_Wizard extends NtcComponent {
 		const game_type = CONFIGS[rom_type].game_type;
 
 		if (this.#mode === 'single') {
+			const tasks = this.#getTasks(rom_type, tetris_ui_in_video_xywh);
+			let brightness = 1;
+
+			if (device_id !== 'window') {
+				const analysis = analyzeScoreFromVideo(video, tasks.score?.crop);
+				brightness = analysis?.recommendedBrightness ?? 1.05;
+			}
+
 			Object.assign(config, getDefaultOcrConfig(), {
 				game_type,
 				palette: palette_selector.value,
-				brightness: device_id === 'window' ? 1 : 1.75,
-				tasks: this.#getTasks(rom_type, tetris_ui_in_video_xywh),
+				brightness,
+				tasks,
 			});
 		} else if (this.#mode === 'multiviewer') {
-			config.players = this.#getMultiviewerOffsets().map(({ x, y }) => {
+			let p0Brightness = 1.05;
+
+			config.players = this.#getMultiviewerOffsets().map(({ x, y }, idx) => {
 				const ui_xywh = [...tetris_ui_in_video_xywh];
 
 				// add the offset to derive the placements in each of the 4 quadrants
 				ui_xywh[0] += x;
 				ui_xywh[1] += y;
 
+				const tasks = this.#getTasks(rom_type, ui_xywh);
+				const detected = analyzeScoreFromVideo(
+					video,
+					tasks.score?.crop
+				)?.recommendedBrightness;
+
+				if (idx === 0 && detected != null) {
+					p0Brightness = detected;
+				}
+
 				const playerConfig = Object.assign(getDefaultOcrConfig(), {
 					game_type,
 					palette: palette_selector.value,
-					brightness: 1.05,
-					contrast: 1.05,
-					tasks: this.#getTasks(rom_type, ui_xywh),
+					brightness: detected ?? p0Brightness,
+					tasks,
 				});
 
 				delete playerConfig.use_worker_for_interval;
@@ -1298,8 +1321,15 @@ export class NTC_Producer_Wizard extends NtcComponent {
 					retron_definitions[name] // retron-specific crop values
 				);
 			});
+
+			if (video?.videoWidth > 0) {
+				const analysis = analyzeScoreFromVideo(video, config.tasks.score?.crop);
+				config.brightness = analysis?.recommendedBrightness ?? 1;
+			}
 		} else if (this.#mode === 'multiviewer') {
-			config.players = this.#getMultiviewerOffsets().map(({ x, y }) => {
+			let p0Brightness = 1;
+
+			config.players = this.#getMultiviewerOffsets().map(({ x, y }, idx) => {
 				const playerConfig = Object.assign(getDefaultOcrConfig(), {
 					game_type,
 					palette: rom_id === 'minimal' ? 'retron1hd' : '',
@@ -1323,6 +1353,19 @@ export class NTC_Producer_Wizard extends NtcComponent {
 					playerConfig.tasks[name].crop.x += x;
 					playerConfig.tasks[name].crop.y += y;
 				});
+
+				if (video?.videoWidth > 0) {
+					const detected = analyzeScoreFromVideo(
+						video,
+						playerConfig.tasks.score?.crop
+					)?.recommendedBrightness;
+
+					if (idx === 0 && detected != null) {
+						p0Brightness = detected;
+					}
+
+					playerConfig.brightness = detected ?? p0Brightness;
+				}
 
 				return playerConfig;
 			});

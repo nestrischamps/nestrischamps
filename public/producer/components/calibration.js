@@ -4,6 +4,12 @@ import './camera.js';
 import { NtcComponent } from './NtcComponent.js';
 import { html } from '../StringUtils.js';
 import { REFERENCE_LOCATIONS, TASK_RESIZE } from '../constants.js';
+import {
+	analyzeScoreFromVideo,
+	getBrightnessAssessment,
+} from '../calibration.js';
+
+const SIGNAL_CHECK_INTERVAL_MS = 2500;
 
 const MARKUP = html`
 	<div id="calibration" class="">
@@ -69,8 +75,17 @@ const MARKUP = html`
 								step="0.05"
 								value="1"
 							/>
-							<span>1</span> <a href="#">Reset</a>
+							<span>1</span> <a href="#" class="auto">Auto</a>
+							<a href="#" class="reset">Reset</a>
+							<a
+								href="https://github.com/nestrischamps/nestrischamps/blob/main/docs/ocr_signal_and_brightness.md"
+								target="_blank"
+								rel="noopener"
+								title="Why Brightness matters (passive Y-splitters vs active splitters)"
+								>?</a
+							>
 						</div>
+						<p id="brightness_hint" class="is-hidden"></p>
 						<div class="field contrast">
 							Contrast:
 							<input
@@ -128,6 +143,16 @@ cssOverride.replaceSync(`
 		width: 100%;
 		max-width: 1920px;
 	}
+
+	.field.brightness a {
+		margin-left: 0.4em;
+	}
+
+	#brightness_hint {
+		color: #946c00;
+		font-size: 0.85em;
+		margin: -0.25rem 0 0.5rem;
+	}
 `);
 
 const ATTRIBUTES = {
@@ -157,6 +182,7 @@ export class NTC_Producer_Calibration extends NtcComponent {
 	#domrefs;
 	#observer;
 	#video;
+	#lastSignalCheck = 0;
 
 	static get observedAttributes() {
 		return Object.values(ATTRIBUTES).map(v => v.name);
@@ -188,7 +214,9 @@ export class NTC_Producer_Calibration extends NtcComponent {
 
 			brightness_slider: this.shadow.querySelector('.field.brightness input'),
 			brightness_value: this.shadow.querySelector('.field.brightness span'),
-			brightness_reset: this.shadow.querySelector('.field.brightness a'),
+			brightness_auto: this.shadow.querySelector('.field.brightness a.auto'),
+			brightness_reset: this.shadow.querySelector('.field.brightness a.reset'),
+			brightness_hint: this.shadow.getElementById('brightness_hint'),
 
 			contrast_slider: this.shadow.querySelector('.field.contrast input'),
 			contrast_value: this.shadow.querySelector('.field.contrast span'),
@@ -198,6 +226,10 @@ export class NTC_Producer_Calibration extends NtcComponent {
 		this.#domrefs.brightness_slider.addEventListener(
 			'change',
 			this.#onBrightnessChange
+		);
+		this.#domrefs.brightness_auto.addEventListener(
+			'click',
+			this.#onBrightnessAuto
 		);
 		this.#domrefs.brightness_reset.addEventListener(
 			'click',
@@ -284,6 +316,7 @@ export class NTC_Producer_Calibration extends NtcComponent {
 		entries.forEach(entry => {
 			if (entry.isIntersecting) {
 				this.ocr.config.show_capture_ui = true;
+				this.#updateBrightnessHint(true);
 			} else {
 				this.ocr.config.show_capture_ui = false;
 			}
@@ -307,6 +340,34 @@ export class NTC_Producer_Calibration extends NtcComponent {
 		);
 	}
 
+	#updateBrightnessHint(force = false) {
+		if (!this.ocr?.config?.show_capture_ui || !this.#video) return;
+
+		const now = Date.now();
+		if (!force && now - this.#lastSignalCheck < SIGNAL_CHECK_INTERVAL_MS)
+			return;
+		this.#lastSignalCheck = now;
+
+		const analysis = analyzeScoreFromVideo(
+			this.#video,
+			this.ocr.config.tasks?.score?.crop
+		);
+		const { message } = getBrightnessAssessment(
+			analysis,
+			this.ocr.config.brightness,
+			this.ocr.config.contrast
+		);
+		const { brightness_hint } = this.#domrefs;
+
+		if (message) {
+			brightness_hint.textContent = message;
+			brightness_hint.classList.remove('is-hidden');
+		} else {
+			brightness_hint.textContent = '';
+			brightness_hint.classList.add('is-hidden');
+		}
+	}
+
 	#onBrightnessChange = () => {
 		const { brightness_slider, brightness_value } = this.#domrefs;
 
@@ -315,6 +376,30 @@ export class NTC_Producer_Calibration extends NtcComponent {
 
 		this.ocr.config.brightness = value;
 		this.ocr.config.save();
+		this.#updateBrightnessHint(true);
+	};
+
+	#onBrightnessAuto = evt => {
+		evt.preventDefault();
+		evt.stopPropagation();
+
+		const { brightness_slider, brightness_hint } = this.#domrefs;
+		const analysis = analyzeScoreFromVideo(
+			this.#video,
+			this.ocr?.config?.tasks?.score?.crop
+		);
+
+		if (analysis?.recommendedBrightness != null) {
+			brightness_slider.value = analysis.recommendedBrightness;
+			this.#onBrightnessChange();
+		} else {
+			brightness_hint.textContent =
+				'Could not detect white score digits — start a game and align the score box, then click Auto.';
+			brightness_hint.classList.remove('is-hidden');
+			this.#lastSignalCheck = Date.now() + 1500;
+		}
+
+		brightness_slider.focus();
 	};
 
 	#onBrightnessReset = evt => {
@@ -339,6 +424,7 @@ export class NTC_Producer_Calibration extends NtcComponent {
 
 		this.ocr.config.contrast = value;
 		this.ocr.config.save();
+		this.#updateBrightnessHint(true);
 	};
 
 	#onContrastReset = evt => {
@@ -559,6 +645,7 @@ export class NTC_Producer_Calibration extends NtcComponent {
 			this.#video = frame.video;
 			this.#updateAvailableFrameRates();
 		}
+		this.#updateBrightnessHint(false);
 	};
 
 	#handleFrame = event => {

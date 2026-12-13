@@ -1,3 +1,5 @@
+import { luma } from './image_tools.js';
+
 export function flood(
 	img_data,
 	[startX, startY],
@@ -135,4 +137,138 @@ export function getCaptureCoordinates(
 		scaleX * reference_size[0],
 		scaleY * reference_size[1],
 	];
+}
+
+const TARGET_WHITE_LUMA = 235;
+let scoreSampleCanvas = null;
+let scoreSampleCtx = null;
+
+function percentileFromHistogram(hist, total, p) {
+	const threshold = Math.ceil(total * p);
+	let cumulative = 0;
+
+	for (let i = 0; i < 256; i++) {
+		cumulative += hist[i];
+		if (cumulative >= threshold) {
+			return i;
+		}
+	}
+
+	return 255;
+}
+
+export function analyzeScoreRegion(imgData) {
+	if (!imgData?.data || !imgData.width || !imgData.height) {
+		return { blackLevel: 0, whiteLevel: 0, recommendedBrightness: null };
+	}
+
+	const totalPixels = imgData.width * imgData.height;
+	const data = imgData.data;
+	const hist = new Uint32Array(256);
+
+	for (let i = 0; i < totalPixels; i++) {
+		const offset = i << 2;
+		const y = Math.min(
+			255,
+			Math.max(
+				0,
+				Math.round(luma(data[offset], data[offset + 1], data[offset + 2]))
+			)
+		);
+		hist[y]++;
+	}
+
+	const blackLevel = percentileFromHistogram(hist, totalPixels, 0.15);
+	const whiteLevel = percentileFromHistogram(hist, totalPixels, 0.95);
+
+	if (whiteLevel < 40 || whiteLevel - blackLevel < 25) {
+		return { blackLevel, whiteLevel, recommendedBrightness: null };
+	}
+
+	const rawGain = TARGET_WHITE_LUMA / whiteLevel;
+	const rounded = Math.round(rawGain * 20) / 20;
+	const recommendedBrightness = Math.min(2.5, Math.max(1, rounded));
+
+	return { blackLevel, whiteLevel, recommendedBrightness };
+}
+
+export function getBrightnessAssessment(
+	analysis,
+	brightness = 1,
+	contrast = 1
+) {
+	if (!analysis || analysis.recommendedBrightness === null) {
+		return { status: 'unknown', message: null };
+	}
+
+	const contrasted = ((analysis.whiteLevel / 255 - 0.5) * contrast + 0.5) * 255;
+	const effectiveWhite = contrasted * brightness;
+
+	if (
+		analysis.whiteLevel >= 195 &&
+		brightness >= 1.25 &&
+		effectiveWhite >= 275
+	) {
+		return {
+			status: 'too_bright',
+			message: `Signal is already bright — Brightness looks too high and may clip colors (suggested: ${analysis.recommendedBrightness.toFixed(2)}).`,
+		};
+	}
+
+	if (effectiveWhite < 185) {
+		return {
+			status: 'too_dark',
+			message: `Capture looks dark — try raising Brightness (suggested: ${analysis.recommendedBrightness.toFixed(2)}).`,
+		};
+	}
+
+	if (analysis.blackLevel >= 35 && contrast <= 1.05) {
+		return {
+			status: 'washed_out',
+			message: `Black level looks elevated (${analysis.blackLevel}) — try increasing Contrast slightly or check capture card color range.`,
+		};
+	}
+
+	return { status: 'ok', message: null };
+}
+
+export function analyzeScoreFromVideo(video, crop) {
+	if (typeof document === 'undefined' || !video || !crop) {
+		return null;
+	}
+
+	const srcW = video.videoWidth || video.width || 0;
+	const srcH = video.videoHeight || video.height || 0;
+
+	if (!srcW || !srcH || crop.w <= 0 || crop.h <= 0) {
+		return null;
+	}
+
+	const sx = Math.max(0, Math.floor(crop.x));
+	const sy = Math.max(0, Math.floor(crop.y));
+	const sw = Math.min(srcW - sx, Math.round(crop.w));
+	const sh = Math.min(srcH - sy, Math.round(crop.h));
+
+	if (sw <= 0 || sh <= 0) {
+		return null;
+	}
+
+	if (!scoreSampleCanvas) {
+		scoreSampleCanvas = document.createElement('canvas');
+		scoreSampleCtx = scoreSampleCanvas.getContext('2d', {
+			alpha: false,
+			willReadFrequently: true,
+		});
+		scoreSampleCtx.imageSmoothingEnabled = false;
+	}
+
+	if (scoreSampleCanvas.width !== sw || scoreSampleCanvas.height !== sh) {
+		scoreSampleCanvas.width = sw;
+		scoreSampleCanvas.height = sh;
+		scoreSampleCtx.imageSmoothingEnabled = false;
+	}
+	scoreSampleCtx.filter = 'none';
+	scoreSampleCtx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
+
+	return analyzeScoreRegion(scoreSampleCtx.getImageData(0, 0, sw, sh));
 }
