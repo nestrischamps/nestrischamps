@@ -78,7 +78,7 @@ docker compose up --build
 
 Then open `http://localhost:5000/auth`.
 
-- For live-reloading development in Docker, run `docker compose watch`.
+- For live-reloading development in Docker, run `docker compose up --build --watch`.
 - To run only PostgreSQL in Docker while running Node locally, run `docker compose up -d db`.
 - To enable HTTPS inside the container (needed for non-localhost LAN capture/webcam clients), mount a certificate directory to `/certs:ro` and set `TLS_CERT` and `TLS_KEY` in [compose.yml](../compose.yml).
 

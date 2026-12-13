@@ -19,7 +19,14 @@ CMD ["node", "--watch", "-r", "dotenv/config", "server.js"]
 FROM base AS prod
 ENV NODE_ENV=production
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
-COPY --chown=node:node . .
+COPY --chown=node:node package.json server.js ./
+COPY --chown=node:node daos ./daos
+COPY --chown=node:node domains ./domains
+COPY --chown=node:node modules ./modules
+COPY --chown=node:node public ./public
+COPY --chown=node:node routes ./routes
+COPY --chown=node:node scripts ./scripts
+COPY --chown=node:node views ./views
 RUN mkdir -p /app/games && chown node:node /app/games
 USER node
 EXPOSE 5000

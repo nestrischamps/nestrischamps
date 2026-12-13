@@ -10,7 +10,6 @@ node_modules
 games
 logs
 /docs
-/tests
 /setup
 /*.md
 /*.csv

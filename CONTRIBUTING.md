@@ -22,7 +22,7 @@ npm run dev
 Run both PostgreSQL and the app in containers with file watching:
 
 ```bash
-docker compose watch
+docker compose up --build --watch
 ```
 
 Or build and run without live reload via `docker compose up --build`.

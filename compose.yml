@@ -10,7 +10,7 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./setup/db.sql:/docker-entrypoint-initdb.d/01-db.sql:ro
     ports:
-      - '${POSTGRES_PORT:-5432}:5432'
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
     healthcheck:
       test:
         [
@@ -22,6 +22,7 @@ services:
       retries: 10
 
   nc:
+    init: true
     build:
       context: .
       target: ${DOCKER_TARGET:-prod}

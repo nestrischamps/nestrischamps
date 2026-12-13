@@ -17,6 +17,9 @@ jobs:
       - name: Build dev target
         run: docker build --target dev -t nestrischamps:dev .
 
+      - name: Run tests in dev container
+        run: docker run --rm nestrischamps:dev npm test
+
       - name: Start stack with Compose
         run: docker compose up -d --build
 
