@@ -1,0 +1,76 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nestrischamps}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nestrischamps}
+      POSTGRES_DB: ${POSTGRES_DB:-nestrischamps}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./setup/db.sql:/docker-entrypoint-initdb.d/01-db.sql:ro
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U ${POSTGRES_USER:-nestrischamps} -d ${POSTGRES_DB:-nestrischamps}',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  nc:
+    build:
+      context: .
+      target: ${DOCKER_TARGET:-prod}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-nestrischamps}:${POSTGRES_PASSWORD:-nestrischamps}@db:5432/${POSTGRES_DB:-nestrischamps}?sslmode=disable
+      SESSION_SECRET: ${SESSION_SECRET:-dev-session-secret-change-me}
+      IS_PUBLIC_SERVER: ${IS_PUBLIC_SERVER:-false}
+      FF_SAVE_GAME_FRAMES: ${FF_SAVE_GAME_FRAMES:-1}
+      PORT: 5000
+      # Optional HTTPS inside container (mount certs below):
+      # TLS_CERT: /certs/cert.pem
+      # TLS_KEY: /certs/key.pem
+    volumes:
+      - games:/app/games
+      # - ./certs:/certs:ro
+    ports:
+      - '${PORT:-5000}:5000'
+    develop:
+      watch:
+        - action: sync
+          path: ./public
+          target: /app/public
+        - action: sync+restart
+          path: ./views
+          target: /app/views
+        - action: sync+restart
+          path: ./routes
+          target: /app/routes
+        - action: sync+restart
+          path: ./modules
+          target: /app/modules
+        - action: sync+restart
+          path: ./domains
+          target: /app/domains
+        - action: sync+restart
+          path: ./daos
+          target: /app/daos
+        - action: sync+restart
+          path: ./server.js
+          target: /app/server.js
+        - action: rebuild
+          path: ./package.json
+        - action: rebuild
+          path: ./package-lock.json
+
+volumes:
+  pgdata:
+  games:
