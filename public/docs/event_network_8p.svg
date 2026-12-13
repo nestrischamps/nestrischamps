@@ -1,0 +1,227 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="656" viewBox="0 0 1060 656" role="img" aria-label="8-player dual-stream tournament network topology">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .title { font-size: 20px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 13px; fill: #475569; }
+      .legend-text { font-size: 11.5px; font-weight: 500; fill: #334155; }
+      .box-title { font-size: 13px; font-weight: 700; fill: #0f172a; }
+      .box-sub { font-size: 11px; fill: #475569; }
+      .code-text { font-size: 10px; font-weight: 600; fill: #1e293b; }
+      .pill-blue { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; fill: #1d4ed8; }
+      .pill-purple { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; fill: #6d28d9; }
+      .edge-label { font-size: 10px; font-weight: 600; }
+      .halo-blue { stroke: #f8fbff; stroke-width: 5px; stroke-linejoin: round; paint-order: stroke; }
+      .halo-purple { stroke: #faf8ff; stroke-width: 5px; stroke-linejoin: round; paint-order: stroke; }
+      .halo-white { stroke: #ffffff; stroke-width: 5px; stroke-linejoin: round; paint-order: stroke; }
+    </style>
+
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#64748b"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#d97706"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas Background -->
+  <rect x="0.5" y="0.5" width="1059" height="655" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+
+  <!-- Header & Legend -->
+  <g id="header">
+    <text x="28" y="38" class="sans title">8-Player Dual-Stream Topology</text>
+    <text x="28" y="58" class="sans subtitle">One shared server drives two independent rooms behind a router and gigabit switch</text>
+
+    <rect x="572" y="20" width="460" height="36" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+    <line x1="590" y1="38" x2="614" y2="38" stroke="#64748b" stroke-width="2" stroke-dasharray="5 3"/>
+    <text x="621" y="42" class="sans legend-text">Uplink</text>
+
+    <line x1="676" y1="38" x2="700" y2="38" stroke="#2563eb" stroke-width="2.5"/>
+    <text x="707" y="42" class="sans legend-text">Ethernet LAN</text>
+
+    <line x1="798" y1="38" x2="822" y2="38" stroke="#059669" stroke-width="2"/>
+    <text x="829" y="42" class="sans legend-text">HDMI Video</text>
+
+    <line x1="910" y1="38" x2="934" y2="38" stroke="#d97706" stroke-width="2"/>
+    <text x="941" y="42" class="sans legend-text">USB (Devices)</text>
+  </g>
+
+  <!-- Top Tier: Shared Network Core -->
+  <g id="network-core">
+    <rect x="28" y="84" width="196" height="62" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="126" y="109" text-anchor="middle" class="sans box-title">Venue Internet</text>
+    <text x="126" y="129" text-anchor="middle" class="sans box-sub">Ethernet drop or Wi-Fi</text>
+
+    <line x1="224" y1="115" x2="290" y2="115" stroke="#64748b" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrow-slate)"/>
+    <text x="257" y="106" text-anchor="middle" class="sans edge-label halo-white" fill="#475569">Uplink</text>
+
+    <rect x="294" y="84" width="202" height="62" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+    <text x="395" y="109" text-anchor="middle" class="sans box-title">Private Router</text>
+    <text x="395" y="129" text-anchor="middle" class="sans box-sub">Isolated LAN · DHCP · Wi-Fi off</text>
+
+    <line x1="496" y1="115" x2="564" y2="115" stroke="#2563eb" stroke-width="2.5"/>
+
+    <rect x="564" y="84" width="206" height="62" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+    <text x="667" y="109" text-anchor="middle" class="sans box-title">Gigabit Switch</text>
+    <text x="667" y="129" text-anchor="middle" class="sans box-sub">Unmanaged · 8+ LAN ports</text>
+
+    <line x1="770" y1="115" x2="834" y2="115" stroke="#2563eb" stroke-width="2.5"/>
+
+    <rect x="834" y="84" width="198" height="62" rx="10" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.5"/>
+    <text x="933" y="108" text-anchor="middle" class="sans box-title">NESTrisChamps Server</text>
+    <text x="933" y="127" text-anchor="middle" class="sans box-sub">Shared Raspberry Pi (2 rooms)</text>
+  </g>
+
+  <!-- Switch Trunk to Both Streams -->
+  <g id="switch-trunk">
+    <path d="M 667 146 L 667 174" fill="none" stroke="#2563eb" stroke-width="2.5"/>
+    <path d="M 279 244 L 279 174 L 793 174 L 793 244" fill="none" stroke="#2563eb" stroke-width="2.5"/>
+    <circle cx="667" cy="174" r="4" fill="#2563eb"/>
+  </g>
+
+  <!-- Stream 1 Container (Room: player1) -->
+  <g id="stream-1">
+    <rect x="28" y="212" width="490" height="416" rx="12" fill="#f8fbff" stroke="#93c5fd" stroke-width="1.5" stroke-dasharray="7 4"/>
+    <rect x="44" y="199" width="212" height="26" rx="13" fill="#dbeafe" stroke="#93c5fd"/>
+    <text x="150" y="216" text-anchor="middle" class="sans pill-blue">STREAM 1 · ROOM: player1</text>
+
+    <!-- Stream 1 Internal LAN Bus -->
+    <path d="M 122 268 L 122 244 L 430 244 L 430 268" fill="none" stroke="#2563eb" stroke-width="2.5"/>
+    <line x1="279" y1="244" x2="279" y2="268" stroke="#2563eb" stroke-width="2.5"/>
+    <circle cx="279" cy="244" r="4" fill="#2563eb"/>
+
+    <!-- Broadcast PC 1 -->
+    <rect x="44" y="268" width="156" height="136" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/>
+    <text x="122" y="292" text-anchor="middle" class="sans box-title">Broadcast PC 1</text>
+    <text x="122" y="312" text-anchor="middle" class="sans box-sub">OBS Studio (1080p)</text>
+    <rect x="49" y="320" width="146" height="20" rx="4" fill="#ffffff" stroke="#a7f3d0"/>
+    <text x="122" y="334" text-anchor="middle" class="mono code-text">/view/ctwc23/PLAYER1</text>
+    <text x="122" y="362" text-anchor="middle" class="sans box-sub">Admin browser</text>
+    <rect x="49" y="370" width="146" height="20" rx="4" fill="#ffffff" stroke="#a7f3d0"/>
+    <text x="122" y="384" text-anchor="middle" class="mono code-text">/room/admin (player1)</text>
+
+    <!-- Commentator Laptop 1 -->
+    <rect x="212" y="268" width="134" height="114" rx="10" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="279" y="292" text-anchor="middle" class="sans box-title">Commentator 1</text>
+    <text x="279" y="312" text-anchor="middle" class="sans box-sub">Wired view laptop</text>
+    <rect x="220" y="322" width="118" height="34" rx="4" fill="#f1f5f9" stroke="#e2e8f0"/>
+    <text x="279" y="336" text-anchor="middle" class="mono code-text">/view/ctwc23/</text>
+    <text x="279" y="350" text-anchor="middle" class="mono code-text">PLAYER1</text>
+
+    <!-- Capture PC 1 -->
+    <rect x="358" y="268" width="144" height="114" rx="10" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.5"/>
+    <text x="430" y="292" text-anchor="middle" class="sans box-title">Capture PC 1</text>
+    <text x="430" y="311" text-anchor="middle" class="sans box-sub">Players 1–4</text>
+    <text x="430" y="327" text-anchor="middle" class="sans box-sub">2x2 Multiviewer</text>
+    <rect x="366" y="338" width="128" height="32" rx="4" fill="#fef3c7" stroke="#fcd34d"/>
+    <text x="430" y="352" text-anchor="middle" class="mono code-text">/room/u/player1/</text>
+    <text x="430" y="365" text-anchor="middle" class="mono code-text">producer</text>
+
+    <!-- Projection Display 1 -->
+    <line x1="98" y1="404" x2="98" y2="458" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
+    <text x="98" y="436" text-anchor="middle" class="sans edge-label halo-blue" fill="#047857">HDMI</text>
+    <rect x="44" y="462" width="140" height="58" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="114" y="486" text-anchor="middle" class="sans box-title" font-size="12px">Projection Display 1</text>
+    <text x="114" y="505" text-anchor="middle" class="sans box-sub">Stream 1 venue screen</text>
+
+    <!-- Cameras 1 -> Broadcast PC 1 -->
+    <path d="M 265 462 L 265 432 L 166 432 L 166 408" fill="none" stroke="#d97706" stroke-width="2" marker-end="url(#arrow-amber)"/>
+    <text x="218" y="427" text-anchor="middle" class="sans edge-label halo-blue" fill="#b45309">USB / HDMI</text>
+    <rect x="196" y="462" width="138" height="58" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="265" y="486" text-anchor="middle" class="sans box-title" font-size="12px">Cameras 1</text>
+    <text x="265" y="505" text-anchor="middle" class="sans box-sub">Match · Crowd · Desk</text>
+
+    <!-- Multiviewer 1 -> Capture PC 1 -->
+    <line x1="430" y1="430" x2="430" y2="386" stroke="#d97706" stroke-width="2" marker-end="url(#arrow-amber)"/>
+    <text x="430" y="411" text-anchor="middle" class="sans edge-label halo-blue" fill="#b45309">USB (Capture)</text>
+    <rect x="358" y="430" width="144" height="46" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="430" y="450" text-anchor="middle" class="sans box-title" font-size="12px">4x1 Multiviewer</text>
+    <text x="430" y="466" text-anchor="middle" class="sans box-sub">2x2 HDMI combiner</text>
+
+    <!-- Players 1-4 -> Multiviewer 1 -->
+    <line x1="430" y1="514" x2="430" y2="480" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
+    <text x="430" y="500" text-anchor="middle" class="sans edge-label halo-blue" fill="#047857">4x HDMI</text>
+    <rect x="358" y="514" width="144" height="46" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="430" y="534" text-anchor="middle" class="sans box-title" font-size="12px">Players 1–4 (NES)</text>
+    <text x="430" y="550" text-anchor="middle" class="sans box-sub">Via AV2HDMI boxes</text>
+
+    <!-- Stream 1 Summary Footer -->
+    <rect x="44" y="578" width="458" height="32" rx="6" fill="#eff6ff" stroke="#bfdbfe"/>
+    <text x="273" y="598" text-anchor="middle" class="mono code-text">Login: player1  ·  Secret: PLAYER1  ·  Matches: Stream 1</text>
+  </g>
+
+  <!-- Stream 2 Container (Room: player2) -->
+  <g id="stream-2">
+    <rect x="542" y="212" width="490" height="416" rx="12" fill="#faf8ff" stroke="#c4b5fd" stroke-width="1.5" stroke-dasharray="7 4"/>
+    <rect x="558" y="199" width="212" height="26" rx="13" fill="#ede9fe" stroke="#c4b5fd"/>
+    <text x="664" y="216" text-anchor="middle" class="sans pill-purple">STREAM 2 · ROOM: player2</text>
+
+    <!-- Stream 2 Internal LAN Bus -->
+    <path d="M 636 268 L 636 244 L 944 244 L 944 268" fill="none" stroke="#2563eb" stroke-width="2.5"/>
+    <line x1="793" y1="244" x2="793" y2="268" stroke="#2563eb" stroke-width="2.5"/>
+    <circle cx="793" cy="244" r="4" fill="#2563eb"/>
+
+    <!-- Broadcast PC 2 -->
+    <rect x="558" y="268" width="156" height="136" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/>
+    <text x="636" y="292" text-anchor="middle" class="sans box-title">Broadcast PC 2</text>
+    <text x="636" y="312" text-anchor="middle" class="sans box-sub">OBS Studio (1080p)</text>
+    <rect x="563" y="320" width="146" height="20" rx="4" fill="#ffffff" stroke="#a7f3d0"/>
+    <text x="636" y="334" text-anchor="middle" class="mono code-text">/view/ctwc23/PLAYER2</text>
+    <text x="636" y="362" text-anchor="middle" class="sans box-sub">Admin browser</text>
+    <rect x="563" y="370" width="146" height="20" rx="4" fill="#ffffff" stroke="#a7f3d0"/>
+    <text x="636" y="384" text-anchor="middle" class="mono code-text">/room/admin (player2)</text>
+
+    <!-- Commentator Laptop 2 -->
+    <rect x="726" y="268" width="134" height="114" rx="10" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="793" y="292" text-anchor="middle" class="sans box-title">Commentator 2</text>
+    <text x="793" y="312" text-anchor="middle" class="sans box-sub">Wired view laptop</text>
+    <rect x="734" y="322" width="118" height="34" rx="4" fill="#f1f5f9" stroke="#e2e8f0"/>
+    <text x="793" y="336" text-anchor="middle" class="mono code-text">/view/ctwc23/</text>
+    <text x="793" y="350" text-anchor="middle" class="mono code-text">PLAYER2</text>
+
+    <!-- Capture PC 2 -->
+    <rect x="872" y="268" width="144" height="114" rx="10" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.5"/>
+    <text x="944" y="292" text-anchor="middle" class="sans box-title">Capture PC 2</text>
+    <text x="944" y="311" text-anchor="middle" class="sans box-sub">Players 5–8</text>
+    <text x="944" y="327" text-anchor="middle" class="sans box-sub">2x2 Multiviewer</text>
+    <rect x="880" y="338" width="128" height="32" rx="4" fill="#fef3c7" stroke="#fcd34d"/>
+    <text x="944" y="352" text-anchor="middle" class="mono code-text">/room/u/player2/</text>
+    <text x="944" y="365" text-anchor="middle" class="mono code-text">producer</text>
+
+    <!-- Projection Display 2 -->
+    <line x1="612" y1="404" x2="612" y2="458" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
+    <text x="612" y="436" text-anchor="middle" class="sans edge-label halo-purple" fill="#047857">HDMI</text>
+    <rect x="558" y="462" width="140" height="58" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="628" y="486" text-anchor="middle" class="sans box-title" font-size="12px">Projection Display 2</text>
+    <text x="628" y="505" text-anchor="middle" class="sans box-sub">Stream 2 venue screen</text>
+
+    <!-- Cameras 2 -> Broadcast PC 2 -->
+    <path d="M 779 462 L 779 432 L 680 432 L 680 408" fill="none" stroke="#d97706" stroke-width="2" marker-end="url(#arrow-amber)"/>
+    <text x="732" y="427" text-anchor="middle" class="sans edge-label halo-purple" fill="#b45309">USB / HDMI</text>
+    <rect x="710" y="462" width="138" height="58" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="779" y="486" text-anchor="middle" class="sans box-title" font-size="12px">Cameras 2</text>
+    <text x="779" y="505" text-anchor="middle" class="sans box-sub">Match · Crowd · Desk</text>
+
+    <!-- Multiviewer 2 -> Capture PC 2 -->
+    <line x1="944" y1="430" x2="944" y2="386" stroke="#d97706" stroke-width="2" marker-end="url(#arrow-amber)"/>
+    <text x="944" y="411" text-anchor="middle" class="sans edge-label halo-purple" fill="#b45309">USB (Capture)</text>
+    <rect x="872" y="430" width="144" height="46" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="944" y="450" text-anchor="middle" class="sans box-title" font-size="12px">4x1 Multiviewer</text>
+    <text x="944" y="466" text-anchor="middle" class="sans box-sub">2x2 HDMI combiner</text>
+
+    <!-- Players 5-8 -> Multiviewer 2 -->
+    <line x1="944" y1="514" x2="944" y2="480" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
+    <text x="944" y="500" text-anchor="middle" class="sans edge-label halo-purple" fill="#047857">4x HDMI</text>
+    <rect x="872" y="514" width="144" height="46" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="944" y="534" text-anchor="middle" class="sans box-title" font-size="12px">Players 5–8 (NES)</text>
+    <text x="944" y="550" text-anchor="middle" class="sans box-sub">Via AV2HDMI boxes</text>
+
+    <!-- Stream 2 Summary Footer -->
+    <rect x="558" y="578" width="458" height="32" rx="6" fill="#f5f3ff" stroke="#ddd6fe"/>
+    <text x="787" y="598" text-anchor="middle" class="mono code-text">Login: player2  ·  Secret: PLAYER2  ·  Matches: Stream 2</text>
+  </g>
+</svg>

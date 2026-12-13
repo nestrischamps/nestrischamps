@@ -1,0 +1,185 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="620" viewBox="0 0 1060 620" role="img" aria-label="4-player single-stream tournament network topology">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .title { font-size: 20px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 13px; fill: #475569; }
+      .legend-text { font-size: 11.5px; font-weight: 500; fill: #334155; }
+      .box-title { font-size: 13.5px; font-weight: 700; fill: #0f172a; }
+      .box-sub { font-size: 11.5px; fill: #475569; }
+      .code-text { font-size: 10.5px; font-weight: 600; fill: #1e293b; }
+      .pill-text { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; fill: #1d4ed8; }
+      .edge-label { font-size: 10.5px; font-weight: 600; }
+      .edge-halo { stroke: #f8fbff; stroke-width: 5px; stroke-linejoin: round; paint-order: stroke; }
+      .edge-halo-white { stroke: #ffffff; stroke-width: 5px; stroke-linejoin: round; paint-order: stroke; }
+    </style>
+
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#64748b"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#d97706"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas Background -->
+  <rect x="0.5" y="0.5" width="1059" height="619" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+
+  <!-- Header & Legend -->
+  <g id="header">
+    <text x="28" y="38" class="sans title">4-Player Single-Stream Topology</text>
+    <text x="28" y="58" class="sans subtitle">Isolated tournament LAN with private router and 2x2 multiviewer capture</text>
+
+    <rect x="492" y="20" width="540" height="36" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+    <line x1="510" y1="38" x2="536" y2="38" stroke="#64748b" stroke-width="2" stroke-dasharray="5 3"/>
+    <text x="543" y="42" class="sans legend-text">Venue Uplink</text>
+
+    <line x1="636" y1="38" x2="662" y2="38" stroke="#2563eb" stroke-width="2.5"/>
+    <text x="669" y="42" class="sans legend-text">Ethernet LAN</text>
+
+    <line x1="762" y1="38" x2="788" y2="38" stroke="#059669" stroke-width="2"/>
+    <text x="795" y="42" class="sans legend-text">HDMI Video</text>
+
+    <line x1="882" y1="38" x2="908" y2="38" stroke="#d97706" stroke-width="2"/>
+    <text x="915" y="42" class="sans legend-text">USB (Capture / Cams)</text>
+  </g>
+
+  <!-- Top Tier: Venue Internet -> Private Router -->
+  <g id="uplink-tier">
+    <rect x="145" y="84" width="230" height="62" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="260" y="109" text-anchor="middle" class="sans box-title">Venue Internet</text>
+    <text x="260" y="129" text-anchor="middle" class="sans box-sub">Ethernet drop or venue Wi-Fi</text>
+
+    <line x1="375" y1="115" x2="451" y2="115" stroke="#64748b" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrow-slate)"/>
+    <text x="413" y="106" text-anchor="middle" class="sans edge-label edge-halo-white" fill="#475569">Uplink</text>
+
+    <rect x="455" y="84" width="240" height="62" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+    <text x="575" y="109" text-anchor="middle" class="sans box-title">Private Router</text>
+    <text x="575" y="129" text-anchor="middle" class="sans box-sub">Isolated LAN · DHCP · Wi-Fi off</text>
+  </g>
+
+  <!-- Tournament LAN Container -->
+  <g id="tournament-lan">
+    <rect x="28" y="178" width="1004" height="414" rx="12" fill="#f8fbff" stroke="#93c5fd" stroke-width="1.5" stroke-dasharray="7 4"/>
+    <rect x="44" y="165" width="252" height="26" rx="13" fill="#dbeafe" stroke="#93c5fd"/>
+    <text x="170" y="182" text-anchor="middle" class="sans pill-text">TOURNAMENT LAN (WIRED ETHERNET)</text>
+
+    <!-- Ethernet Trunk Lines -->
+    <path d="M 575 146 L 575 214" fill="none" stroke="#2563eb" stroke-width="2.5"/>
+    <path d="M 165 244 L 165 214 L 877.5 214 L 877.5 244" fill="none" stroke="#2563eb" stroke-width="2.5"/>
+    <path d="M 515 214 L 515 244" fill="none" stroke="#2563eb" stroke-width="2.5"/>
+    <circle cx="575" cy="214" r="4" fill="#2563eb"/>
+    <circle cx="515" cy="214" r="4" fill="#2563eb"/>
+  </g>
+
+  <!-- Left Column: NESTrisChamps Server + Key URLs -->
+  <g id="server-column">
+    <rect x="50" y="244" width="230" height="148" rx="10" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.5"/>
+    <text x="165" y="270" text-anchor="middle" class="sans box-title">NESTrisChamps Server</text>
+    <text x="165" y="292" text-anchor="middle" class="sans box-sub">Raspberry Pi (or local PC)</text>
+    <text x="165" y="311" text-anchor="middle" class="sans box-sub">Static DHCP IP reservation</text>
+    <rect x="72" y="325" width="186" height="24" rx="5" fill="#ede9fe" stroke="#c4b5fd"/>
+    <text x="165" y="341" text-anchor="middle" class="mono code-text">nestrischamps.local</text>
+    <text x="165" y="373" text-anchor="middle" class="sans box-sub">Hosts room: player1</text>
+
+    <rect x="50" y="414" width="230" height="156" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="165" y="439" text-anchor="middle" class="sans box-title">Room URLs (player1)</text>
+
+    <text x="66" y="465" class="sans box-sub" font-weight="600">Admin UI</text>
+    <text x="66" y="481" class="mono code-text">/room/admin</text>
+
+    <text x="66" y="505" class="sans box-sub" font-weight="600">Producer Capture</text>
+    <text x="66" y="521" class="mono code-text">/room/u/player1/producer</text>
+
+    <text x="66" y="545" class="sans box-sub" font-weight="600">OBS Renderer</text>
+    <text x="66" y="561" class="mono code-text">/view/ctwc23/PLAYER1</text>
+  </g>
+
+  <!-- Center Column: Broadcast PC + Peripherals -->
+  <g id="broadcast-column">
+    <rect x="335" y="244" width="360" height="156" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/>
+    <text x="515" y="269" text-anchor="middle" class="sans box-title">Broadcast PC</text>
+
+    <rect x="349" y="283" width="160" height="103" rx="8" fill="#ffffff" stroke="#a7f3d0"/>
+    <text x="429" y="303" text-anchor="middle" class="sans box-title" font-size="12.5px">OBS Studio</text>
+    <text x="429" y="322" text-anchor="middle" class="sans box-sub">Browser source (1080p)</text>
+    <rect x="357" y="331" width="144" height="22" rx="4" fill="#f1f5f9" stroke="#e2e8f0"/>
+    <text x="429" y="346" text-anchor="middle" class="mono code-text">/view/ctwc23/PLAYER1</text>
+    <text x="429" y="373" text-anchor="middle" class="sans box-sub">Streams to Twitch / YT</text>
+
+    <rect x="521" y="283" width="160" height="103" rx="8" fill="#ffffff" stroke="#a7f3d0"/>
+    <text x="601" y="303" text-anchor="middle" class="sans box-title" font-size="12.5px">Admin Browser</text>
+    <text x="601" y="322" text-anchor="middle" class="sans box-sub">Logged in as player1</text>
+    <rect x="529" y="331" width="144" height="22" rx="4" fill="#f1f5f9" stroke="#e2e8f0"/>
+    <text x="601" y="346" text-anchor="middle" class="mono code-text">/room/admin</text>
+    <text x="601" y="373" text-anchor="middle" class="sans box-sub">Matches &amp; profile cards</text>
+
+    <!-- Cameras -> Broadcast PC -->
+    <line x1="382.5" y1="468" x2="382.5" y2="404" stroke="#d97706" stroke-width="2" marker-end="url(#arrow-amber)"/>
+    <text x="382.5" y="438" text-anchor="middle" class="sans edge-label edge-halo" fill="#b45309">USB / HDMI</text>
+    <rect x="320" y="468" width="125" height="86" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="382.5" y="497" text-anchor="middle" class="sans box-title" font-size="12.5px">Cameras</text>
+    <text x="382.5" y="517" text-anchor="middle" class="sans box-sub">Match · Crowd</text>
+    <text x="382.5" y="534" text-anchor="middle" class="sans box-sub">Commentators</text>
+
+    <!-- Broadcast PC -> Projection Display -->
+    <line x1="519.5" y1="400" x2="519.5" y2="464" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
+    <text x="519.5" y="438" text-anchor="middle" class="sans edge-label edge-halo" fill="#047857">HDMI</text>
+    <rect x="457" y="468" width="125" height="86" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="519.5" y="497" text-anchor="middle" class="sans box-title" font-size="12.5px">Projection</text>
+    <text x="519.5" y="514" text-anchor="middle" class="sans box-title" font-size="12.5px">Display</text>
+    <text x="519.5" y="535" text-anchor="middle" class="sans box-sub">Venue screen</text>
+
+    <!-- Broadcast PC -> Commentator Display -->
+    <line x1="656.5" y1="400" x2="656.5" y2="464" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
+    <text x="656.5" y="438" text-anchor="middle" class="sans edge-label edge-halo" fill="#047857">HDMI</text>
+    <rect x="594" y="468" width="125" height="86" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="656.5" y="497" text-anchor="middle" class="sans box-title" font-size="12.5px">Commentator</text>
+    <text x="656.5" y="514" text-anchor="middle" class="sans box-title" font-size="12.5px">Display</text>
+    <text x="656.5" y="535" text-anchor="middle" class="sans box-sub">Program feed</text>
+  </g>
+
+  <!-- Right Column: Capture Station (Multiviewer + 4 Consoles) -->
+  <g id="capture-column">
+    <rect x="745" y="244" width="265" height="116" rx="10" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.5"/>
+    <text x="877.5" y="269" text-anchor="middle" class="sans box-title">Capture PC (Players 1–4)</text>
+    <text x="877.5" y="289" text-anchor="middle" class="sans box-sub">2x2 multiviewer producer</text>
+    <rect x="765" y="299" width="225" height="24" rx="5" fill="#fef3c7" stroke="#fcd34d"/>
+    <text x="877.5" y="315" text-anchor="middle" class="mono code-text">/room/u/player1/producer</text>
+    <text x="877.5" y="344" text-anchor="middle" class="sans box-sub">Single 1080p HDMI capture card</text>
+
+    <line x1="877.5" y1="400" x2="877.5" y2="364" stroke="#d97706" stroke-width="2" marker-end="url(#arrow-amber)"/>
+    <text x="877.5" y="384" text-anchor="middle" class="sans edge-label edge-halo" fill="#b45309">USB (Capture Card)</text>
+
+    <rect x="765" y="400" width="225" height="50" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="877.5" y="421" text-anchor="middle" class="sans box-title" font-size="12.5px">4x1 HDMI Multiviewer</text>
+    <text x="877.5" y="439" text-anchor="middle" class="sans box-sub">Combines 4 feeds into 2x2 grid</text>
+
+    <!-- 4 Consoles -> Multiviewer -->
+    <path d="M 774 508 L 774 490 L 981 490 L 981 508" fill="none" stroke="#059669" stroke-width="2"/>
+    <line x1="843" y1="508" x2="843" y2="490" stroke="#059669" stroke-width="2"/>
+    <line x1="912" y1="508" x2="912" y2="490" stroke="#059669" stroke-width="2"/>
+    <line x1="877.5" y1="490" x2="877.5" y2="454" stroke="#059669" stroke-width="2" marker-end="url(#arrow-green)"/>
+    <text x="877.5" y="478" text-anchor="middle" class="sans edge-label edge-halo" fill="#047857">4x HDMI (via AV2HDMI)</text>
+
+    <rect x="745" y="508" width="58" height="48" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="774" y="529" text-anchor="middle" class="sans box-title" font-size="12px">P1</text>
+    <text x="774" y="545" text-anchor="middle" class="sans box-sub">NES</text>
+
+    <rect x="814" y="508" width="58" height="48" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="843" y="529" text-anchor="middle" class="sans box-title" font-size="12px">P2</text>
+    <text x="843" y="545" text-anchor="middle" class="sans box-sub">NES</text>
+
+    <rect x="883" y="508" width="58" height="48" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="912" y="529" text-anchor="middle" class="sans box-title" font-size="12px">P3</text>
+    <text x="912" y="545" text-anchor="middle" class="sans box-sub">NES</text>
+
+    <rect x="952" y="508" width="58" height="48" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="981" y="529" text-anchor="middle" class="sans box-title" font-size="12px">P4</text>
+    <text x="981" y="545" text-anchor="middle" class="sans box-sub">NES</text>
+  </g>
+</svg>
