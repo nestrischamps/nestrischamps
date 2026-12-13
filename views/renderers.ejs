@@ -90,10 +90,7 @@
 
 <script>
 document.querySelectorAll('dd a').forEach(a => {
-	const http_link = a.href.replace(/^http:/, 'https:');
-
-	a.href = http_link;
-	a.textContent = http_link; // make the link show the fully qualified url
+	a.textContent = a.href; // make the link show the fully qualified url
 });
 </script>
 </body>
