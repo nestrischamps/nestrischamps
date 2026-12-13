@@ -2,6 +2,8 @@
 
 These instructions cover setting up a Raspberry Pi as a dedicated LAN NESTrisChamps server for local events. Commands on your client machine assume macOS or Linux.
 
+For router isolation and venue network planning, see [Live Event Networking](../../docs/live_event_networking.md).
+
 ## Preparing the SD Card
 
 1. Get a microSD card (`>= 32 GB`) and flash Raspberry Pi OS using [Raspberry Pi Imager](https://www.raspberrypi.com/software/).
