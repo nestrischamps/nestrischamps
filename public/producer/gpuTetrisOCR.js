@@ -191,12 +191,12 @@ export class GpuTetrisOCR extends TetrisOCR {
 	#getCanvasFilters() {
 		const filters = [];
 
-		if (this.config.brightness > 1) {
-			filters.push(`brightness(${this.config.brightness})`);
-		}
-
 		if (this.config.contrast !== 1) {
 			filters.push(`contrast(${this.config.contrast})`);
+		}
+
+		if (this.config.brightness > 1) {
+			filters.push(`brightness(${this.config.brightness})`);
 		}
 
 		return filters.length ? filters.join(' ') : 'none';

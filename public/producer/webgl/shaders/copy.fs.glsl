@@ -19,6 +19,7 @@ void main() {
 
   c.rgb = (c.rgb - 0.5) * uContrast + 0.5;
   c.rgb *= uBrightness;
+  c.rgb = clamp(c.rgb, 0.0, 1.0);
 
   if (uMode == 1) {
     float y = dot(c.rgb, LUMA_COEFF);
