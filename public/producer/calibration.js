@@ -262,8 +262,11 @@ export function analyzeScoreFromVideo(video, crop) {
 		scoreSampleCtx.imageSmoothingEnabled = false;
 	}
 
-	scoreSampleCanvas.width = sw;
-	scoreSampleCanvas.height = sh;
+	if (scoreSampleCanvas.width !== sw || scoreSampleCanvas.height !== sh) {
+		scoreSampleCanvas.width = sw;
+		scoreSampleCanvas.height = sh;
+		scoreSampleCtx.imageSmoothingEnabled = false;
+	}
 	scoreSampleCtx.filter = 'none';
 	scoreSampleCtx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
 

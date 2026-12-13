@@ -9,6 +9,8 @@ import {
 	getBrightnessAssessment,
 } from '../calibration.js';
 
+const SIGNAL_CHECK_INTERVAL_MS = 2500;
+
 const MARKUP = html`
 	<div id="calibration" class="">
 		<div id="instructions" class="mt-5 content notification is-warning">
@@ -342,7 +344,8 @@ export class NTC_Producer_Calibration extends NtcComponent {
 		if (!this.ocr?.config?.show_capture_ui || !this.#video) return;
 
 		const now = Date.now();
-		if (!force && now - this.#lastSignalCheck < 1000) return;
+		if (!force && now - this.#lastSignalCheck < SIGNAL_CHECK_INTERVAL_MS)
+			return;
 		this.#lastSignalCheck = now;
 
 		const analysis = analyzeScoreFromVideo(
@@ -393,7 +396,7 @@ export class NTC_Producer_Calibration extends NtcComponent {
 			brightness_hint.textContent =
 				'Could not detect white score digits — start a game and align the score box, then click Auto.';
 			brightness_hint.classList.remove('is-hidden');
-			this.#lastSignalCheck = Date.now() + 3000;
+			this.#lastSignalCheck = Date.now() + 1500;
 		}
 
 		brightness_slider.focus();
