@@ -1,0 +1,44 @@
+name: Docker
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Compose config
+        run: docker compose config --quiet
+
+      - name: Build dev target
+        run: docker build --target dev -t nestrischamps:dev .
+
+      - name: Run tests in dev container
+        run: docker run --rm nestrischamps:dev npm test
+
+      - name: Start stack with Compose
+        run: docker compose up -d --build
+
+      - name: Verify app and database connectivity
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:5000/auth >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://localhost:5000/ >/dev/null
+          curl -fsS -c /tmp/cookies.txt -L http://localhost:5000/auth/set_session_player/1 >/dev/null
+          curl -fsS -b /tmp/cookies.txt http://localhost:5000/renderers | grep -q "/view/"
+
+      - name: Dump logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Tear down stack
+        if: always()
+        run: docker compose down -v

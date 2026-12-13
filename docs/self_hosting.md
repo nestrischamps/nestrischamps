@@ -4,7 +4,7 @@ This guide covers running a local, LAN, or public NestrisChamps server. If you j
 
 ## Requirements
 
-- Node.js (`package.json` specifies `24.x`; CI and Docker use `22.x`)
+- Node.js 24.x (`Dockerfile` uses 24.x; CI tests run on 22.x)
 - PostgreSQL
 
 Alternatively, use Docker and Docker Compose (see below).
@@ -25,20 +25,31 @@ Alternatively, use Docker and Docker Compose (see below).
    psql "$DATABASE_URL" -f setup/db.sql
    ```
 
-3. Create a `.env` file in the project root:
+3. Create a `.env` file in the project root from `.env.example`:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   Defaults in `.env.example`:
 
    ```env
-   DATABASE_URL=postgres://nestrischamps:nestrischamps@localhost:5432/nestrischamps
+   DATABASE_URL=postgres://nestrischamps:nestrischamps@localhost:5432/nestrischamps?sslmode=disable
    SESSION_SECRET=change-me-to-a-random-string
+   IS_PUBLIC_SERVER=false
    FF_SAVE_GAME_FRAMES=1
    PORT=5000
    ```
+
+   Keep `?sslmode=disable` when connecting to a local PostgreSQL instance without SSL.
 
 4. Start the server:
 
    ```bash
    npm start
    ```
+
+   For local development with auto-reload, run `npm run dev`.
 
 5. Open the app in a browser:
 
@@ -57,12 +68,19 @@ For running a tournament server at a live venue, see [Live Event Networking](./l
 
 ## Docker Compose
 
-A sample multi-container setup (app + PostgreSQL) lives in [docker/docker-compose.yml](../docker/docker-compose.yml).
+A multi-container setup (app + PostgreSQL 17, automatically initialized from [setup/db.sql](../setup/db.sql)) is defined in [compose.yml](../compose.yml) and [Dockerfile](../Dockerfile).
+
+Start both services from the repository root:
 
 ```bash
-cd docker
 docker compose up --build
 ```
+
+Then open `http://localhost:5000/auth`.
+
+- For live-reloading development in Docker, run `docker compose up --build --watch`.
+- To run only PostgreSQL in Docker while running Node locally, run `docker compose up -d db`.
+- To enable HTTPS inside the container (needed for non-localhost LAN capture/webcam clients), mount a certificate directory to `/certs:ro` and set `TLS_CERT` and `TLS_KEY` in [compose.yml](../compose.yml).
 
 For an Ubuntu + systemd production example with PostgreSQL and TLS, see [setup/ec2_ubuntu/setup.sh](../setup/ec2_ubuntu/setup.sh). For a dedicated Raspberry Pi LAN tournament server, see [setup/local_rpi/readme.md](../setup/local_rpi/readme.md).
 

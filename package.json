@@ -6,6 +6,7 @@
 	"type": "module",
 	"scripts": {
 		"start": "node -r dotenv/config server.js",
+		"dev": "node --watch -r dotenv/config server.js",
 		"session": "node -r dotenv/config scripts/set_session_ids.js",
 		"test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
 		"prepare": "husky install",
