@@ -22,6 +22,22 @@ The multiviewer mode simplifies setup by allowing you to align and calibrate jus
 3. **Calibrate**: Start a game at level 0 on the console shown in the **TOP-LEFT** quadrant. Click somewhere black in that player's Tetris field to auto-calibrate. The system will extrapolate the coordinates for all other players in the grid automatically.
 4. **Connect**: The system internally creates individual players and connects them to the central match database simultaneously.
 
+### Example: 2x2 Calibration
+
+Calibrating the top-left quadrant (`Player 1`) highlights its orange OCR regions for score, lines, level, next piece, statistics, and the playfield:
+
+![Player 1 multiviewer calibration](../public/docs/multiviewer_p1.webp)
+
+The producer applies the same offsets to the remaining quadrants automatically:
+
+| Player 2 (top-right) | Player 4 (bottom-right) |
+| --- | --- |
+| ![Player 2 multiviewer calibration](../public/docs/multiviewer_p2.webp) | ![Player 4 multiviewer calibration](../public/docs/multiviewer_p4.webp) |
+
+Each player gets its own tab (`Player 1`–`Player 4`) in the producer UI so you can inspect and fine-tune OCR readouts per quadrant. Once calibrated, switch away from the calibration tab (e.g. back to `Settings`) to avoid the extra preview rendering overhead:
+
+![Producer calibration tab for Player 2](../public/docs/multiviewer_p2_capture_page.webp)
+
 ---
 
 ## Capturing Concurrent Multiviewers
