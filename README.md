@@ -121,6 +121,7 @@ Both the built-in browser emulator (`/room/emu`) and EverDrive N8 Pro direct cap
 ## Documentation
 
 - [Self-Hosting Guide](./docs/self_hosting.md) — running a local, LAN, or public server
+- [Live Event Networking](./docs/live_event_networking.md) — router isolation and venue network checklist
 - [Raspberry Pi Local Server](./setup/local_rpi/readme.md) — dedicated LAN tournament server setup and load testing
 - [Local Event Users](./docs/event_users.md) — importing player profiles and seeds from Google Sheets
 - [Contributing Guide](./CONTRIBUTING.md) — local dev workflow, repo layout, tests, and PR guidelines

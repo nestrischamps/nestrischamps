@@ -53,6 +53,8 @@ For local events, players on the LAN can connect to your server IP, or you can e
 
 Browser webcam feeds and Web Serial capture (EverDrive N8 Pro) require a secure context (`https://` or `localhost`). When serving non-localhost clients on a LAN or over the internet, terminate TLS via a reverse proxy or configure `TLS_CERT` and `TLS_KEY`.
 
+For running a tournament server at a live venue, see [Live Event Networking](./live_event_networking.md) for router isolation and venue network checks.
+
 ## Docker Compose
 
 A sample multi-container setup (app + PostgreSQL) lives in [docker/docker-compose.yml](../docker/docker-compose.yml).
