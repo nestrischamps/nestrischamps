@@ -130,6 +130,20 @@ export class TetrisOCR extends EventTarget {
 		}
 	}
 
+	getCanvasFilters() {
+		const filters = [];
+
+		if (this.config.contrast !== 1) {
+			filters.push(`contrast(${this.config.contrast})`);
+		}
+
+		if (this.config.brightness > 1) {
+			filters.push(`brightness(${this.config.brightness})`);
+		}
+
+		return filters.length ? filters.join(' ') : 'none';
+	}
+
 	processVideoFrame(frame) {
 		this.dispatchEvent(
 			new CustomEvent('process-video-frame', { detail: frame })

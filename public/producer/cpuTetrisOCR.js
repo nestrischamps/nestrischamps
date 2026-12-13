@@ -88,7 +88,7 @@ export class CpuTetrisOCR extends TetrisOCR {
 
 		performance.mark(`start-${this.perfSuffix}`);
 
-		this.capture_ctx.filter = this.#getCanvasFilters();
+		this.capture_ctx.filter = this.getCanvasFilters();
 		this.capture_ctx.drawImage(videoFrame || video, 0, 0, width, height);
 
 		performance.mark(`draw-${this.perfSuffix}`);
@@ -249,20 +249,6 @@ export class CpuTetrisOCR extends TetrisOCR {
 			detail: res,
 		});
 		this.dispatchEvent(event);
-	}
-
-	#getCanvasFilters() {
-		const filters = [];
-
-		if (this.config.contrast !== 1) {
-			filters.push(`contrast(${this.config.contrast})`);
-		}
-
-		if (this.config.brightness > 1) {
-			filters.push(`brightness(${this.config.brightness})`);
-		}
-
-		return filters.length ? filters.join(' ') : 'none';
 	}
 
 	getDigit(pixel_data, max_check_index, is_red) {
