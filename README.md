@@ -1,23 +1,68 @@
 # NESTrisChamps
 
-NESTrisChamps is a browser-based game capture, real-time server, and OBS renderer system for NES Classic Tetris.
+NESTrisChamps is a browser-based game capture and rendering system for NES classic Tetris.
 
-The hosted instance runs at [nestrischamps.io](https://nestrischamps.io), with user documentation at [nestrischamps.io/docs](https://nestrischamps.io/docs) and community support on [Discord](https://discord.gg/Wzr4YdQWa4).
+It is available online under the domain [`nestrischamps.io`](https://nestrischamps.io).
+
+NESTrisChamps is composed of 3 main parts:
+1. A browser-based capture system
+2. A server to which captured game data is sent, and which rebroadcasts data to renderers
+3. A collection of renderers to redraw gameplay from scratch
+	* Crisp, pixel-perfect rendering
+	* Many stats computed in real time
+		* For reviewing one's own game footage after the fact
+		* For the audience to understand more about the game in real time
+		* For match commentators to make better commentary in real time
+
+Basically, when we have Tetris game data (as opposed to images), the Tetris game can be re-rendered with custom layouts, and various statistics can be computed. When data from multiple players is used, a competition UI can be built with score differentials and other comparative stats, and entirely new competition modes can be devised (e.g. score aggregation for team play).
 
 ## What It Does
 
-- **Capture & ROMs**:
-  - Browser OCR from a capture card, screen capture, or multiviewer (CPU, WebGL, and WebGPU strategies) for Classic NES Tetris, [TetrisGYM](https://github.com/kirjavascript/TetrisGYM), and [DAS Trainer](https://www.romhacking.net/hacks/3761/).
-  - Direct memory capture ([BinaryFrame V5](./docs/binary_frame_v5.md)) via [EverDrive N8 Pro](./docs/everdrive_capture.md) (Web Serial), [nestrischamps-emulator-connector](https://github.com/Stabyourself/nestrischamps-emulator-connector) (FCEUX, Mesen, BizHawk), and the built-in browser NES emulator (`/room/emu`, Rustico WASM + TetrisGYM — also handy as a zero-hardware way to play or test a setup).
-- **Server & Competition Rooms**:
-  - Solo private rooms and multi-player match rooms.
-  - Competition admin UI (`/room/admin`) with player management, remote calibration, and 2-way EverDrive console controls (seed pushing, player tags, input).
-  - `.ngf` game recording and seekable replays.
-  - Webcam feeds via VDO.Ninja or WebRTC.
-- **Renderers & Stats**:
-  - 720p and 1080p HTML/CSS/JS OBS Browser Source layouts for 1P, 1v1, 2v2, multi-match, Rush Royale, and Invisible Tetris.
-  - Real-time stats including score and Tetris differentials, Tetris rate (TRT), pace, runways, droughts, and DAS.
-  - Optional [StackRabbit](./docs/stackrabbit.md) live move recommendations and move ratings.
+### Game Capture
+
+#### OCR Capture
+NESTrisChamps can process a video stream and read data from the video frames themselves. For NES Tetris, the extracted data includes `score`, `lines`, `level`, `next_piece`, and `board`. OCR capture requires calibration for each setup, and is most reliable with quality equipment (e.g. active signal duplication, good quality capture card).
+
+Details:
+- From a capture card
+- From screen capture (if you capture emulator rendering, favour using the emulator connector instead - see below)
+- Supports tile-based multi-viewer capture to enable capturing several consoles in one go (useful for in-person events)
+- Multiple OCR processing implementations (CPU, WebGL, and WebGPU) supporting Classic NES Tetris, [TetrisGYM](https://github.com/kirjavascript/TetrisGYM), and [DAS Trainer](https://www.romhacking.net/hacks/3761/).
+
+#### Direct Memory Capture
+OCR is notoriously fragile. Between poor input quality, bad calibration, interlacing issues, etc., accuracy can suffer and getting a clean setup can be an involved operation. As an alternative, NESTrisChamps offers direct memory capture for systems that support it, where game data is read straight from the game itself.
+
+Details:
+- Uses the [BinaryFrame V5](./docs/binary_frame_v5.md) format to transmit data from the console
+- Available with [EverDrive N8 Pro](./docs/everdrive_capture.md) (Web Serial over USB)
+- Available with the [FCEUX](https://fceux.com/), [Mesen](https://www.mesen.ca/), and [BizHawk](https://tasvideos.org/Bizhawk) emulators via the [nestrischamps-emulator-connector](https://github.com/Stabyourself/nestrischamps-emulator-connector)
+- Available with the [built-in, browser-based NES emulator](https://nestrischamps.io/room/emu) (basically embedding the [Rustico](https://github.com/zeta0134/rustico) NES emulator). That is handy as a zero-hardware way to play or test a setup.
+
+### Server & Competition Rooms
+- Solo private rooms and multi-player match rooms.
+- [Competition admin UI](https://nestrischamps.io/room/admin) with player management, remote OCR calibration, and 2-way EverDrive console controls (e.g. seed pushing).
+- Any 2 players connected to a match room can be assigned as opponents in a head-to-head match display.
+
+### Renderers & Stats
+- 720p and 1080p layouts implemented as vanilla web pages (HTML/CSS/JS)
+- Variety of 1-player layouts for single-player streaming from home
+- Variety of 1v1 competition layouts - good for matches being managed and broadcast by a game host, and also good for in-person events
+- Variety of multi-player layouts for 2v2, 3v3, and 4v4 matches, as well as other combinations and game modes (e.g. `rushroyale`)
+- Includes Invisible Tetris rendering, so an audience can see on stream what a player keeps in their head as they play.
+- Lots of real-time stats including score and Tetris differentials, Tetris rate (TRT), pace, runways, droughts, and DAS.
+- [StackRabbit](./docs/stackrabbit.md) integration to show live move recommendations and move ratings.
+
+### Game Replays
+All games captured in NTC are recorded by the server into a database, and can be replayed.
+- Uses a custom `.ngf` file format to store game frames (`ngf` stands for "NESTrisChamps Game Frames").
+- A game can be replayed in any layout later on, so even if a player live-streamed in a simple layout, they can later replay that game in a stats-rich layout to see more details and StackRabbit recommendations for each move.
+- Games are recorded independently, so any 2 games can be replayed together in any match layout after the fact.
+
+### Miscellaneous Features
+- Player webcam feeds via VDO.Ninja or WebRTC
+- Many custom play mode layouts available (e.g. `teams`, `pairs`, `battleroyale`, `rushroyale`, etc.)
+
+
 
 ## Sample Screenshots
 
@@ -26,6 +71,8 @@ The hosted instance runs at [nestrischamps.io](https://nestrischamps.io), with u
 ![CTWC Competition Layout 1v1](./public/views/mp/ctwc23.2.webp)
 
 Includes score and Tetris differentials, Tetris rate, hearts, and flags. `ctwc23` also supports a 2-match 4-player layout ([preview](./public/views/mp/ctwc23.1.webp)).
+
+This layout has been the official competition layout for the [Classic Tetris World Championship](https://thectwc.com/) since 2023.
 
 ### DAS Trainer Stats Layout
 
@@ -59,7 +106,7 @@ For layout and producer query string options (`bg=0`, `buffer_time`, `srabbit=1`
 - **Personal emulator**: [nestrischamps-emulator-connector](https://github.com/Stabyourself/nestrischamps-emulator-connector) for FCEUX, Mesen, or BizHawk, or the built-in browser emulator (`/room/emu`).
 - **Competition & LAN events**: a 4x1 HDMI multiviewer (with AV-to-HDMI converters per NES) into a 1080p60 USB capture card, or an OBS Virtual Camera grid. One producer captures 2x2, 3x2, or 4x2 grids at once (see [docs/multiviewer_capture.md](./docs/multiviewer_capture.md)). Alternatively, use EverDrive stations.
 
-Both the built-in browser emulator (`/room/emu`) and EverDrive N8 Pro direct capture require you to provide a clean US NTSC NES Tetris ROM (`Tetris (U) [!].nes`). NestrisChamps stores it locally in your browser and patches it to TetrisGYM client-side (never uploaded to the server).
+Both the built-in browser emulator (`/room/emu`) and EverDrive N8 Pro direct capture require you to provide a clean US NTSC NES Tetris ROM (`Tetris (U) [!].nes`). NESTrisChamps stores it locally in your browser and patches it to TetrisGYM client-side (never uploaded to the server).
 
 ## Documentation
 
@@ -78,4 +125,4 @@ Both the built-in browser emulator (`/room/emu`) and EverDrive N8 Pro direct cap
 - [TetrisGYM](https://github.com/kirjavascript/TetrisGYM)
 - [StackRabbit](https://github.com/GregoryCannon/StackRabbit)
 - [NESTrisOCR](https://github.com/alex-ong/NESTrisOCR)
-- [MaxoutClub](https://maxoutclub.com/)
+
