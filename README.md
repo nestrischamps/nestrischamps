@@ -123,6 +123,7 @@ Both the built-in browser emulator (`/room/emu`) and EverDrive N8 Pro direct cap
 - [Self-Hosting Guide](./docs/self_hosting.md) — running a local, LAN, or public server
 - [Contributing Guide](./CONTRIBUTING.md) — local dev workflow, repo layout, tests, and PR guidelines
 - [Query String Arguments](./docs/query_string_args.md) — producer and renderer URL options
+- [OCR Signal & Brightness](./docs/ocr_signal_and_brightness.md) — passive vs active splitters and Brightness calibration
 - [EverDrive Capture](./docs/everdrive_capture.md) — direct USB serial capture and ROM patching
 - [Multiviewer Capture](./docs/multiviewer_capture.md) — multi-player tournament capture setup
 - [BinaryFrame V5](./docs/binary_frame_v5.md) — direct memory frame wire format
