@@ -88,7 +88,7 @@ export class CpuTetrisOCR extends TetrisOCR {
 
 		performance.mark(`start-${this.perfSuffix}`);
 
-		this.capture_ctx.filter = this.#getCanvasFilters();
+		this.capture_ctx.filter = this.getCanvasFilters();
 		this.capture_ctx.drawImage(videoFrame || video, 0, 0, width, height);
 
 		performance.mark(`draw-${this.perfSuffix}`);
@@ -251,25 +251,11 @@ export class CpuTetrisOCR extends TetrisOCR {
 		this.dispatchEvent(event);
 	}
 
-	#getCanvasFilters() {
-		const filters = [];
-
-		if (this.config.brightness > 1) {
-			filters.push(`brightness(${this.config.brightness})`);
-		}
-
-		if (this.config.contrast !== 1) {
-			filters.push(`contrast(${this.config.contrast})`);
-		}
-
-		return filters.length ? filters.join(' ') : 'none';
-	}
-
 	getDigit(pixel_data, max_check_index, is_red) {
 		const sums = new Float64Array(max_check_index);
 		const size = pixel_data.length >>> 2;
 
-		for (let p_idx = size; p_idx--; ) {
+		for (let p_idx = size; p_idx--;) {
 			const offset_idx = p_idx << 2;
 			let pixel_luma;
 
@@ -287,7 +273,7 @@ export class CpuTetrisOCR extends TetrisOCR {
 				);
 			}
 
-			for (let t_idx = max_check_index; t_idx--; ) {
+			for (let t_idx = max_check_index; t_idx--;) {
 				const diff = pixel_luma - this.digit_lumas[t_idx][p_idx];
 				sums[t_idx] += diff * diff;
 			}
@@ -296,7 +282,7 @@ export class CpuTetrisOCR extends TetrisOCR {
 		let min_val = 0xffffffff;
 		let min_idx = -1;
 
-		for (let s_idx = sums.length; s_idx--; ) {
+		for (let s_idx = sums.length; s_idx--;) {
 			if (sums[s_idx] < min_val) {
 				min_val = sums[s_idx];
 				min_idx = s_idx;
@@ -317,7 +303,7 @@ export class CpuTetrisOCR extends TetrisOCR {
 			task.img
 		);
 
-		for (let idx = digits.length; idx--; ) {
+		for (let idx = digits.length; idx--;) {
 			const char = task.pattern[idx];
 
 			crop(img, idx * 16, 0, 14, 14, this.digit_img);
@@ -558,8 +544,8 @@ export class CpuTetrisOCR extends TetrisOCR {
 		let composite_white = [0, 0, 0];
 
 		// we check luma pixels on the inside only
-		for (let y = img.height - 1; --y; ) {
-			for (let x = img.width - 1; --x; ) {
+		for (let y = img.height - 1; --y;) {
+			for (let x = img.width - 1; --x;) {
 				const pix_offset = (y * row_width + x) << 2;
 				const cur_color = img.data.subarray(pix_offset, pix_offset + 3);
 
