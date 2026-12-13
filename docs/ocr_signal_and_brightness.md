@@ -33,4 +33,6 @@ When you calibrate in the setup wizard or click `Auto` next to Brightness on the
 - It picks the lowest `0.05` step between `1.00` and `2.50` that brings white digits up near `235` without clipping.
 - While the calibration tab is open, NESTrisChamps checks the score box and warns if Brightness is clipping an already bright signal, if the capture looks too dark, or if the black level is elevated (washed out).
 
+![Brightness controls with Auto button and signal warning](../public/docs/ocr_brightness_controls.webp)
+
 If the black background looks grey even at `Brightness = 1.00` (common with limited-range `16–235` capture devices), bump **Contrast** slightly (`1.05` – `1.20`) or switch the capture card to full RGB range in OBS / device settings.
