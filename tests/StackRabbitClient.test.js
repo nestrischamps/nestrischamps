@@ -1,7 +1,10 @@
 import StackRabbit, {
+	DEFAULT_POOL_SIZE,
 	STACKRABBIT_INPUT_TIMELINES,
+	StackRabbitPool,
 	buildMoveParams,
 	encodeBoard,
+	getDefaultPoolSize,
 	isValidAggressionLevel,
 	isValidInputSpeed,
 	normalizeStackRabbitLevel,
@@ -125,5 +128,117 @@ describe('StackRabbit RPC client', () => {
 		expect(res).toEqual({ ok: 'rateMove' });
 		expect(posted).toEqual([['rateMove', { test: 1 }]]);
 		expect(listeners).toHaveLength(0);
+	});
+});
+
+describe('StackRabbitPool', () => {
+	function makeFakeClients() {
+		const clients = [];
+		const createClient = () => {
+			const pending = [];
+			let terminated = false;
+			const client = {
+				id: clients.length,
+				calls: [],
+				pending,
+				get terminated() {
+					return terminated;
+				},
+				rpc: (method, args) =>
+					new Promise((resolve, reject) => {
+						client.calls.push([method, args]);
+						pending.push({ resolve, reject });
+					}),
+				terminate: () => {
+					terminated = true;
+				},
+			};
+			clients.push(client);
+			return client;
+		};
+		return { clients, createClient };
+	}
+
+	it('resolves a positive default pool size with fallback constant 4', () => {
+		expect(DEFAULT_POOL_SIZE).toBe(4);
+		const poolSize = getDefaultPoolSize();
+		expect(Number.isInteger(poolSize)).toBe(true);
+		expect(poolSize).toBeGreaterThan(0);
+	});
+
+	it('pre-warms workers via ensureSize up to maxWorkers', () => {
+		const { clients, createClient } = makeFakeClients();
+		const pool = new StackRabbitPool({ maxWorkers: 4, createClient });
+
+		pool.ensureSize(4);
+		expect(pool.size).toBe(4);
+		expect(clients).toHaveLength(4);
+
+		pool.ensureSize(8);
+		expect(pool.size).toBe(4);
+		expect(clients).toHaveLength(4);
+	});
+
+	it('spawns lazily on contention and routes overflow to the least-busy worker', async () => {
+		const { clients, createClient } = makeFakeClients();
+		const pool = new StackRabbitPool({ maxWorkers: 3, createClient });
+
+		const p0 = pool.rateMove({ idx: 0 });
+		const p1 = pool.rateMove({ idx: 1 });
+		const p2 = pool.getMove({ idx: 2 });
+		expect(pool.size).toBe(3);
+
+		// All 3 workers have 1 in-flight; free worker 1 first so a 4th RPC picks it
+		clients[1].pending.shift().resolve('r1');
+		await expect(p1).resolves.toBe('r1');
+
+		const p3 = pool.rateMove({ idx: 3 });
+		expect(clients[1].calls).toHaveLength(2);
+		expect(pool.size).toBe(3);
+
+		// When all are busy again (1 in-flight each), another RPC targets worker 0 (smallest inFlight tie)
+		// Free worker 2 twice scenario: add p4 while all have 1 in-flight -> worker 0 gets it
+		const p4 = pool.rateMove({ idx: 4 });
+		expect(clients[0].calls).toHaveLength(2);
+
+		// Next RPC sees worker 0 has 2 in-flight, workers 1 and 2 have 1 -> picks worker 1
+		const p5 = pool.rateMove({ idx: 5 });
+		expect(clients[1].calls).toHaveLength(3);
+
+		clients[0].pending.shift().resolve('r0');
+		clients[0].pending.shift().resolve('r4');
+		clients[1].pending.shift().resolve('r3');
+		clients[1].pending.shift().resolve('r5');
+		clients[2].pending.shift().resolve('r2');
+
+		await expect(Promise.all([p0, p2, p3, p4, p5])).resolves.toEqual([
+			'r0',
+			'r2',
+			'r3',
+			'r4',
+			'r5',
+		]);
+	});
+
+	it('releases in-flight slots when an RPC rejects and terminates all workers', async () => {
+		const { clients, createClient } = makeFakeClients();
+		const pool = new StackRabbitPool({ maxWorkers: 2, createClient });
+
+		const failing = pool.rateMove({ idx: 0 });
+		expect(pool.entries[0].inFlight).toBe(1);
+
+		clients[0].pending.shift().reject(new Error('boom'));
+		await expect(failing).rejects.toThrow('boom');
+		expect(pool.entries[0].inFlight).toBe(0);
+
+		// Idle worker 0 is reused instead of spawning a second worker
+		const succeeding = pool.rateMove({ idx: 1 });
+		expect(pool.size).toBe(1);
+		clients[0].pending.shift().resolve('ok');
+		await expect(succeeding).resolves.toBe('ok');
+
+		pool.terminate();
+		expect(clients[0].terminated).toBe(true);
+		expect(pool.size).toBe(0);
 	});
 });

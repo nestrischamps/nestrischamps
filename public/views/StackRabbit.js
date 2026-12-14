@@ -151,11 +151,102 @@ export default class StackRabbit {
 	}
 }
 
-let sharedClient = null;
+export const DEFAULT_POOL_SIZE = 4;
+
+export function getDefaultPoolSize() {
+	const cores = globalThis.navigator?.hardwareConcurrency;
+	return Number.isInteger(cores) && cores > 0 ? cores : DEFAULT_POOL_SIZE;
+}
+
+// Trade extra WASM memory for multi-core throughput: multi-player views and
+// sped-up replays fall behind when all RPCs serialize through a single worker.
+export class StackRabbitPool {
+	constructor({
+		maxWorkers = getDefaultPoolSize(),
+		workerUrl,
+		createClient = null,
+	} = {}) {
+		this.maxWorkers = Math.max(
+			1,
+			Number.isInteger(maxWorkers) ? maxWorkers : DEFAULT_POOL_SIZE
+		);
+		this.createClient = createClient || (() => new StackRabbit({ workerUrl }));
+		this.entries = [];
+	}
+
+	get size() {
+		return this.entries.length;
+	}
+
+	_spawn() {
+		const entry = {
+			client: this.createClient(),
+			inFlight: 0,
+		};
+		this.entries.push(entry);
+		return entry;
+	}
+
+	ensureSize(count) {
+		const target = Math.min(Math.max(0, count), this.maxWorkers);
+		while (this.entries.length < target) {
+			this._spawn();
+		}
+	}
+
+	_acquireEntry() {
+		const idle = this.entries.find(entry => entry.inFlight === 0);
+		if (idle) return idle;
+
+		if (this.entries.length < this.maxWorkers) {
+			return this._spawn();
+		}
+
+		let best = this.entries[0];
+		for (let i = 1; i < this.entries.length; i++) {
+			if (this.entries[i].inFlight < best.inFlight) {
+				best = this.entries[i];
+			}
+		}
+		return best;
+	}
+
+	async rpc(method, args) {
+		const entry = this._acquireEntry();
+		entry.inFlight++;
+		try {
+			return await entry.client.rpc(method, args);
+		} finally {
+			entry.inFlight--;
+		}
+	}
+
+	getMove(params) {
+		return this.rpc('getMove', params);
+	}
+
+	rateMove(params) {
+		return this.rpc('rateMove', params);
+	}
+
+	getTopMoves(params) {
+		return this.rpc('getTopMoves', params);
+	}
+
+	terminate() {
+		this.entries.forEach(entry => entry.client.terminate());
+		this.entries = [];
+	}
+}
+
+let sharedPool = null;
+let sharedConsumers = 0;
 
 export function getSharedStackRabbit() {
-	if (!sharedClient) {
-		sharedClient = new StackRabbit();
+	if (!sharedPool) {
+		sharedPool = new StackRabbitPool();
 	}
-	return sharedClient;
+	sharedConsumers++;
+	sharedPool.ensureSize(sharedConsumers);
+	return sharedPool;
 }
