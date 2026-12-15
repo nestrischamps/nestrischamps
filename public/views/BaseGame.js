@@ -4,7 +4,11 @@ import BinaryFrame from '../js/BinaryFrame.js';
 import { GAME_MODE_STATE, PLAY_STATE } from '../js/MemoryFrame.js';
 import Board from './Board.js';
 import { peek } from './utils.js';
-import { createEmptyAccuracy, evaluateMoveRating } from './accuracy.js';
+import {
+	createEmptyAccuracy,
+	evaluateMoveRating,
+	getAccuracyFromMeanLoss,
+} from './accuracy.js';
 import {
 	PIECES,
 	DROUGHT_PANIC_THRESHOLD,
@@ -1030,16 +1034,17 @@ export default class BaseGame {
 		const acc = this.data.accuracy;
 
 		if (piece_evt.rating) {
-			acc.total_score -= piece_evt.rating.score;
+			acc.total_loss -= piece_evt.rating.penalizedLoss;
 			acc.grades[piece_evt.rating.grade]--;
 			acc.count--;
 		}
 
 		piece_evt.rating = rating;
 		acc.count++;
-		acc.total_score += rating.score;
+		acc.total_loss += rating.penalizedLoss;
 		acc.grades[rating.grade]++;
-		acc.overall = acc.total_score / acc.count;
+		acc.mean_loss = acc.total_loss / acc.count;
+		acc.overall = getAccuracyFromMeanLoss(acc.mean_loss);
 
 		const accuracy = { ...acc, grades: { ...acc.grades } };
 		const event = { pieceIndex, piece: piece_evt, rating, accuracy };
@@ -1076,14 +1081,15 @@ export default class BaseGame {
 			if (!rating) continue;
 
 			acc.count++;
-			acc.total_score += rating.score;
+			acc.total_loss += rating.penalizedLoss;
 			acc.grades[rating.grade]++;
 
 			if (windowSize && acc.count >= windowSize) break;
 		}
 
 		if (acc.count > 0) {
-			acc.overall = acc.total_score / acc.count;
+			acc.mean_loss = acc.total_loss / acc.count;
+			acc.overall = getAccuracyFromMeanLoss(acc.mean_loss);
 		}
 
 		return acc;
