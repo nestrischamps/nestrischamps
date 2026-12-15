@@ -640,7 +640,7 @@ export default class BaseGame {
 		// update score
 		this.data.score.current = real_score;
 
-		const efficiency_ratio = this.data.running_stats.efficiency / 300;
+		const projection_ratio = this.data.running_stats.efficiency / 300;
 
 		// make copies of all the runways and projections
 		this.data.score.runways = { ...this.data.score.runways };
@@ -659,7 +659,7 @@ export default class BaseGame {
 				);
 			this.data.score.runways[`LV${threshold_level}`] = runway;
 			this.data.score.projections[`LV${threshold_level}`] = Math.round(
-				runway * efficiency_ratio
+				runway * projection_ratio
 			);
 		}
 
