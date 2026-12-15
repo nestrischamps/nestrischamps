@@ -31,6 +31,7 @@
 			.right .score,
 			.right .lines,
 			.right .level,
+			.right .accuracy,
 			.right .efficiency,
 			.right .tetris_rate {
 				left: unset;
@@ -57,6 +58,7 @@
 			.left .score,
 			.left .lines,
 			.left .level,
+			.left .accuracy,
 			.left .efficiency,
 			.left .tetris_rate {
 				right: unset;
@@ -165,6 +167,10 @@
 				padding-bottom: 27px;
 			}
 
+			.accuracy {
+				top: 710px;
+			}
+
 			.efficiency {
 				top: 811px;
 			}
@@ -270,6 +276,11 @@
 
 				<div class="box tetris_rate">
 					<div class="header">TETRIS RATE</div>
+					<div class="content">---</div>
+				</div>
+
+				<div class="box accuracy">
+					<div class="header">ACCURACY</div>
 					<div class="content">---</div>
 				</div>
 
@@ -469,6 +480,7 @@
 						level: document.querySelector(`.level .content`),
 						lines: document.querySelector(`.lines .content`),
 						trt: document.querySelector(`.tetris_rate .content`),
+						accuracy: document.querySelector(`.accuracy .content`),
 						eff: document.querySelector(`.efficiency .content`),
 						running_trt: document.querySelector(`.running_trt`),
 						preview: document.querySelector(`.next_piece`),
@@ -536,71 +548,73 @@
 				let animId = null;
 				let disappearId = null;
 
-				player.onMoveRating = ({ grade }) => {
-					if (gradeText) gradeText.remove();
-					if (animId) cancelAnimationFrame(animId);
-					if (disappearId) clearTimeout(disappearId);
+				if (QueryString.get('srabbit_rate') === '1') {
+					player.onMoveRating = ({ grade }) => {
+						if (gradeText) gradeText.remove();
+						if (animId) cancelAnimationFrame(animId);
+						if (disappearId) clearTimeout(disappearId);
 
-					const feedbackObj = Object.values(srabbit_ratings).find(
-						rating => rating.score === grade
-					);
-					if (!feedbackObj) return;
-					if (
-						!feedbackObj.idx ||
-						feedbackObj.idx >= feedbackObj.feedbacks.length
-					) {
-						feedbackObj.idx = 0;
-						shuffle(feedbackObj.feedbacks);
-					}
-					const feedback = feedbackObj.feedbacks[feedbackObj.idx++];
-
-					gradeText = document.createElement('div');
-					gradeText.classList.add('srabbit_rating');
-
-					if (grade >= 3) {
-						gradeText.innerHTML = `<p>${feedback}</p>${++streak}`;
-						gradeText.style.color = '#0eff0e';
-					} else {
-						gradeText.style.color = grade >= 1 ? '#ffa500' : '#fd0009';
-						gradeText.innerHTML = `${feedback}`;
-						streak = 0;
-					}
-
-					player.dom.field.append(gradeText);
-
-					let start = null;
-					const duration = 800;
-					const initialScale = 0;
-					const finalScale = 1;
-					const randomAngle = getRandomAngle(3, 10);
-
-					function step(timestamp) {
-						if (!start) start = timestamp;
-						let progress = timestamp - start;
-						let easedScale = easeOutElastic(
-							progress,
-							initialScale,
-							finalScale - initialScale,
-							duration
+						const feedbackObj = Object.values(srabbit_ratings).find(
+							rating => rating.score === grade
 						);
+						if (!feedbackObj) return;
+						if (
+							!feedbackObj.idx ||
+							feedbackObj.idx >= feedbackObj.feedbacks.length
+						) {
+							feedbackObj.idx = 0;
+							shuffle(feedbackObj.feedbacks);
+						}
+						const feedback = feedbackObj.feedbacks[feedbackObj.idx++];
 
-						if (progress < duration) {
-							animId = requestAnimationFrame(step);
+						gradeText = document.createElement('div');
+						gradeText.classList.add('srabbit_rating');
+
+						if (grade >= 3) {
+							gradeText.innerHTML = `<p>${feedback}</p>${++streak}`;
+							gradeText.style.color = '#0eff0e';
 						} else {
-							// Ensure the final state is exactly scale(1)
-							easedScale = 1;
-							disappearId = setTimeout(() => {
-								disappearId = clearTimeout(disappearId);
-								gradeText.remove();
-								gradeText = null;
-							}, duration);
+							gradeText.style.color = grade >= 1 ? '#ffa500' : '#fd0009';
+							gradeText.innerHTML = `${feedback}`;
+							streak = 0;
 						}
 
-						gradeText.style.transform = `rotate(${randomAngle}deg) translate(-50%, -50%) scale(${easedScale})`;
-					}
+						player.dom.field.append(gradeText);
 
-					animId = requestAnimationFrame(step);
-				};
+						let start = null;
+						const duration = 800;
+						const initialScale = 0;
+						const finalScale = 1;
+						const randomAngle = getRandomAngle(3, 10);
+
+						function step(timestamp) {
+							if (!start) start = timestamp;
+							let progress = timestamp - start;
+							let easedScale = easeOutElastic(
+								progress,
+								initialScale,
+								finalScale - initialScale,
+								duration
+							);
+
+							if (progress < duration) {
+								animId = requestAnimationFrame(step);
+							} else {
+								// Ensure the final state is exactly scale(1)
+								easedScale = 1;
+								disappearId = setTimeout(() => {
+									disappearId = clearTimeout(disappearId);
+									gradeText.remove();
+									gradeText = null;
+								}, duration);
+							}
+
+							gradeText.style.transform = `rotate(${randomAngle}deg) translate(-50%, -50%) scale(${easedScale})`;
+						}
+
+						animId = requestAnimationFrame(step);
+					};
+				}
 
 				const API = {
 					frame(player_idx, data) {

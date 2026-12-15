@@ -143,7 +143,6 @@
 			.name,
 			.tetris_rate,
 			.drought,
-			.accuracy,
 			.level {
 				padding-right: 0;
 			}
@@ -226,13 +225,12 @@
 			.level,
 			.tetris_rate,
 			.drought,
-			.accuracy,
 			.flag {
 				--offset: var(--board-offset);
 			}
 
 			.hearts {
-				bottom: -682px;
+				bottom: -765px;
 				height: unset;
 				padding: 5px 3px;
 				font-size: 0px;
@@ -258,8 +256,7 @@
 
 			.level,
 			.tetris_rate,
-			.drought,
-			.accuracy {
+			.drought {
 				padding-top: 5px;
 				width: 78px;
 				height: 54px;
@@ -267,15 +264,11 @@
 
 			.tetris_rate,
 			.drought {
-				top: 756px;
-			}
-
-			.accuracy {
 				top: 839px;
 			}
 
 			.level {
-				top: 673px;
+				top: 756px;
 				width: 56px;
 			}
 
@@ -421,30 +414,25 @@
 			}
 
 			.match.small .next_piece {
-				z-index: 5;
+				z-index: 4;
 				top: 139px;
 			}
 
 			.match.small .lines {
-				z-index: 4;
+				z-index: 3;
 				width: 154px;
 				top: 225px;
 			}
 
 			.match.small .level {
-				z-index: 3;
+				z-index: 2;
 				top: 311px;
 				width: 78px;
 			}
 
-			.match.small .accuracy {
-				z-index: 2;
-				top: 394px;
-			}
-
 			.match.small .tetris_rate,
 			.match.small .drought {
-				top: 477px;
+				top: 394px;
 				z-index: 1;
 			}
 
@@ -459,7 +447,7 @@
 
 			.match.small .hearts {
 				bottom: unset;
-				top: 560px;
+				top: 477px;
 				flex-direction: column;
 			}
 
@@ -776,11 +764,6 @@
 				<div class="box drought">
 					<div class="header"><img src="/views/red_bar.png" /></div>
 					<div class="value">99</div>
-				</div>
-
-				<div class="box accuracy">
-					<div class="header">ACC</div>
-					<div class="content">---</div>
 				</div>
 
 				<div class="box board"></div>
@@ -1128,7 +1111,6 @@
 							preview: player_node.querySelector(`.next_piece`),
 							field: player_node.querySelector(`.board`),
 							drought: player_node.querySelector(`.drought .value`),
-							accuracy: player_node.querySelector(`.accuracy .content`),
 
 							runway_lv19: player_node.querySelector(`.runways .value .lv19`),
 							runway_lv29: player_node.querySelector(`.runways .value .lv29`),
@@ -1158,9 +1140,6 @@
 							preview_pixel_size: 3.75,
 							format_score: v => readableScoreFomatter(v),
 							stereo: translate([1, 2], [-1, 1], player_num),
-							...(isDAS && !QueryString.get('srabbit_input_speed')
-								? { srabbit_input_speed: 'das' }
-								: {}),
 						}
 					);
 
