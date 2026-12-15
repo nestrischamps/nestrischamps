@@ -131,6 +131,7 @@ Both the built-in browser emulator (`/room/emu`) and EverDrive N8 Pro direct cap
 - [Multiviewer Capture](./docs/multiviewer_capture.md) — multi-player tournament capture setup
 - [BinaryFrame V5](./docs/binary_frame_v5.md) — direct memory frame wire format
 - [StackRabbit](./docs/stackrabbit.md) — WASM engine maintenance and worker setup
+- [Tetris Rate and Efficiency](./docs/trt_and_efficiency.md): definitions, formulas, and rationale for TRT and Efficiency
 - [Admin APIs](./docs/admin_apis.md) and [User APIs](./docs/user_apis.md) — HTTP/RPC endpoints
 
 ## Related Projects
