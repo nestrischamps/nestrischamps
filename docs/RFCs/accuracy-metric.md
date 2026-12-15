@@ -32,7 +32,7 @@ Two widely used chess accuracy designs inform this proposal:
 
 What carries over cleanly to NES Tetris:
 
-- Smooth exponential decay from evaluation loss avoids the sharp cliffs of discrete buckets while keeping every move bounded in `[0, 1]`.
+- Smooth exponential decay from evaluation loss keeps every move bounded in `[0, 1]` without abrupt score cliffs around fixed thresholds.
 - Targeting a ~60% to 95% spread for competitive games gives useful separation without clustering top players at 99.9%.
 
 What differs in NES Tetris:
@@ -87,18 +87,18 @@ xychart-beta
     line [100, 100, 92, 85, 78, 66, 56, 47, 40, 31, 21, 14, 9, 4, 2]
 ```
 
-Comparison against the earlier proof-of-concept discrete 0 to 4 bucket average (`grade / 4` at thresholds `1, 3, 6, 15`):
+Reference points on the curve:
 
-| Eval loss | Move category | Proposed move score | Old 0 to 4 bucket score |
-| --- | --- | --- | --- |
-| <= 1 | Best | 100% | 100% |
-| 2 | Excellent | 92% | 75% |
-| 3 | Excellent / stylistic | 85% | 75% |
-| 6 | Inaccuracy | 66% | 50% |
-| 10 | Mistake | 47% | 25% |
-| 15 | Mistake / blunder edge | 31% | 25% |
-| 25 | Blunder | 14% | 0% |
-| 50 | Severe blunder | 2% | 0% |
+| Eval loss | Move category | Move score |
+| --- | --- | --- |
+| <= 1 | Best | 100% |
+| 2 | Excellent | 92% |
+| 3 | Excellent / stylistic | 85% |
+| 6 | Inaccuracy | 66% |
+| 10 | Mistake | 47% |
+| 15 | Mistake / blunder edge | 31% |
+| 25 | Blunder | 14% |
+| 50 | Severe blunder | 2% |
 
 ## 5. Multi-Piece Evolution Examples
 
@@ -108,61 +108,61 @@ The three 10-piece sequences below show how the displayed cumulative metric evol
 
 Mostly best moves with one excellent alternative and one small inaccuracy.
 
-| Piece | Move type | Eval loss | Move score | Running display (exact) | Old 0 to 4 display |
-| --- | --- | --- | --- | --- | --- |
-| 1 | Best | 0.0 | 100.0% | `100` (100.0%) | `100` |
-| 2 | Best | 0.4 | 100.0% | `100` (100.0%) | `100` |
-| 3 | Best | 0.8 | 100.0% | `100` (100.0%) | `100` |
-| 4 | Excellent | 2.5 | 88.2% | `97%` (97.1%) | `94%` |
-| 5 | Best | 0.2 | 100.0% | `98%` (97.6%) | `95%` |
-| 6 | Best | 0.0 | 100.0% | `98%` (98.0%) | `96%` |
-| 7 | Inaccuracy | 4.5 | 74.7% | `95%` (94.7%) | `89%` |
-| 8 | Best | 0.6 | 100.0% | `95%` (95.4%) | `91%` |
-| 9 | Best | 1.0 | 100.0% | `96%` (95.9%) | `92%` |
-| 10 | Best | 0.3 | 100.0% | `96%` (96.3%) | `93%` |
+| Piece | Move type | Eval loss | Move score | Running display (exact) |
+| --- | --- | --- | --- | --- |
+| 1 | Best | 0.0 | 100.0% | `100` (100.0%) |
+| 2 | Best | 0.4 | 100.0% | `100` (100.0%) |
+| 3 | Best | 0.8 | 100.0% | `100` (100.0%) |
+| 4 | Excellent | 2.5 | 88.2% | `97%` (97.1%) |
+| 5 | Best | 0.2 | 100.0% | `98%` (97.6%) |
+| 6 | Best | 0.0 | 100.0% | `98%` (98.0%) |
+| 7 | Inaccuracy | 4.5 | 74.7% | `95%` (94.7%) |
+| 8 | Best | 0.6 | 100.0% | `95%` (95.4%) |
+| 9 | Best | 1.0 | 100.0% | `96%` (95.9%) |
+| 10 | Best | 0.3 | 100.0% | `96%` (96.3%) |
 
 ### Sequence B: Unconventional / creative stacking
 
-Frequent 2 to 4 point stylistic departures from StackRabbit's top line, with zero blunders. Notice how the old bucket scale stalls at `75%` while the continuous curve stays at `90%` (still visibly below textbook `96%`).
+Frequent 2 to 4 point stylistic departures from StackRabbit's top line, with zero blunders. The score settles around `90%`, visibly below textbook play (`96%`) without reading like a mistake-heavy game.
 
-| Piece | Move type | Eval loss | Move score | Running display (exact) | Old 0 to 4 display |
-| --- | --- | --- | --- | --- | --- |
-| 1 | Best | 0.5 | 100.0% | `100` (100.0%) | `100` |
-| 2 | Stylistic | 2.4 | 89.0% | `94%` (94.5%) | `88%` |
-| 3 | Stylistic | 3.2 | 83.2% | `91%` (90.7%) | `75%` |
-| 4 | Excellent | 1.8 | 93.6% | `91%` (91.4%) | `75%` |
-| 5 | Stylistic | 4.0 | 77.9% | `89%` (88.7%) | `70%` |
-| 6 | Best | 0.3 | 100.0% | `91%` (90.6%) | `75%` |
-| 7 | Stylistic | 2.8 | 86.1% | `90%` (90.0%) | `75%` |
-| 8 | Stylistic | 3.5 | 81.2% | `89%` (88.9%) | `72%` |
-| 9 | Best | 0.9 | 100.0% | `90%` (90.1%) | `75%` |
-| 10 | Excellent | 2.2 | 90.5% | `90%` (90.1%) | `75%` |
+| Piece | Move type | Eval loss | Move score | Running display (exact) |
+| --- | --- | --- | --- | --- |
+| 1 | Best | 0.5 | 100.0% | `100` (100.0%) |
+| 2 | Stylistic | 2.4 | 89.0% | `94%` (94.5%) |
+| 3 | Stylistic | 3.2 | 83.2% | `91%` (90.7%) |
+| 4 | Excellent | 1.8 | 93.6% | `91%` (91.4%) |
+| 5 | Stylistic | 4.0 | 77.9% | `89%` (88.7%) |
+| 6 | Best | 0.3 | 100.0% | `91%` (90.6%) |
+| 7 | Stylistic | 2.8 | 86.1% | `90%` (90.0%) |
+| 8 | Stylistic | 3.5 | 81.2% | `89%` (88.9%) |
+| 9 | Best | 0.9 | 100.0% | `90%` (90.1%) |
+| 10 | Excellent | 2.2 | 90.5% | `90%` (90.1%) |
 
 ### Sequence C: Mistake, buried hole, and recovery
 
 Clean opening, then a 12-point mistake followed by a 45-point buried hole, then 5 clean recovery pieces.
 
-| Piece | Move type | Eval loss | Move score | Running display (exact) | Old 0 to 4 display |
-| --- | --- | --- | --- | --- | --- |
-| 1 | Best | 0.2 | 100.0% | `100` (100.0%) | `100` |
-| 2 | Best | 0.5 | 100.0% | `100` (100.0%) | `100` |
-| 3 | Excellent | 2.0 | 92.0% | `97%` (97.3%) | `92%` |
-| 4 | Mistake | 12.0 | 40.0% | `83%` (83.0%) | `75%` |
-| 5 | Buried hole | 45.0 | 2.6% | `67%` (66.9%) | `60%` |
-| 6 | Excellent | 3.0 | 84.6% | `70%` (69.9%) | `63%` |
-| 7 | Best | 0.4 | 100.0% | `74%` (74.2%) | `68%` |
-| 8 | Best | 0.0 | 100.0% | `77%` (77.4%) | `72%` |
-| 9 | Best | 0.8 | 100.0% | `80%` (79.9%) | `75%` |
-| 10 | Best | 0.5 | 100.0% | `82%` (81.9%) | `78%` |
+| Piece | Move type | Eval loss | Move score | Running display (exact) |
+| --- | --- | --- | --- | --- |
+| 1 | Best | 0.2 | 100.0% | `100` (100.0%) |
+| 2 | Best | 0.5 | 100.0% | `100` (100.0%) |
+| 3 | Excellent | 2.0 | 92.0% | `97%` (97.3%) |
+| 4 | Mistake | 12.0 | 40.0% | `83%` (83.0%) |
+| 5 | Buried hole | 45.0 | 2.6% | `67%` (66.9%) |
+| 6 | Excellent | 3.0 | 84.6% | `70%` (69.9%) |
+| 7 | Best | 0.4 | 100.0% | `74%` (74.2%) |
+| 8 | Best | 0.0 | 100.0% | `77%` (77.4%) |
+| 9 | Best | 0.8 | 100.0% | `80%` (79.9%) |
+| 10 | Best | 0.5 | 100.0% | `82%` (81.9%) |
 
 ### Full-game (~150 pieces) archetype simulation
 
-| Player archetype | Approximate move mix (Best / Exc / Inacc / Mistake / Blunder) | Proposed metric | Old 0 to 4 buckets |
-| --- | --- | --- | --- |
-| Textbook pro | 57% / 23% / 11% / 7% / 2% | ~90% | ~81% |
-| Creative / unconventional pro | 33% / 32% / 20% / 11% / 3% | ~82% | ~70% |
-| Solid competitive | 32% / 21% / 19% / 18% / 10% | ~74% | ~62% |
-| Scrambling / blunder-heavy | 20% / 16% / 17% / 25% / 21% | ~59% | ~47% |
+| Player archetype | Approximate move mix (Best / Exc / Inacc / Mistake / Blunder) | Expected accuracy |
+| --- | --- | --- |
+| Textbook pro | 57% / 23% / 11% / 7% / 2% | ~90% |
+| Creative / unconventional pro | 33% / 32% / 20% / 11% / 3% | ~82% |
+| Solid competitive | 32% / 21% / 19% / 18% / 10% | ~74% |
+| Scrambling / blunder-heavy | 20% / 16% / 17% / 25% / 21% | ~59% |
 
 ## 6. Engine Configuration, Determinism, and Playstyles
 
