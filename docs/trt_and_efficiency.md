@@ -115,7 +115,15 @@ Meanwhile, all standard broadcast layouts render `EFF%` so viewers can read `TRT
 
 ## Subtle details and edge cases
 
+### NestrisChamps client-side limitations
+
+NestrisChamps computes `TRT` and `EFF` client-side in the renderer ([`BaseGame`](../public/views/BaseGame.js)) by accumulating line clears as frames arrive and dividing by the reported total line count (`data.lines`). Because the renderer does not know about clears that happened before it started observing the game:
+
+1. Mid-game capture: games captured after they have already started show inaccurate `TRT` and `EFF` values, because earlier line clears are unknown while `data.lines` still includes those lines.
+2. Mid-game layout refresh: refreshing a layout mid-game (for example, to fix a player camera bug) resets the renderer state and restarts tracking from that point, producing inaccurate `TRT` and `EFF` values for the rest of that game.
+
+### General metric properties
+
 - Drop points are excluded: soft-drop pushdown points depend on play style and board height rather than line-clear efficiency, so `S_norm` sums only `SCORE_BASES[cleared]`.
 - Level transitions do not skew the metric: clearing a tetris on level 18 counts identically to clearing a tetris on level 19 or level 29.
-- Starting at a non-zero line count (mid-game capture): `EFF_raw` divides `S_norm` by `data.lines`. If capture begins mid-game with existing lines and `S_norm = 0`, subsequent clears dilute against total game lines (`data.lines`) unless tracked from game start (`lines = 0`).
 - Two games with the same `EFF_raw` on the same level distribution: as noted in [TAUS](https://github.com/ejona86/taus), two games played over the same sequence of levels that finish with the same `EFF_raw` and line count earn the exact same line-clear score.
