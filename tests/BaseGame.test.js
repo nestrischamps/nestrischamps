@@ -276,6 +276,134 @@ describe('BaseGame', () => {
 		expect(game.clears).toHaveLength(1);
 	});
 
+	describe('accuracy tracking', () => {
+		function makePieceFramesGame(seekableFrames = false) {
+			const g = new BaseGame({ seekableFrames });
+			const pieces = ['T', 'J', 'Z', 'O', 'S'];
+			let ctime = 1000;
+
+			// Initial frame with empty board
+			g.setFrame({
+				gameid: 1,
+				ctime,
+				game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+				level: 18,
+				lines: 0,
+				score: 0,
+				preview: pieces[1],
+				cur_piece: pieces[0],
+				field: Array(200).fill(0),
+			});
+
+			// Spawn 4 more pieces by adding 4 blocks each time on row 19/18
+			let blocks = 0;
+			for (let idx = 1; idx < pieces.length; idx++) {
+				ctime += 200;
+				const field = Array(200).fill(0);
+				blocks += 4;
+				for (let b = 0; b < blocks; b++) {
+					field[199 - b] = 1;
+				}
+				g.setFrame({
+					gameid: 1,
+					ctime,
+					game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+					level: 18,
+					lines: 0,
+					score: 0,
+					cur_piece: idx === 1 ? pieces[0] : null,
+					preview: pieces[idx + 1] || 'I',
+					field,
+				});
+			}
+
+			return g;
+		}
+
+		it('records ratings, triggers onMoveRating, and updates running accuracy', () => {
+			const g = makePieceFramesGame(false);
+			const events = [];
+			g.onMoveRating = evt => events.push(evt);
+
+			expect(g.getAccuracy()).toEqual({
+				count: 0,
+				total_score: 0,
+				overall: null,
+				grades: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 },
+			});
+
+			const evt0 = g.recordMoveRating(0, {
+				playerMoveAfterAdjustment: 30,
+				bestMoveAfterAdjustment: 30,
+			});
+			expect(evt0.pieceIndex).toBe(0);
+			expect(evt0.rating.score).toBe(1);
+			expect(evt0.accuracy.count).toBe(1);
+			expect(evt0.accuracy.overall).toBe(1);
+			expect(events).toHaveLength(1);
+
+			// Re-rating the same piece replaces its contribution idempotently
+			g.recordMoveRating(0, {
+				playerMoveAfterAdjustment: 17,
+				bestMoveAfterAdjustment: 30,
+			});
+			expect(g.data.accuracy.count).toBe(1);
+			expect(g.data.accuracy.grades[4]).toBe(0);
+			expect(g.data.accuracy.grades[1]).toBe(1);
+			expect(g.data.accuracy.overall).toBeCloseTo(Math.exp(-1), 6);
+
+			// Out-of-bounds or invalid payloads return null safely
+			expect(
+				g.recordMoveRating(99, {
+					playerMoveAfterAdjustment: 30,
+					bestMoveAfterAdjustment: 30,
+				})
+			).toBeNull();
+			expect(g.recordMoveRating(1, null)).toBeNull();
+		});
+
+		it('computes seekable frame accuracy without spoiling the falling piece and supports rolling windows', () => {
+			const g = makePieceFramesGame(true);
+
+			// 4 completed placements for pieces 0..3; skip piece 1 (e.g. OCR miss)
+			g.recordMoveRating(0, {
+				playerMoveAfterAdjustment: 30,
+				bestMoveAfterAdjustment: 30,
+			}); // score = 1, grade 4
+			g.recordMoveRating(2, {
+				playerMoveAfterAdjustment: 17,
+				bestMoveAfterAdjustment: 30,
+			}); // loss = 13 -> exp(-1), grade 1
+			g.recordMoveRating(3, {
+				playerMoveAfterAdjustment: 29.5,
+				bestMoveAfterAdjustment: 30,
+			}); // loss = 0.5 -> 1, grade 4
+
+			// Live game accuracy has all 3 rated placements
+			const liveAcc = g.getAccuracy();
+			expect(liveAcc.count).toBe(3);
+			expect(liveAcc.overall).toBeCloseTo((1 + Math.exp(-1) + 1) / 3, 6);
+
+			// Frame at piece 1 spawning (frames[1], pieces.length === 1): falling piece 0 not yet placed
+			const frameAtSpawn1 = g.frames[1];
+			expect(frameAtSpawn1.pieces).toHaveLength(1);
+			expect(g.getAccuracy(frameAtSpawn1).count).toBe(0);
+			expect(g.getAccuracy(frameAtSpawn1).overall).toBeNull();
+
+			// Frame at piece 4 spawning (frames[4], pieces.length === 4): pieces 0 and 2 completed (1 skipped, 3 falling)
+			const frameAtSpawn4 = g.frames[4];
+			expect(frameAtSpawn4.pieces).toHaveLength(4);
+			const accAtSpawn4 = g.getAccuracy(frameAtSpawn4);
+			expect(accAtSpawn4.count).toBe(2);
+			expect(accAtSpawn4.overall).toBeCloseTo((1 + Math.exp(-1)) / 2, 6);
+
+			// Rolling window of last 2 rated moves (pieces 3 and 2)
+			const windowAcc = g.getAccuracy(null, { window: 2 });
+			expect(windowAcc.count).toBe(2);
+			expect(windowAcc.overall).toBeCloseTo((1 + Math.exp(-1)) / 2, 6);
+		});
+	});
+
 	it('keeps raw efficiency in running_stats while exposing normalized percentage ratio', () => {
 		const field = Array(200).fill(0);
 		let ctime = 1000;

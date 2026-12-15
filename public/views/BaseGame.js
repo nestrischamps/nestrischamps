@@ -4,6 +4,7 @@ import BinaryFrame from '../js/BinaryFrame.js';
 import { GAME_MODE_STATE, PLAY_STATE } from '../js/MemoryFrame.js';
 import Board from './Board.js';
 import { peek } from './utils.js';
+import { createEmptyAccuracy, evaluateMoveRating } from './accuracy.js';
 import {
 	PIECES,
 	DROUGHT_PANIC_THRESHOLD,
@@ -108,6 +109,7 @@ export default class BaseGame {
 	onNewGame() {}
 	onCurtainDown() {}
 	onTetris(_full_rows) {}
+	onMoveRating() {}
 
 	end() {
 		if (!this.over) {
@@ -290,6 +292,7 @@ export default class BaseGame {
 			},
 
 			num_blocks: this._getNumBlocks(frame),
+			accuracy: createEmptyAccuracy(),
 		};
 
 		PIECES.forEach(name => {
@@ -1008,6 +1011,82 @@ export default class BaseGame {
 				indexes: this.array_views[name],
 			};
 		});
+	}
+
+	recordMoveRating(pieceIndex, ratings) {
+		if (
+			!this.data ||
+			!Number.isInteger(pieceIndex) ||
+			pieceIndex < 0 ||
+			pieceIndex >= this.pieces.length
+		) {
+			return null;
+		}
+
+		const rating = evaluateMoveRating(ratings);
+		if (!rating) return null;
+
+		const piece_evt = this.pieces[pieceIndex];
+		const acc = this.data.accuracy;
+
+		if (piece_evt.rating) {
+			acc.total_score -= piece_evt.rating.score;
+			acc.grades[piece_evt.rating.grade]--;
+			acc.count--;
+		}
+
+		piece_evt.rating = rating;
+		acc.count++;
+		acc.total_score += rating.score;
+		acc.grades[rating.grade]++;
+		acc.overall = acc.total_score / acc.count;
+
+		const accuracy = { ...acc, grades: { ...acc.grades } };
+		const event = { pieceIndex, piece: piece_evt, rating, accuracy };
+
+		this.onMoveRating(event);
+
+		return event;
+	}
+
+	getAccuracy(frame = null, { window = null } = {}) {
+		if (!this.data) return createEmptyAccuracy();
+
+		const windowSize = Number.isInteger(window) && window > 0 ? window : null;
+
+		if (
+			!windowSize &&
+			(!frame ||
+				(frame.pieces.length === this.pieces.length &&
+					!this.pieces[this.pieces.length - 1]?.rating))
+		) {
+			return {
+				...this.data.accuracy,
+				grades: { ...this.data.accuracy.grades },
+			};
+		}
+
+		const pieces = frame ? frame.pieces : this.pieces;
+		// Exclude the currently falling piece when inspecting a frame to prevent spoilers while seeking
+		const endIdx = frame ? Math.max(0, pieces.length - 1) : pieces.length;
+		const acc = createEmptyAccuracy();
+
+		for (let idx = endIdx - 1; idx >= 0; idx--) {
+			const rating = pieces[idx]?.rating;
+			if (!rating) continue;
+
+			acc.count++;
+			acc.total_score += rating.score;
+			acc.grades[rating.grade]++;
+
+			if (windowSize && acc.count >= windowSize) break;
+		}
+
+		if (acc.count > 0) {
+			acc.overall = acc.total_score / acc.count;
+		}
+
+		return acc;
 	}
 
 	getFrame(idx) {

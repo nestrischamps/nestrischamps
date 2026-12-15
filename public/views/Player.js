@@ -18,6 +18,12 @@ import {
 } from '/views/constants.js';
 import addStackRabbitRecommendation from '/views/addStackRabbitRecommendation.js';
 import {
+	getSharedStackRabbit,
+	isValidInputSpeed,
+	isValidAggressionLevel,
+	buildMoveParams,
+} from '/views/StackRabbit.js';
+import {
 	easeInQuad,
 	easeInQuint,
 	easeOutQuart,
@@ -150,24 +156,6 @@ const fake_piece_evt = {
 const whiteToBlackGradient = new Gradient('#FFFFFF', '#000000');
 const whiteToTransparentGradient = new Gradient('#FFFFFF', [255, 255, 255, 0]);
 
-const STACKRABBIT_INPUT_TIMELINES = {
-	2: 'X.............................',
-	6: 'X.........',
-	7: 'X.......',
-	8: 'X......',
-	10: 'X.....',
-	11: 'X.....X....X....',
-	12: 'X....',
-	13: 'X....X...',
-	13_5: 'X....X...X...',
-	14: 'X....X...X...X...',
-	15: 'X...',
-	18: 'X..X..X...',
-	20: 'X..',
-	24: 'X.X..',
-	30: 'X.',
-};
-
 const DEFAULT_DOM_REFS = {
 	name: DOM_DEV_NULL,
 	score: DOM_DEV_NULL,
@@ -211,15 +199,26 @@ const DEFAULT_OPTIONS = {
 	srabbit: QueryString.get('srabbit') === '1',
 	srabbit_input_speed: (() => {
 		const value = QueryString.get('srabbit_input_speed');
-		return /^\d+(_5)?$/.test(value) && value in STACKRABBIT_INPUT_TIMELINES
-			? value
-			: '12';
+		return isValidInputSpeed(value) ? value : '12';
 	})(),
 	srabbit_playout_length: (() => {
 		const value = QueryString.get('srabbit_playout_length');
 		return /^[123]$/.test(value) ? parseInt(value, 10) : 2;
 	})(),
-	srabbit_rate: QueryString.get('srabbit_rate') === '1',
+	srabbit_rate_playout_length: (() => {
+		const value = QueryString.get('srabbit_playout_length');
+		return /^[123]$/.test(value) ? parseInt(value, 10) : 1;
+	})(),
+	srabbit_aggression: (() => {
+		const value = QueryString.get('srabbit_aggression');
+		return isValidAggressionLevel(value) ? value : 'safe';
+	})(),
+	srabbit_rate: (() => {
+		const value = QueryString.get('srabbit_rate');
+		if (value === '1') return true;
+		if (value === '0') return false;
+		return null;
+	})(),
 	curtain: 1,
 	buffer_time: (() => {
 		const value = QueryString.get('buffer_time');
@@ -507,27 +506,17 @@ export default class Player extends EventTarget {
 			this.mute();
 		}
 
-		if (this.options.srabbit) {
-			this.options.srabbit_input_timeline =
-				STACKRABBIT_INPUT_TIMELINES[this.options.srabbit_input_speed];
+		const srabbitDisabled = QueryString.get('srabbit') === '0';
+		if (this.options.srabbit_rate === null) {
+			this.options.srabbit_rate =
+				!srabbitDisabled && this.dom.accuracy !== DOM_DEV_NULL;
+		} else {
+			this.options.srabbit_rate =
+				Boolean(this.options.srabbit_rate) && !srabbitDisabled;
+		}
 
-			this.stackRabbitWorker = new Worker(
-				'/views/stackrabbit/wasmRabbit-worker.js'
-			);
-
-			this.stackRabbitWorker.rpc = (...command) => {
-				return new Promise((resolve, reject) => {
-					const channel = new MessageChannel();
-					channel.port1.onmessage = ({ data }) => {
-						if (data.error) {
-							reject(data.error);
-						} else {
-							resolve(data.result);
-						}
-					};
-					this.stackRabbitWorker.postMessage(command, [channel.port2]);
-				});
-			};
+		if (this.options.srabbit || this.options.srabbit_rate) {
+			this.stackRabbit = getSharedStackRabbit();
 		}
 
 		this.renderWinnerFrame = this.renderWinnerFrame.bind(this);
@@ -539,6 +528,7 @@ export default class Player extends EventTarget {
 		this._renderLines = this._renderLines.bind(this);
 		this._renderTransition = this._renderTransition.bind(this);
 		this._renderPiece = this._renderPiece.bind(this);
+		this._renderMoveRating = this._renderMoveRating.bind(this);
 		this._renderNewGame = this._renderNewGame.bind(this);
 		this._onGameStart = this._onGameStart.bind(this);
 		this._renderGameOver = this._renderGameOver.bind(this);
@@ -1007,17 +997,6 @@ export default class Player extends EventTarget {
 	_gameReset() {
 		this.winner_frame = 0;
 
-		this.stackrabbit_accuracy = {
-			evaluations: 0,
-			total_grade: 0,
-			grades: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 },
-			get overall() {
-				return this.evaluations === 0
-					? 0
-					: this.total_grade / (this.evaluations * 4);
-			},
-		};
-
 		this.preview_ctx.clear();
 		this.field_ctx.clear();
 		this.running_trt_ctx?.clear();
@@ -1200,6 +1179,7 @@ export default class Player extends EventTarget {
 		this.game.onTetris = this._doTetris;
 		this.game.onGameStart = this._onGameStart;
 		this.game.onGameOver = this._renderGameOver;
+		this.game.onMoveRating = this._renderMoveRating;
 
 		// Pass-throughs handlers
 		PASSTHROUGH_HANDLERS.forEach(on_name => {
@@ -1224,6 +1204,7 @@ export default class Player extends EventTarget {
 		delete this.game.onTetris;
 		delete this.game.onGameStart;
 		delete this.game.onGameOver;
+		delete this.game.onMoveRating;
 
 		// Pass-throughs handlers
 		PASSTHROUGH_HANDLERS.forEach(on_name => {
@@ -1271,6 +1252,10 @@ export default class Player extends EventTarget {
 
 	getProjection() {
 		return this.game?.data?.score.projection || 0;
+	}
+
+	getAccuracy() {
+		return this.game?.data?.accuracy?.overall ?? null;
 	}
 
 	_setFrameOuter(data) {
@@ -1324,7 +1309,7 @@ export default class Player extends EventTarget {
 		if (!this.game.over) {
 			let field = frame.raw.field;
 
-			if (this.stackRabbitWorker) {
+			if (this.options.srabbit && this.stackRabbit) {
 				const piece_evt = peek(frame.pieces);
 				if (
 					piece_evt &&
@@ -1473,102 +1458,77 @@ export default class Player extends EventTarget {
 
 		if (!piece_evt) {
 			piece_evt = fake_piece_evt;
-		} else if (this.stackRabbitWorker && !piece_evt.recommendation) {
-			piece_evt.recommendation = 'pending';
+		} else if (this.stackRabbit) {
+			if (this.options.srabbit && !piece_evt.recommendation) {
+				piece_evt.recommendation = 'pending';
+				const game = this.game;
+				const params = buildMoveParams({
+					level: frame.raw.level,
+					lines: frame.raw.lines,
+					currentPiece: piece_evt.piece,
+					nextPiece: frame.raw.preview,
+					field: piece_evt.field,
+					inputSpeed: this.options.srabbit_input_speed,
+					playoutLength: this.options.srabbit_playout_length,
+					aggressionLevel: this.options.srabbit_aggression,
+					dasCharge: piece_evt.das?.cur,
+				});
 
-			const params = {
-				level: frame.raw.level <= 18 ? 18 : 19,
-				lines: frame.raw.lines,
-				inputFrameTimeline: this.options.srabbit_input_timeline,
-				currentPiece: piece_evt.piece,
-				nextPiece: frame.raw.preview,
-				board: piece_evt.field.map(cell => (cell ? 1 : 0)).join(''),
-				playoutLength: this.options.srabbit_rate
-					? 1
-					: this.options.srabbit_playout_length,
-			};
+				this.stackRabbit
+					.getMove(params)
+					.then(recommendation => {
+						if (this.game !== game) return;
+						piece_evt.recommendation = recommendation;
+					})
+					.catch(err => {
+						console.error(err);
+					});
+			}
 
-			// const start = Date.now();
-			this.stackRabbitWorker
-				.rpc('getMove', params)
-				.then(recommendation => {
-					// const elapsed = Date.now() - start;
-					piece_evt.recommendation = recommendation;
-					// console.log({
-					// 	elapsed,
-					// 	params,
-					// 	recommendation,
-					// });
-				})
-				.then(() => {
-					if (!this.options.srabbit_rate) return null;
+			if (this.options.srabbit_rate) {
+				const prior_piece_evt = peek(frame.pieces, 1);
 
-					const prior_piece_evt = peek(frame.pieces, 1);
-
-					if (!prior_piece_evt) return null;
-
+				if (
+					prior_piece_evt &&
+					!prior_piece_evt.rating &&
+					!prior_piece_evt.rating_pending
+				) {
+					prior_piece_evt.rating_pending = true;
+					const game = this.game;
+					const pieceIndex = prior_piece_evt.index;
 					const prior_frame = prior_piece_evt.frame;
-
-					const moveParams = {
-						level: prior_frame.raw.level <= 18 ? 18 : 19,
+					const moveParams = buildMoveParams({
+						level: prior_frame.raw.level,
 						lines: prior_frame.raw.lines,
-						inputFrameTimeline: this.options.srabbit_input_timeline,
 						currentPiece: prior_piece_evt.piece,
-						nextPiece: piece_evt.piece,
-						board: prior_piece_evt.field.map(cell => (cell ? 1 : 0)).join(''),
-						secondBoard: params.board,
-						playoutLength: this.options.srabbit_rate
-							? 1
-							: this.options.srabbit_playout_length,
-					};
+						nextPiece:
+							prior_frame.raw.preview === null ? null : piece_evt.piece,
+						field: prior_piece_evt.field,
+						secondField: piece_evt.field,
+						inputSpeed: this.options.srabbit_input_speed,
+						playoutLength: this.options.srabbit_rate_playout_length,
+						aggressionLevel: this.options.srabbit_aggression,
+						dasCharge: prior_piece_evt.das?.cur,
+					});
 
-					this.stackRabbitWorker
-						.rpc('rateMove', moveParams)
+					this.stackRabbit
+						.rateMove(moveParams)
 						.then(ratings => {
-							const { playerMoveAfterAdjustment, bestMoveAfterAdjustment } =
-								ratings;
-							let grade;
-
-							if (playerMoveAfterAdjustment >= bestMoveAfterAdjustment - 1) {
-								grade = 4;
-							} else if (
-								playerMoveAfterAdjustment >=
-								bestMoveAfterAdjustment - 3
-							) {
-								grade = 3;
-							} else if (
-								playerMoveAfterAdjustment >=
-								bestMoveAfterAdjustment - 6
-							) {
-								grade = 2;
-							} else if (
-								playerMoveAfterAdjustment >=
-								bestMoveAfterAdjustment - 15
-							) {
-								grade = 1;
-							} else {
-								grade = 0;
-							}
-
-							this.stackrabbit_accuracy.evaluations++;
-							this.stackrabbit_accuracy.grades[grade]++;
-							this.stackrabbit_accuracy.total_grade += grade;
-
-							if (this.dom.accuracy !== DOM_DEV_NULL) {
-								this.dom.accuracy.textContent = getPercent(
-									this.stackrabbit_accuracy.overall
-								);
-							}
-
-							this.onMoveRating({ params: moveParams, ratings, grade });
+							prior_piece_evt.rating_pending = false;
+							if (this.game !== game) return;
+							prior_piece_evt.rating_params = moveParams;
+							game.recordMoveRating(pieceIndex, ratings);
 						})
 						.catch(err => {
-							console.error(err);
+							prior_piece_evt.rating_pending = false;
+							if (/player move not found/i.test(err.message)) {
+								console.warn(err.message);
+							} else {
+								console.error(err);
+							}
 						});
-				})
-				.catch(err => {
-					console.error(err);
-				});
+				}
+			}
 		}
 
 		this.dom.drought.textContent = this.options.format_drought(
@@ -1576,6 +1536,23 @@ export default class Player extends EventTarget {
 		);
 
 		this.onPiece(frame);
+	}
+
+	_renderMoveRating({ pieceIndex, piece, rating, accuracy }) {
+		if (this.dom.accuracy !== DOM_DEV_NULL && accuracy.overall !== null) {
+			this.dom.accuracy.textContent = getPercent(accuracy.overall);
+		}
+
+		this.onMoveRating({
+			pieceIndex,
+			piece,
+			params: piece.rating_params,
+			ratings: rating.ratings,
+			grade: rating.grade,
+			evalLoss: rating.evalLoss,
+			score: rating.score,
+			accuracy,
+		});
 	}
 
 	_onGameStart(_frame) {

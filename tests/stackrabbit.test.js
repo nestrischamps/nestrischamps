@@ -10,6 +10,8 @@ import express from 'express';
 
 import { createWasmStaticMiddleware } from '../modules/wasm_static.js';
 import addStackRabbitRecommendation from '../public/views/addStackRabbitRecommendation.js';
+import BaseGame from '../public/views/BaseGame.js';
+import BinaryFrame from '../public/js/BinaryFrame.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -328,6 +330,52 @@ describe('StackRabbit WASM worker integration', () => {
 
 		expect(Array.isArray(moves)).toBe(true);
 		expect(moves.some(move => move.isPlayerMove === true)).toBe(true);
+	});
+
+	it('feeds WASM rateMove results into BaseGame.recordMoveRating cleanly', async () => {
+		const field1 = SAMPLE_BOARD.split('').map(Number);
+		const field2 = SAMPLE_SECOND_BOARD.split('').map(Number);
+
+		const game = new BaseGame({ seekableFrames: true });
+		game.setFrame({
+			gameid: 1,
+			ctime: 1000,
+			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+			level: 18,
+			lines: 50,
+			score: 100000,
+			cur_piece: 'I',
+			preview: 'I',
+			field: field1,
+		});
+		game.setFrame({
+			gameid: 1,
+			ctime: 1500,
+			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+			level: 18,
+			lines: 50,
+			score: 100000,
+			cur_piece: 'I',
+			preview: 'T',
+			field: field2,
+		});
+
+		const rating = await worker.rpc('rateMove', {
+			level: 18,
+			lines: 50,
+			inputFrameTimeline: 'X....',
+			currentPiece: 'I',
+			nextPiece: 'I',
+			board: SAMPLE_BOARD,
+			secondBoard: SAMPLE_SECOND_BOARD,
+			playoutLength: 1,
+		});
+
+		const evt = game.recordMoveRating(0, rating);
+		expect(evt).not.toBeNull();
+		expect(evt.rating.score).toBeGreaterThan(0);
+		expect(evt.rating.score).toBeLessThanOrEqual(1);
+		expect(game.data.accuracy.overall).toBe(evt.rating.score);
 	});
 
 	it('wires WASM_RABBIT_VERSION into importScripts and locateFile', () => {

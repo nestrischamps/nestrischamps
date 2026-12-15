@@ -3,6 +3,11 @@ import QueryString from '/js/QueryString.js';
 import BinaryFrame from '/js/BinaryFrame.js';
 import { MemoryFrameProjector } from '/js/MemoryFrame.js';
 import { peek } from '/views/utils.js';
+import StackRabbit, {
+	isValidInputSpeed,
+	isValidAggressionLevel,
+	buildMoveParams,
+} from '/views/StackRabbit.js';
 
 function noop() {}
 
@@ -12,24 +17,6 @@ const URL_REPLAY_RE = /^\/replay\/([a-z0-9_-]+)\/((\d+)(-(\d+)){0,4})/;
 
 const urlRegexMatch = document.location.pathname.match(URL_REPLAY_RE);
 
-const STACKRABBIT_INPUT_TIMELINES = {
-	2: 'X.............................',
-	6: 'X.........',
-	7: 'X.......',
-	8: 'X......',
-	10: 'X.....',
-	11: 'X.....X....X....',
-	12: 'X....',
-	13: 'X....X...',
-	13_5: 'X....X...X...',
-	14: 'X....X...X...X...',
-	15: 'X...',
-	18: 'X..X..X...',
-	20: 'X..',
-	24: 'X.X..',
-	30: 'X.',
-};
-
 // Replay constants (i.e. one-off query-string tunables)
 const autoplay = QueryString.get('autoplay') != '0',
 	start_ts = (() => {
@@ -37,15 +24,18 @@ const autoplay = QueryString.get('autoplay') != '0',
 		return /^[1-9]\d+$/.test(value) ? parseInt(value, 10) : 0;
 	})(),
 	useStackRabbit = QueryString.get('srabbit') !== '0',
+	srabbit_rate = useStackRabbit && QueryString.get('srabbit_rate') === '1',
 	srabbit_input_speed = (() => {
 		const value = QueryString.get('srabbit_input_speed');
-		return /^\d+(_5)?$/.test(value) && value in STACKRABBIT_INPUT_TIMELINES
-			? value
-			: '12';
+		return isValidInputSpeed(value) ? value : '12';
 	})(),
 	srabbit_playout_length = (() => {
 		const value = QueryString.get('srabbit_playout_length');
 		return /^[123]$/.test(value) ? parseInt(value, 10) : 2;
+	})(),
+	srabbit_aggression = (() => {
+		const value = QueryString.get('srabbit_aggression');
+		return isValidAggressionLevel(value) ? value : 'safe';
 	})(),
 	use_piece_stats = QueryString.get('use_piece_stats') === '1';
 
@@ -63,7 +53,7 @@ let playing = false,
 	start_time,
 	showFrame,
 	play_timeout,
-	stackRabbitWorker = null;
+	stackRabbit = null;
 
 export async function getReplayGame(gameid) {
 	const game_url = `/api/games/${gameid}`;
@@ -123,29 +113,8 @@ export async function getReplayGame(gameid) {
 }
 
 async function loadStackRabbitWorker() {
-	stackRabbitWorker = new Worker('/views/stackrabbit/wasmRabbit-worker.js');
-
-	stackRabbitWorker.rpc = (...command) => {
-		return new Promise((resolve, reject) => {
-			const channel = new MessageChannel();
-			channel.port1.onmessage = ({ data }) => {
-				if (data.error) {
-					reject(data.error);
-				} else {
-					resolve(data.result);
-				}
-			};
-			stackRabbitWorker.postMessage(command, [channel.port2]);
-		});
-	};
-
-	// first message from worker is the init confirmation message
-	await new Promise(resolve => {
-		stackRabbitWorker.onmessage = msg => {
-			stackRabbitWorker.onmessage = null;
-			resolve(msg);
-		};
-	});
+	stackRabbit = new StackRabbit();
+	await stackRabbit.ready;
 }
 
 async function startReplay(_showFrame) {
@@ -426,7 +395,11 @@ function computeStackRabbitRecommendations() {
 		const piece_evts = peek(game.frames).pieces;
 
 		if (pieceEvtIdx < piece_evts.length) {
-			await askStackRabbit(piece_evts[pieceEvtIdx]);
+			await askStackRabbit(
+				piece_evts[pieceEvtIdx],
+				game,
+				pieceEvtIdx > 0 ? piece_evts[pieceEvtIdx - 1] : null
+			);
 		}
 
 		getNextRecommendation();
@@ -435,28 +408,58 @@ function computeStackRabbitRecommendations() {
 	getNextRecommendation();
 }
 
-async function askStackRabbit(piece_evt) {
+async function askStackRabbit(piece_evt, game, prior_piece_evt = null) {
 	const frame = piece_evt.frame;
 
-	// TODO: get StackRabbit data from shared lib + query string args
-	const params = {
-		level: frame.raw.level <= 18 ? 18 : frame.raw.level,
+	const params = buildMoveParams({
+		level: frame.raw.level,
 		lines: frame.raw.lines,
-		inputFrameTimeline: STACKRABBIT_INPUT_TIMELINES[srabbit_input_speed],
 		currentPiece: piece_evt.piece,
 		nextPiece: frame.raw.preview,
-		board: piece_evt.field.map(cell => (cell ? 1 : 0)).join(''),
+		field: piece_evt.field,
+		inputSpeed: srabbit_input_speed,
 		playoutLength: srabbit_playout_length,
-	};
+		aggressionLevel: srabbit_aggression,
+		dasCharge: piece_evt.das?.cur,
+	});
 
 	const then = Date.now();
 	try {
-		piece_evt.recommendation = await stackRabbitWorker.rpc('getMove', params);
+		piece_evt.recommendation = await stackRabbit.getMove(params);
 		console.log(
 			`Computed StackRabbit recommendation in ${Date.now() - then}ms.`
 		);
 	} catch (err) {
 		console.warn(`Unable to fetch StackRabbit recomendation: ${err.message}`);
+	}
+
+	if (
+		srabbit_rate &&
+		prior_piece_evt &&
+		!prior_piece_evt.rating &&
+		prior_piece_evt.frame
+	) {
+		const prior_frame = prior_piece_evt.frame;
+		const moveParams = buildMoveParams({
+			level: prior_frame.raw.level,
+			lines: prior_frame.raw.lines,
+			currentPiece: prior_piece_evt.piece,
+			nextPiece: prior_frame.raw.preview === null ? null : piece_evt.piece,
+			field: prior_piece_evt.field,
+			secondField: piece_evt.field,
+			inputSpeed: srabbit_input_speed,
+			playoutLength: srabbit_playout_length,
+			aggressionLevel: srabbit_aggression,
+			dasCharge: prior_piece_evt.das?.cur,
+		});
+
+		try {
+			const ratings = await stackRabbit.rateMove(moveParams);
+			prior_piece_evt.rating_params = moveParams;
+			game.recordMoveRating(prior_piece_evt.index, ratings);
+		} catch (err) {
+			console.warn(`Unable to rate StackRabbit move: ${err.message}`);
+		}
 	}
 }
 

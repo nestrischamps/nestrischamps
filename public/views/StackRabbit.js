@@ -1,0 +1,252 @@
+export const STACKRABBIT_INPUT_TIMELINES = {
+	'2': 'X.............................',
+	'6': 'X.........',
+	'7': 'X.......',
+	'8': 'X......',
+	'10': 'X.....',
+	'11': 'X.....X....X....',
+	'12': 'X....',
+	'13': 'X....X...',
+	'13_5': 'X....X...X...',
+	'14': 'X....X...X...X...',
+	'15': 'X...',
+	'18': 'X..X..X...',
+	'20': 'X..',
+	'24': 'X.X..',
+	'30': 'X.',
+};
+
+export const STACKRABBIT_AGGRESSION_LEVELS = ['safe', 'aggro', 'hyper'];
+
+export function isValidInputSpeed(value) {
+	return (
+		typeof value === 'string' &&
+		(value === 'das' ||
+			(/^\d+(_5)?$/.test(value) && value in STACKRABBIT_INPUT_TIMELINES))
+	);
+}
+
+export function isValidAggressionLevel(value) {
+	return STACKRABBIT_AGGRESSION_LEVELS.includes(value);
+}
+
+export function normalizeStackRabbitLevel(level) {
+	// StackRabbit C++ only supports starts at 18, 19, and 29+
+	return level <= 18 ? 18 : level;
+}
+
+export function encodeBoard(field) {
+	return Array.from(field, cell => (cell ? 1 : 0)).join('');
+}
+
+export function resolveInputConfig(inputSpeed, dasCharge = -1) {
+	if (inputSpeed === 'das') {
+		const resolvedDas =
+			Number.isInteger(dasCharge) && dasCharge >= 0 && dasCharge <= 16
+				? dasCharge
+				: 16;
+		return {
+			inputFrameTimeline: STACKRABBIT_INPUT_TIMELINES[6],
+			dasCharge: resolvedDas,
+		};
+	}
+
+	const key = isValidInputSpeed(inputSpeed) ? inputSpeed : '12';
+	return {
+		inputFrameTimeline: STACKRABBIT_INPUT_TIMELINES[key],
+		dasCharge: -1,
+	};
+}
+
+export function buildMoveParams({
+	level,
+	lines,
+	currentPiece,
+	nextPiece,
+	field,
+	secondField = null,
+	inputSpeed = '12',
+	playoutLength = 2,
+	aggressionLevel = 'safe',
+	dasCharge = -1,
+}) {
+	const params = {
+		level: normalizeStackRabbitLevel(level),
+		lines,
+		currentPiece,
+		nextPiece: nextPiece ?? null,
+		board: encodeBoard(field),
+		playoutLength,
+		aggressionLevel: isValidAggressionLevel(aggressionLevel)
+			? aggressionLevel
+			: 'safe',
+		...resolveInputConfig(inputSpeed, dasCharge),
+	};
+
+	if (secondField) {
+		params.secondBoard = encodeBoard(secondField);
+	}
+
+	return params;
+}
+
+export default class StackRabbit {
+	constructor({
+		workerUrl = '/views/stackrabbit/wasmRabbit-worker.js',
+		worker = null,
+	} = {}) {
+		this.worker = worker || new Worker(workerUrl);
+		this.ready = new Promise(resolve => {
+			const handleMessage = event => {
+				if (event?.data?.type !== 'init') return;
+
+				if (typeof this.worker.removeEventListener === 'function') {
+					this.worker.removeEventListener('message', handleMessage);
+				} else if (this.worker.onmessage === handleMessage) {
+					this.worker.onmessage = null;
+				}
+				resolve();
+			};
+
+			if (typeof this.worker.addEventListener === 'function') {
+				this.worker.addEventListener('message', handleMessage);
+			} else {
+				this.worker.onmessage = handleMessage;
+			}
+		});
+	}
+
+	async rpc(method, args) {
+		// Worker drops RPCs sent before WASM runtime initialization completes
+		await this.ready;
+
+		return new Promise((resolve, reject) => {
+			const channel = new MessageChannel();
+			channel.port1.onmessage = ({ data }) => {
+				channel.port1.close();
+				if (data.error) {
+					reject(new Error(data.error));
+				} else {
+					resolve(data.result);
+				}
+			};
+			this.worker.postMessage([method, args], [channel.port2]);
+		});
+	}
+
+	getMove(params) {
+		return this.rpc('getMove', params);
+	}
+
+	rateMove(params) {
+		return this.rpc('rateMove', params);
+	}
+
+	getTopMoves(params) {
+		return this.rpc('getTopMoves', params);
+	}
+
+	terminate() {
+		this.worker.terminate?.();
+	}
+}
+
+export const DEFAULT_POOL_SIZE = 4;
+
+export function getDefaultPoolSize() {
+	const cores = globalThis.navigator?.hardwareConcurrency;
+	return Number.isInteger(cores) && cores > 0 ? cores : DEFAULT_POOL_SIZE;
+}
+
+// Trade extra WASM memory for multi-core throughput: multi-player views and
+// sped-up replays fall behind when all RPCs serialize through a single worker.
+export class StackRabbitPool {
+	constructor({
+		maxWorkers = getDefaultPoolSize(),
+		workerUrl,
+		createClient = null,
+	} = {}) {
+		this.maxWorkers = Math.max(
+			1,
+			Number.isInteger(maxWorkers) ? maxWorkers : DEFAULT_POOL_SIZE
+		);
+		this.createClient = createClient || (() => new StackRabbit({ workerUrl }));
+		this.entries = [];
+	}
+
+	get size() {
+		return this.entries.length;
+	}
+
+	_spawn() {
+		const entry = {
+			client: this.createClient(),
+			inFlight: 0,
+		};
+		this.entries.push(entry);
+		return entry;
+	}
+
+	ensureSize(count) {
+		const target = Math.min(Math.max(0, count), this.maxWorkers);
+		while (this.entries.length < target) {
+			this._spawn();
+		}
+	}
+
+	_acquireEntry() {
+		const idle = this.entries.find(entry => entry.inFlight === 0);
+		if (idle) return idle;
+
+		if (this.entries.length < this.maxWorkers) {
+			return this._spawn();
+		}
+
+		let best = this.entries[0];
+		for (let i = 1; i < this.entries.length; i++) {
+			if (this.entries[i].inFlight < best.inFlight) {
+				best = this.entries[i];
+			}
+		}
+		return best;
+	}
+
+	async rpc(method, args) {
+		const entry = this._acquireEntry();
+		entry.inFlight++;
+		try {
+			return await entry.client.rpc(method, args);
+		} finally {
+			entry.inFlight--;
+		}
+	}
+
+	getMove(params) {
+		return this.rpc('getMove', params);
+	}
+
+	rateMove(params) {
+		return this.rpc('rateMove', params);
+	}
+
+	getTopMoves(params) {
+		return this.rpc('getTopMoves', params);
+	}
+
+	terminate() {
+		this.entries.forEach(entry => entry.client.terminate());
+		this.entries = [];
+	}
+}
+
+let sharedPool = null;
+let sharedConsumers = 0;
+
+export function getSharedStackRabbit() {
+	if (!sharedPool) {
+		sharedPool = new StackRabbitPool();
+	}
+	sharedConsumers++;
+	sharedPool.ensureSize(sharedConsumers);
+	return sharedPool;
+}
