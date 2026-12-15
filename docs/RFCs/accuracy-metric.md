@@ -10,7 +10,7 @@ Tetris Rate (TRT) and Efficiency tell viewers *what* a player scored, not *how c
 Classic NES Tetris has a natural equivalent using StackRabbit's `rateMove` evaluation, with two broadcast constraints that chess does not have:
 
 - Pieces lock at 1.5 to 3 pieces per second, far too fast for casual viewers to compare a player's placement against a recommended ghost piece on every drop.
-- A live number needs to highlight interesting contrasts, such as an unconventional high-scoring player (for example free-moving or Singaporean stacking) scoring well at ~82% accuracy vs a textbook player at ~92% vs a scrambling game at ~60%.
+- A live number needs to highlight interesting contrasts, such as a creative stacking player scoring well at ~82% accuracy vs a textbook player at ~92% vs a scrambling game at ~60%.
 
 This RFC proposes a platform-independent definition of move accuracy for Classic NES Tetris so broadcasts, trainers, and replay tools (whether NestrisChamps, nestris.org, or others) can speak the same language. Implementation details specific to NestrisChamps are in the [Addendum](#addendum-nestrischamps-implementation) at the end.
 
