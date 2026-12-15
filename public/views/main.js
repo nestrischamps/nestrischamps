@@ -18,6 +18,7 @@ import {
 	PIECE_COLORS,
 	DROUGHT_PANIC_THRESHOLD,
 	DAS_THRESHOLDS,
+	getEfficiencyRatio,
 } from '/views/constants.js';
 
 const dom = new DomRefs(document);
@@ -360,9 +361,9 @@ function renderLines(frame) {
 
 	// Do the small boxes first
 	dom.tetris_rate.value.textContent = getPercent(clear_evt.tetris_rate);
-	dom.efficiency.value.textContent = (Math.round(clear_evt.efficiency) || 0)
-		.toString()
-		.padStart(3, '0');
+	dom.efficiency.value.textContent = getPercent(
+		getEfficiencyRatio(clear_evt.efficiency)
+	);
 	dom.burn.count.textContent = clear_evt.burn.toString().padStart(2, '0');
 
 	const line_count = frame.raw.lines.toString().padStart(3, '0');
@@ -396,7 +397,7 @@ function renderLines(frame) {
 
 	trt_ctx.clear();
 
-	for (let idx = to_draw.length; idx--; ) {
+	for (let idx = to_draw.length; idx--;) {
 		const { cleared, tetris_rate } = to_draw[idx];
 
 		trt_ctx.fillStyle = LINES[cleared] ? LINES[cleared].color : '#555';
@@ -567,7 +568,7 @@ function renderPiece(frame) {
 		max_ctx = dom.droughts.max.ctx;
 	cur_ctx.clear();
 	cur_ctx.fillStyle = color;
-	for (let idx = Math.min(cur_drought, max_pixels); idx-- > 0; ) {
+	for (let idx = Math.min(cur_drought, max_pixels); idx-- > 0;) {
 		cur_ctx.fillRect(
 			idx * (pixel_size + 1),
 			0,
@@ -578,7 +579,7 @@ function renderPiece(frame) {
 
 	max_ctx.clear();
 	max_ctx.fillStyle = color;
-	for (let idx = Math.min(max_drought, max_pixels); idx-- > 0; ) {
+	for (let idx = Math.min(max_drought, max_pixels); idx-- > 0;) {
 		max_ctx.fillRect(
 			idx * (pixel_size + 1),
 			0,
@@ -589,7 +590,7 @@ function renderPiece(frame) {
 
 	last_ctx.clear();
 	last_ctx.fillStyle = color;
-	for (let idx = Math.min(last_drought, max_pixels); idx-- > 0; ) {
+	for (let idx = Math.min(last_drought, max_pixels); idx-- > 0;) {
 		last_ctx.fillRect(
 			idx * (pixel_size + 1),
 			0,
@@ -632,7 +633,7 @@ function renderInstantDas(das) {
 
 	ctx.fillStyle = 'orange';
 
-	for (let idx = das; idx--; ) {
+	for (let idx = das; idx--;) {
 		ctx.fillRect(idx * (pixel_size + 1), 0, pixel_size, height);
 	}
 }
@@ -715,7 +716,7 @@ function renderDasNBoardStats(frame) {
 
 		dom.board_stats.ctx.fillStyle = BOARD_COLORS.height;
 
-		for (let yidx = 20; yidx-- > board_stats.top_idx; ) {
+		for (let yidx = 20; yidx-- > board_stats.top_idx;) {
 			dom.board_stats.ctx.fillRect(
 				idx * (pixel_size + 1),
 				yidx * (BOARD_HEIGHT_BLOCK_HEIGHT + 1),
