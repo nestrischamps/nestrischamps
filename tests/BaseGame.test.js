@@ -2,7 +2,11 @@ import BaseGame from '../public/views/BaseGame.js';
 import Board from '../public/views/Board.js';
 import BinaryFrame from '../public/js/BinaryFrame.js';
 import { GAME_MODE_STATE, PLAY_STATE } from '../public/js/MemoryFrame.js';
-import { getEfficiencyRatio } from '../public/views/constants.js';
+import {
+	getEfficiencyRatio,
+	getRunway,
+	RUNWAY,
+} from '../public/views/constants.js';
 import { getPercent } from '../public/views/utils.js';
 
 describe('BaseGame', () => {
@@ -310,6 +314,63 @@ describe('BaseGame', () => {
 		expect(game.getEfficiencyPercent()).toBeCloseTo((1320 / 7 - 40) / 260, 10);
 		expect(getPercent(game.getEfficiencyPercent())).toBe('57%');
 		expect(game.getEfficiencyPercent(tetrisFrame)).toBe(1);
+	});
+
+	it('applies projection_ratio only to remaining runway', () => {
+		const field = Array(200).fill(0);
+		let ctime = 1000;
+		const pushFrame = (level, lines, score) => {
+			const frame = {
+				gameid: 52,
+				ctime: (ctime += 50),
+				game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+				level,
+				lines,
+				score,
+				preview: null,
+				field,
+			};
+			game.setFrame(frame);
+			if (lines > 0) {
+				game.setFrame({ ...frame, ctime: (ctime += 16) });
+			}
+		};
+
+		pushFrame(18, 0, 0);
+		pushFrame(18, 4, 22800);
+		pushFrame(18, 5, 23560);
+
+		const efficiency = game.data.running_stats.efficiency;
+		expect(efficiency).toBe(1240 / 5);
+		const ratio = efficiency / 300;
+
+		expect(game.data.score.projections.LV19).toBe(
+			23560 + Math.round(getRunway(18, RUNWAY.LV19, 5) * ratio)
+		);
+		expect(game.data.score.projections.LV29).toBe(
+			23560 + Math.round(getRunway(18, RUNWAY.LV29, 5) * ratio)
+		);
+		expect(game.data.score.projections.LV29).toBeGreaterThanOrEqual(23560);
+
+		// Advance near level 29 so remaining_runway is tiny relative to real_score
+		let lines = 5;
+		let score = 23560;
+		for (let i = 0; i < 55; i++) {
+			lines += 4;
+			const level = lines < 130 ? 18 : 19 + Math.floor((lines - 130) / 10);
+			score += 1200 * (level + 1);
+			pushFrame(level, lines, score);
+		}
+
+		expect(game.data.level).toBe(28);
+		expect(game.data.lines).toBe(225);
+		const nearKillEfficiency = game.data.running_stats.efficiency;
+		expect(nearKillEfficiency).toBeLessThan(300);
+		expect(game.data.score.projections.LV29).toBe(
+			score +
+				Math.round(getRunway(18, RUNWAY.LV29, 225) * (nearKillEfficiency / 300))
+		);
+		expect(game.data.score.projections.LV29).toBeGreaterThanOrEqual(score);
 	});
 });
 

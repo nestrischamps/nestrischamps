@@ -650,17 +650,15 @@ export default class BaseGame {
 			if (this.data.level >= threshold_level) continue;
 
 			// current level is below the threshold
-			const runway =
-				real_score +
-				getRunway(
-					this.data.start_level,
-					RUNWAY[`LV${threshold_level}`],
-					data.lines
-				);
-			this.data.score.runways[`LV${threshold_level}`] = runway;
-			this.data.score.projections[`LV${threshold_level}`] = Math.round(
-				runway * projection_ratio
+			const remaining_runway = getRunway(
+				this.data.start_level,
+				RUNWAY[`LV${threshold_level}`],
+				data.lines
 			);
+			this.data.score.runways[`LV${threshold_level}`] =
+				real_score + remaining_runway;
+			this.data.score.projections[`LV${threshold_level}`] =
+				real_score + Math.round(remaining_runway * projection_ratio);
 		}
 
 		// compatibility with old layouts
