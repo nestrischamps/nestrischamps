@@ -2,6 +2,8 @@ import BaseGame from '../public/views/BaseGame.js';
 import Board from '../public/views/Board.js';
 import BinaryFrame from '../public/js/BinaryFrame.js';
 import { GAME_MODE_STATE, PLAY_STATE } from '../public/js/MemoryFrame.js';
+import { getEfficiencyRatio } from '../public/views/constants.js';
+import { getPercent } from '../public/views/utils.js';
 
 describe('BaseGame', () => {
 	let game;
@@ -268,5 +270,63 @@ describe('BaseGame', () => {
 			game.setFrame({ ...clearFrame, ctime: 1066 });
 		}).not.toThrow();
 		expect(game.clears).toHaveLength(1);
+	});
+
+	it('keeps raw efficiency in running_stats while exposing normalized percentage ratio', () => {
+		const field = Array(200).fill(0);
+		let ctime = 1000;
+		const pushClear = (lines, score) => {
+			const frame = {
+				gameid: 51,
+				ctime: (ctime += 50),
+				game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+				level: 18,
+				lines,
+				score,
+				preview: null,
+				field,
+			};
+			game.setFrame(frame);
+			if (lines > 0) {
+				game.setFrame({ ...frame, ctime: (ctime += 16) });
+			}
+		};
+
+		pushClear(0, 0);
+		expect(game.data.running_stats.efficiency).toBe(0);
+		expect(game.getEfficiencyPercent()).toBe(0);
+
+		// tetris (1200 * 19 = 22800), then 3 singles (40 * 19 = 760 each)
+		pushClear(4, 22800);
+		expect(game.data.running_stats.efficiency).toBe(300);
+		expect(game.getEfficiencyPercent()).toBe(1);
+		const tetrisFrame = game.getLastFrame();
+
+		pushClear(5, 23560);
+		pushClear(6, 24320);
+		pushClear(7, 25080);
+
+		expect(game.data.running_stats.efficiency).toBeCloseTo(1320 / 7, 10);
+		expect(game.getEfficiencyPercent()).toBeCloseTo((1320 / 7 - 40) / 260, 10);
+		expect(getPercent(game.getEfficiencyPercent())).toBe('57%');
+		expect(game.getEfficiencyPercent(tetrisFrame)).toBe(1);
+	});
+});
+
+describe('getEfficiencyRatio', () => {
+	it('normalizes and clamps raw efficiency values across bounds', () => {
+		expect(getEfficiencyRatio(NaN)).toBe(0);
+		expect(getEfficiencyRatio(undefined)).toBe(0);
+		expect(getEfficiencyRatio(0)).toBe(0);
+		expect(getEfficiencyRatio(40)).toBe(0);
+		expect(getEfficiencyRatio(170)).toBe(0.5);
+		expect(getEfficiencyRatio(300)).toBe(1);
+		expect(getEfficiencyRatio(400)).toBe(1);
+	});
+
+	it('matches the expected percentages for the 7-line burn sequences', () => {
+		expect(getPercent(getEfficiencyRatio(1320 / 7))).toBe('57%');
+		expect(getPercent(getEfficiencyRatio(1340 / 7))).toBe('58%');
+		expect(getPercent(getEfficiencyRatio(1500 / 7))).toBe('67%');
 	});
 });

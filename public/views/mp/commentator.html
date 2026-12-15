@@ -816,12 +816,14 @@
 				peerServerOptions,
 				TRANSITIONS,
 				EFF_LINE_VALUES,
+				getEfficiencyRatio,
 			} from '/views/constants.js';
 			import {
 				peek,
 				noop,
 				translate,
 				readableScoreFomatter,
+				getPercent,
 			} from '/views/utils.js';
 			import QueryString from '/js/QueryString.js';
 			import CompetitionPlayer from '/views/CompetitionPlayer.js';
@@ -930,10 +932,7 @@
 			}
 
 			function getEffPercent(eff) {
-				const ratio =
-					(eff - EFF_LINE_VALUES[1]) /
-					(EFF_LINE_VALUES[4] - EFF_LINE_VALUES[1]);
-				return Math.floor(ratio * 100) + '%';
+				return getPercent(getEfficiencyRatio(eff));
 			}
 
 			[1, 2].forEach(match_num => {

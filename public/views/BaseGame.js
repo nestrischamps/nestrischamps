@@ -14,6 +14,7 @@ import {
 	EFF_LINE_VALUES,
 	CLEAR_ANIMATION_NUM_FRAMES,
 	getRunway,
+	getEfficiencyRatio,
 } from './constants.js';
 
 const ALL_POSSIBLE_NEGATIVE_DIFFS = [
@@ -1025,5 +1026,13 @@ export default class BaseGame {
 			'raw.ctime',
 			this.start_ctime + ms
 		);
+	}
+
+	getEfficiencyPercent(frame = null) {
+		const eff = frame
+			? peek(frame.clears)?.efficiency
+			: this.data.running_stats.efficiency;
+
+		return getEfficiencyRatio(eff);
 	}
 }

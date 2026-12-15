@@ -10,7 +10,12 @@ import {
 	readableScoreFomatter,
 } from '/views/utils.js';
 import Gradient from '/views/gradient.js';
-import { PIECE_COLORS, DOM_DEV_NULL, LINES } from '/views/constants.js';
+import {
+	PIECE_COLORS,
+	DOM_DEV_NULL,
+	LINES,
+	getEfficiencyRatio,
+} from '/views/constants.js';
 import addStackRabbitRecommendation from '/views/addStackRabbitRecommendation.js';
 import {
 	easeInQuad,
@@ -1435,9 +1440,9 @@ export default class Player extends EventTarget {
 			}
 
 			if (this.dom.eff !== DOM_DEV_NULL) {
-				this.dom.eff.textContent = (Math.round(clear_evt.efficiency) || 0)
-					.toString()
-					.padStart(3, '0');
+				this.dom.eff.textContent = getPercent(
+					getEfficiencyRatio(clear_evt.efficiency)
+				);
 			}
 
 			this.renderRunningTRT(frame.clears);
