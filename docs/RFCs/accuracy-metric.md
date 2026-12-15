@@ -1,27 +1,26 @@
-# RFC: Live Move Accuracy Metric
+# RFC: Live Move Accuracy Metric for Classic NES Tetris
 
 - **Status**: Draft (open for community feedback)
-- **Reference prototype**: [nestrischamps#275](https://github.com/nestrischamps/nestrischamps/pull/275) (live in the `jdish` 1-player layout)
-- **Engine**: [StackRabbit](https://github.com/GregoryCannon/StackRabbit) (bundled WASM build at [timotheeg/StackRabbit@bef31fa](https://github.com/timotheeg/StackRabbit/tree/bef31fa94f6bfa3c91eea9d37f153e34854b2073))
+- **Reference engine**: [StackRabbit](https://github.com/GregoryCannon/StackRabbit) (evaluated against [timotheeg/StackRabbit@bef31fa](https://github.com/timotheeg/StackRabbit/tree/bef31fa94f6bfa3c91eea9d37f153e34854b2073))
 
 ## 1. Motivation
 
 Tetris Rate (TRT) and Efficiency tell viewers *what* a player scored, not *how cleanly* they stacked to get there. In chess broadcasts, live engine evaluation and accuracy metrics give commentators a quick way to contrast textbook engine-like play against creative, risky, or scrambling games.
 
-NES Tetris has a natural equivalent using StackRabbit's `rateMove` evaluation, with two broadcast constraints that chess does not have:
+Classic NES Tetris has a natural equivalent using StackRabbit's `rateMove` evaluation, with two broadcast constraints that chess does not have:
 
-- Pieces lock at 1.5 to 3 pieces per second, far too fast for casual viewers to compare a player's placement against a ghost recommendation on every drop.
+- Pieces lock at 1.5 to 3 pieces per second, far too fast for casual viewers to compare a player's placement against a recommended ghost piece on every drop.
 - A live number needs to highlight interesting contrasts, such as an unconventional high-scoring player (for example free-moving or Singaporean stacking) scoring well at ~82% accuracy vs a textbook player at ~92% vs a scrambling game at ~60%.
 
-This RFC proposes a concrete accuracy definition, documents the engine and playstyle trade-offs, and lists open questions for players and commentators to weigh in on before rolling accuracy into competition layouts.
+This RFC proposes a platform-independent definition of move accuracy for Classic NES Tetris so broadcasts, trainers, and replay tools (whether NestrisChamps, nestris.org, or others) can speak the same language. Implementation details specific to NestrisChamps are in the [Addendum](#addendum-nestrischamps-implementation) at the end.
 
 ## 2. Design Principles
 
-1. **Explainable in one sentence**: A commentator should be able to explain what `100` and `85%` mean to a casual viewer without referencing formulas.
+1. **Explainable in one sentence**: A commentator should be able to explain what `100%` and `85%` mean to a casual viewer without referencing formulas.
 2. **Consistent and deterministic**: Like TRT and Efficiency, the same game evaluated under the same rules must always produce the same number. Settings that silently shift the benchmark (like aggression level) undermine trust in the stat.
 3. **Style-tolerant, blunder-sensitive**: Moves within ~1 to 3 eval points of StackRabbit's top line are often sound stylistic alternatives and should not be penalized like mistakes. Buried holes, bad dependencies, and survival blunders should pull the score down noticeably.
 4. **Uniform match rules, individualized physical reach**: In a head-to-head match, both players should be graded with the same lookahead, aggression, and scoring curve. Only the player's fixed physical movement profile (DAS vs tap Hz vs roll Hz) should differ, so each player is judged against moves they can actually reach.
-5. **Compact 3-character display**: Values format through `getPercent()` (`00%` to `99%`, `100`, or `---` before the first rated move) so the metric fits existing TRT-sized boxes.
+5. **Compact broadcast display**: Values map cleanly to a `0%` to `100%` percentage (fitting compact 3-character stat boxes alongside TRT).
 
 ## 3. Inspiration from Chess Accuracy
 
@@ -47,13 +46,13 @@ What differs in NES Tetris:
 ```mermaid
 flowchart LR
     A["Piece i spawns<br/>(board B_i, piece P_i)"] --> B["Piece i+1 spawns<br/>(board B_i+1)"]
-    B --> C["StackRabbit rateMove<br/>(B_i -> B_i+1)"]
+    B --> C["StackRabbit rateMove<br/>(B_i -> B_i+1, player profile)"]
     C --> D{"Match found?"}
-    D -- "No (OCR glitch)" --> E["Skip move"]
+    D -- "No (unmatched transition)" --> E["Skip move"]
     D -- "Yes" --> F["evalLoss = max(0, best - player)<br/>(AfterAdjustment, or NoAdjustment for NNB)"]
     F --> G["moveScore = exp(-max(0, evalLoss - 1) / 12)"]
     G --> H["Running mean -> overall in [0, 1]"]
-    H --> I["3-char display via getPercent()"]
+    H --> I["Display as 0% to 100%"]
 ```
 
 ### Per-move formula
@@ -62,7 +61,7 @@ When piece `i + 1` spawns, StackRabbit `rateMove` evaluates the board transition
 
 - With next-box preview: `evalLoss = max(0, bestMoveAfterAdjustment - playerMoveAfterAdjustment)`.
 - Without next-box preview (`preview === null`): falls back to `bestMoveNoAdjustment - playerMoveNoAdjustment`.
-- If StackRabbit returns `player move not found` (for example from a capture or OCR glitch frame), the placement is skipped rather than scored as 0%.
+- If StackRabbit cannot match the transition (for example due to a dropped frame or capture glitch), the placement is skipped rather than scored as 0%.
 
 Each rated move maps `evalLoss` to a continuous score in `[0, 1]`:
 
@@ -102,17 +101,17 @@ Reference points on the curve:
 
 ## 5. Multi-Piece Evolution Examples
 
-The three 10-piece sequences below show how the displayed cumulative metric evolves placement by placement.
+The three 10-piece sequences below show how cumulative accuracy evolves placement by placement.
 
 ### Sequence A: Textbook play
 
 Mostly best moves with one excellent alternative and one small inaccuracy.
 
-| Piece | Move type | Eval loss | Move score | Running display (exact) |
+| Piece | Move type | Eval loss | Move score | Running accuracy (exact) |
 | --- | --- | --- | --- | --- |
-| 1 | Best | 0.0 | 100.0% | `100` (100.0%) |
-| 2 | Best | 0.4 | 100.0% | `100` (100.0%) |
-| 3 | Best | 0.8 | 100.0% | `100` (100.0%) |
+| 1 | Best | 0.0 | 100.0% | `100%` (100.0%) |
+| 2 | Best | 0.4 | 100.0% | `100%` (100.0%) |
+| 3 | Best | 0.8 | 100.0% | `100%` (100.0%) |
 | 4 | Excellent | 2.5 | 88.2% | `97%` (97.1%) |
 | 5 | Best | 0.2 | 100.0% | `98%` (97.6%) |
 | 6 | Best | 0.0 | 100.0% | `98%` (98.0%) |
@@ -125,9 +124,9 @@ Mostly best moves with one excellent alternative and one small inaccuracy.
 
 Frequent 2 to 4 point stylistic departures from StackRabbit's top line, with zero blunders. The score settles around `90%`, visibly below textbook play (`96%`) without reading like a mistake-heavy game.
 
-| Piece | Move type | Eval loss | Move score | Running display (exact) |
+| Piece | Move type | Eval loss | Move score | Running accuracy (exact) |
 | --- | --- | --- | --- | --- |
-| 1 | Best | 0.5 | 100.0% | `100` (100.0%) |
+| 1 | Best | 0.5 | 100.0% | `100%` (100.0%) |
 | 2 | Stylistic | 2.4 | 89.0% | `94%` (94.5%) |
 | 3 | Stylistic | 3.2 | 83.2% | `91%` (90.7%) |
 | 4 | Excellent | 1.8 | 93.6% | `91%` (91.4%) |
@@ -142,10 +141,10 @@ Frequent 2 to 4 point stylistic departures from StackRabbit's top line, with zer
 
 Clean opening, then a 12-point mistake followed by a 45-point buried hole, then 5 clean recovery pieces.
 
-| Piece | Move type | Eval loss | Move score | Running display (exact) |
+| Piece | Move type | Eval loss | Move score | Running accuracy (exact) |
 | --- | --- | --- | --- | --- |
-| 1 | Best | 0.2 | 100.0% | `100` (100.0%) |
-| 2 | Best | 0.5 | 100.0% | `100` (100.0%) |
+| 1 | Best | 0.2 | 100.0% | `100%` (100.0%) |
+| 2 | Best | 0.5 | 100.0% | `100%` (100.0%) |
 | 3 | Excellent | 2.0 | 92.0% | `97%` (97.3%) |
 | 4 | Mistake | 12.0 | 40.0% | `83%` (83.0%) |
 | 5 | Buried hole | 45.0 | 2.6% | `67%` (66.9%) |
@@ -174,15 +173,17 @@ For `playoutLength <= 3`, StackRabbit runs exhaustive playouts (`7^playoutLength
 - **Playout depth**: Pin a single canonical depth (`playoutLength = 1` runs 7 playouts in ~5 to 15ms; `playoutLength = 2` runs 49 playouts in ~35 to 45ms). Any depth change or StackRabbit engine upgrade should be treated as a new metric version, similar to Chess.com CAPS v1 to CAPS2 or Stockfish upgrades on Lichess.
 - **Pruning breadth**: Default `12`.
 
-### Per-player movement profiles in matches
+### Player movement profile input
 
-NestrisChamps already stores `user.style` (`das`, `tap`, `roll`, `hybrid`) on user profiles. In match rooms, this should be propagated per player slot alongside `display_name` and `country_code` (covering both remote players and local producers assigned to registered DB users), with an optional admin override for guests:
+The metric takes a fixed per-player movement profile as input (DAS, or a fixed tapping/rolling cadence in Hz), representing the player's expected baseline capability. Each placement is graded against the best move physically reachable under that profile.
+
+Suggested baseline defaults when only a broad playstyle category is known:
 
 - `das` -> StackRabbit DAS mode
-- `tap` -> default tapper timeline (for example 12 Hz)
-- `hybrid` -> default hybrid timeline (for example 13.5 or 15 Hz)
-- `roll` -> default roller timeline (for example 20 Hz, supporting level 29+ play)
-- Optional profile input-speed override for players who want their exact Hz.
+- `tap` -> 12 Hz timeline
+- `hybrid` -> 13.5 or 15 Hz timeline
+- `roll` -> 20 Hz timeline (supporting level 29+ play)
+- Optional explicit Hz override for players with a known speed (for example 11 Hz tap or 24 Hz roll).
 
 Live auto-detection of input speed from game frames is intentionally rejected:
 
@@ -192,7 +193,7 @@ Live auto-detection of input speed from game frames is intentionally rejected:
 
 ### How StackRabbit currently models DAS
 
-In the bundled StackRabbit commit ([main.cpp](https://github.com/timotheeg/StackRabbit/blob/bef31fa94f6bfa3c91eea9d37f153e34854b2073/src/backend/main.cpp#L334-L342) and [utils.hpp](https://github.com/timotheeg/StackRabbit/blob/bef31fa94f6bfa3c91eea9d37f153e34854b2073/src/backend/utils.hpp#L209-L224)):
+In StackRabbit ([main.cpp](https://github.com/timotheeg/StackRabbit/blob/bef31fa94f6bfa3c91eea9d37f153e34854b2073/src/backend/main.cpp#L334-L342) and [utils.hpp](https://github.com/timotheeg/StackRabbit/blob/bef31fa94f6bfa3c91eea9d37f153e34854b2073/src/backend/utils.hpp#L209-L224)):
 
 - Frame-exact single-piece DAS charge simulation (`0..16`, documented in [DAS_explainer.md](https://github.com/timotheeg/StackRabbit/blob/bef31fa94f6bfa3c91eea9d37f153e34854b2073/docs/DAS_explainer.md)) is only used by `GET_LOCK_VALUE_LOOKUP_DAS`, which is not currently bound in [wasm.cpp](https://github.com/timotheeg/StackRabbit/blob/bef31fa94f6bfa3c91eea9d37f153e34854b2073/src/backend/wasm.cpp).
 - In `rateMove`, passing `dasCharge >= 0` switches the evaluation timeline to `getDasEquivalentInputTimeline(inputFrameTimeline)` (10 Hz charged DAS, or ~11 to 12 Hz with quicktap), regardless of whether `dasCharge` is `0` or `16`.
@@ -207,3 +208,16 @@ Feedback on any of these questions is welcome directly on this PR:
 4. **Canonical `aggressionLevel` and `playoutLength`**: Should the official accuracy metric permanently pin `aggressionLevel = 'safe'` and a single `playoutLength` (`1` vs `2`) for full determinism, or is there any case for letting events configure them?
 5. **Cumulative vs rolling window**: Is game-wide cumulative accuracy (matching TRT) the right headline number for broadcasts, or would a rolling window (for example last 20 to 30 pieces) tell a better live story during long games?
 6. **Position weighting**: On an empty board, an `O` piece has almost no bad moves (~4 point max spread), while a high-stack dig can have a 50+ point swing. Is unweighted mean accuracy better for simplicity and explainability, or should critical positions carry more weight (like Lichess volatility weighting)?
+
+---
+
+## Addendum: NestrisChamps Implementation
+
+How NestrisChamps specifically computes, transports, and renders this metric:
+
+- **Reference prototype**: [nestrischamps#275](https://github.com/nestrischamps/nestrischamps/pull/275) implements the proposed formula in `BaseGame` and exposes an `ACCURACY` box in the 1-player `jdish` layout without affecting competition layouts yet.
+- **Game state and seekable replays**: `BaseGame` stays synchronous and worker-free so Node.js tools and tests keep working. Async StackRabbit ratings attach to `game.pieces[i].rating`, reusing the existing `frame.pieces` `ArrayView` with zero extra per-frame memory and no spoilers when seeking through replays.
+- **Parallel WASM execution**: `StackRabbitPool` runs a pool of WASM workers up to `navigator.hardwareConcurrency` (defaulting to 4) and routes each RPC to the least-busy worker, trading RAM for multi-core throughput in multi-player layouts and sped-up replays.
+- **Display formatting**: Rendered through `getPercent()` (`00%` to `99%`, `100`, or `---` before the first rated move), matching existing 3-character TRT boxes.
+- **Per-player movement profiles in match rooms**: NestrisChamps already stores `user.style` (`das`, `tap`, `roll`, `hybrid`) on user profiles. Match rooms can propagate it per slot alongside `display_name` and `country_code` (covering both remote players and local producers assigned to registered DB users), with an optional admin slot override for guests and an optional profile Hz override.
+- **OCR resilience**: Unmatched transitions (`player move not found`) are skipped cleanly so capture glitches do not distort the running average.
