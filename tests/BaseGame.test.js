@@ -327,7 +327,8 @@ describe('BaseGame', () => {
 
 			expect(g.getAccuracy()).toEqual({
 				count: 0,
-				total_score: 0,
+				total_loss: 0,
+				mean_loss: null,
 				overall: null,
 				grades: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 },
 			});
@@ -337,8 +338,11 @@ describe('BaseGame', () => {
 				bestMoveAfterAdjustment: 30,
 			});
 			expect(evt0.pieceIndex).toBe(0);
+			expect(evt0.rating.penalizedLoss).toBe(0);
 			expect(evt0.rating.score).toBe(1);
 			expect(evt0.accuracy.count).toBe(1);
+			expect(evt0.accuracy.total_loss).toBe(0);
+			expect(evt0.accuracy.mean_loss).toBe(0);
 			expect(evt0.accuracy.overall).toBe(1);
 			expect(events).toHaveLength(1);
 
@@ -348,9 +352,21 @@ describe('BaseGame', () => {
 				bestMoveAfterAdjustment: 30,
 			});
 			expect(g.data.accuracy.count).toBe(1);
+			expect(g.data.accuracy.total_loss).toBe(12);
+			expect(g.data.accuracy.mean_loss).toBe(12);
 			expect(g.data.accuracy.grades[4]).toBe(0);
 			expect(g.data.accuracy.grades[1]).toBe(1);
 			expect(g.data.accuracy.overall).toBeCloseTo(Math.exp(-1), 6);
+
+			// Severe blunders cap per-move penalized loss at 30
+			g.recordMoveRating(1, {
+				playerMoveAfterAdjustment: -70,
+				bestMoveAfterAdjustment: 30,
+			});
+			expect(g.data.accuracy.count).toBe(2);
+			expect(g.data.accuracy.total_loss).toBe(42);
+			expect(g.data.accuracy.mean_loss).toBe(21);
+			expect(g.data.accuracy.overall).toBeCloseTo(Math.exp(-21 / 12), 6);
 
 			// Out-of-bounds or invalid payloads return null safely
 			expect(
@@ -379,28 +395,35 @@ describe('BaseGame', () => {
 				bestMoveAfterAdjustment: 30,
 			}); // loss = 0.5 -> 1, grade 4
 
-			// Live game accuracy has all 3 rated placements
+			// Live game accuracy has all 3 rated placements (mean penalized loss = 12 / 3 = 4)
 			const liveAcc = g.getAccuracy();
 			expect(liveAcc.count).toBe(3);
-			expect(liveAcc.overall).toBeCloseTo((1 + Math.exp(-1) + 1) / 3, 6);
+			expect(liveAcc.total_loss).toBe(12);
+			expect(liveAcc.mean_loss).toBe(4);
+			expect(liveAcc.overall).toBeCloseTo(Math.exp(-4 / 12), 6);
 
 			// Frame at piece 1 spawning (frames[1], pieces.length === 1): falling piece 0 not yet placed
 			const frameAtSpawn1 = g.frames[1];
 			expect(frameAtSpawn1.pieces).toHaveLength(1);
 			expect(g.getAccuracy(frameAtSpawn1).count).toBe(0);
+			expect(g.getAccuracy(frameAtSpawn1).mean_loss).toBeNull();
 			expect(g.getAccuracy(frameAtSpawn1).overall).toBeNull();
 
-			// Frame at piece 4 spawning (frames[4], pieces.length === 4): pieces 0 and 2 completed (1 skipped, 3 falling)
+			// Frame at piece 4 spawning (frames[4], pieces.length === 4): pieces 0 and 2 completed (mean penalized loss = 6)
 			const frameAtSpawn4 = g.frames[4];
 			expect(frameAtSpawn4.pieces).toHaveLength(4);
 			const accAtSpawn4 = g.getAccuracy(frameAtSpawn4);
 			expect(accAtSpawn4.count).toBe(2);
-			expect(accAtSpawn4.overall).toBeCloseTo((1 + Math.exp(-1)) / 2, 6);
+			expect(accAtSpawn4.total_loss).toBe(12);
+			expect(accAtSpawn4.mean_loss).toBe(6);
+			expect(accAtSpawn4.overall).toBeCloseTo(Math.exp(-6 / 12), 6);
 
-			// Rolling window of last 2 rated moves (pieces 3 and 2)
+			// Rolling window of last 2 rated moves (pieces 3 and 2, mean penalized loss = 6)
 			const windowAcc = g.getAccuracy(null, { window: 2 });
 			expect(windowAcc.count).toBe(2);
-			expect(windowAcc.overall).toBeCloseTo((1 + Math.exp(-1)) / 2, 6);
+			expect(windowAcc.total_loss).toBe(12);
+			expect(windowAcc.mean_loss).toBe(6);
+			expect(windowAcc.overall).toBeCloseTo(Math.exp(-6 / 12), 6);
 		});
 	});
 

@@ -1,11 +1,13 @@
 export const ACCURACY_BEST_TOLERANCE = 1;
+export const ACCURACY_LOSS_CAP = 30;
 export const ACCURACY_DECAY_SCALE = 12;
 export const MOVE_GRADE_THRESHOLDS = [1, 3, 6, 15];
 
 export function createEmptyAccuracy() {
 	return {
 		count: 0,
-		total_score: 0,
+		total_loss: 0,
+		mean_loss: null,
 		overall: null,
 		grades: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 },
 	};
@@ -19,11 +21,24 @@ export function getMoveGrade(evalLoss) {
 	return 0;
 }
 
-export function getMoveAccuracy(evalLoss) {
+export function getPenalizedLoss(evalLoss) {
 	if (!Number.isFinite(evalLoss)) return null;
 
-	const penalizedLoss = Math.max(0, evalLoss - ACCURACY_BEST_TOLERANCE);
-	return Math.exp(-penalizedLoss / ACCURACY_DECAY_SCALE);
+	return Math.min(
+		ACCURACY_LOSS_CAP,
+		Math.max(0, evalLoss - ACCURACY_BEST_TOLERANCE)
+	);
+}
+
+export function getAccuracyFromMeanLoss(meanPenalizedLoss) {
+	if (!Number.isFinite(meanPenalizedLoss)) return null;
+
+	return Math.exp(-Math.max(0, meanPenalizedLoss) / ACCURACY_DECAY_SCALE);
+}
+
+export function getMoveAccuracy(evalLoss) {
+	const penalizedLoss = getPenalizedLoss(evalLoss);
+	return penalizedLoss === null ? null : getAccuracyFromMeanLoss(penalizedLoss);
 }
 
 export function evaluateMoveRating(ratings) {
@@ -59,9 +74,12 @@ export function evaluateMoveRating(ratings) {
 				)
 			: null;
 
+	const penalizedLoss = getPenalizedLoss(evalLoss);
+
 	return {
 		evalLoss,
-		score: getMoveAccuracy(evalLoss),
+		penalizedLoss,
+		score: getAccuracyFromMeanLoss(penalizedLoss),
 		grade: getMoveGrade(evalLoss),
 		bestValue,
 		playerValue,
