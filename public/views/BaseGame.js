@@ -14,6 +14,7 @@ import {
 	EFF_LINE_VALUES,
 	CLEAR_ANIMATION_NUM_FRAMES,
 	getRunway,
+	getEfficiencyRatio,
 } from './constants.js';
 
 const ALL_POSSIBLE_NEGATIVE_DIFFS = [
@@ -639,7 +640,7 @@ export default class BaseGame {
 		// update score
 		this.data.score.current = real_score;
 
-		const efficiency_ratio = this.data.running_stats.efficiency / 300;
+		const projection_ratio = this.data.running_stats.efficiency / 300;
 
 		// make copies of all the runways and projections
 		this.data.score.runways = { ...this.data.score.runways };
@@ -649,17 +650,15 @@ export default class BaseGame {
 			if (this.data.level >= threshold_level) continue;
 
 			// current level is below the threshold
-			const runway =
-				real_score +
-				getRunway(
-					this.data.start_level,
-					RUNWAY[`LV${threshold_level}`],
-					data.lines
-				);
-			this.data.score.runways[`LV${threshold_level}`] = runway;
-			this.data.score.projections[`LV${threshold_level}`] = Math.round(
-				runway * efficiency_ratio
+			const remaining_runway = getRunway(
+				this.data.start_level,
+				RUNWAY[`LV${threshold_level}`],
+				data.lines
 			);
+			this.data.score.runways[`LV${threshold_level}`] =
+				real_score + remaining_runway;
+			this.data.score.projections[`LV${threshold_level}`] =
+				real_score + Math.round(remaining_runway * projection_ratio);
 		}
 
 		// compatibility with old layouts
@@ -1025,5 +1024,13 @@ export default class BaseGame {
 			'raw.ctime',
 			this.start_ctime + ms
 		);
+	}
+
+	getEfficiencyPercent(frame = null) {
+		const eff = frame
+			? peek(frame.clears)?.efficiency
+			: this.data.running_stats.efficiency;
+
+		return getEfficiencyRatio(eff);
 	}
 }
