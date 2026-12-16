@@ -13,7 +13,7 @@ RUN npm ci --ignore-scripts
 COPY --chown=node:node . .
 RUN mkdir -p /app/games && chown node:node /app/games
 USER node
-EXPOSE 5000
+EXPOSE 3434
 CMD ["node", "--watch", "-r", "dotenv/config", "server.js"]
 
 FROM base AS prod
@@ -29,5 +29,5 @@ COPY --chown=node:node scripts ./scripts
 COPY --chown=node:node views ./views
 RUN mkdir -p /app/games && chown node:node /app/games
 USER node
-EXPOSE 5000
+EXPOSE 3434
 CMD ["node", "-r", "dotenv/config", "server.js"]

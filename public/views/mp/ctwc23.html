@@ -720,6 +720,32 @@
 		<template id="curtain_8">
 			<div class="custom_curtain">GAME OVER</div>
 		</template>
+		<template id="curtain_9">
+			<div class="custom_curtain">
+				<div class="custom-logo-container"></div>
+				<br />
+				<br />
+				<br />
+				<br />
+				<p>GAME OVER</p>
+				<br />
+				<br />
+				<br />
+				<br />
+				<img src="/brand/logo.v3.white.3x.png" style="max-width: 90px" />
+			</div>
+		</template>
+		<template id="curtain_9_singlelogo">
+			<div class="custom_curtain">
+				<p style="margin-bottom: 30px">GAME OVER</p>
+				<br />
+				<br />
+				<br />
+				<br />
+				<br />
+				<div class="custom-logo-container"></div>
+			</div>
+		</template>
 		<template id="player">
 			<div class="player">
 				<video class="player_vid"></video>
@@ -989,10 +1015,17 @@
 			document.adoptedStyleSheets = stylesheets;
 
 			// an explicit curtain value overrides the bracket
-			if (/^[0-8]$/.test(QueryString.get('curtain'))) {
-				curtain_template = document.getElementById(
-					`curtain_${QueryString.get('curtain')}`
-				);
+			let curtain_template_number;
+			if (/^[0-9]$/.test(QueryString.get('curtain'))) {
+				curtain_template_number = QueryString.get('curtain');
+				if (curtain_template_number == 9 && QueryString.get('1logo') == 1) {
+					curtain_template_number = 10;
+					curtain_template = document.getElementById(`curtain_9_singlelogo`);
+				} else {
+					curtain_template = document.getElementById(
+						`curtain_${QueryString.get('curtain')}`
+					);
+				}
 			}
 
 			// handle heart styles
@@ -1145,6 +1178,87 @@
 
 					if (QueryString.get('invisible') === '1') {
 						InvisibleMixin(player);
+					}
+					let default_curtain = '/images/ctwc_logo.jpeg';
+					player._setCurtainLogo = playersetCurtainLogo;
+					if (curtain_template_number == 9) {
+						//hard-coded for curtain_4 only
+						default_curtain = '/brand/logo.v3.white.3x.png'; //default curtain set to NTC logo
+						player.setCurtainLogo = function (url) {
+							console.log(
+								'setCurtainLogo called',
+								url,
+								'has_curtain:',
+								this.has_curtain,
+								'dom.curtain:',
+								!!this.dom.curtain
+							);
+							if (!this.has_curtain) return;
+
+							if (!this.dom.curtain) {
+								return this._setCurtainLogo(url);
+							}
+
+							this.curtain_container.replaceChildren(this.dom.curtain);
+
+							const slot = this.dom.curtain.querySelector(
+								'.custom-logo-container'
+							);
+							if (!slot) return;
+
+							slot.replaceChildren();
+
+							const img = document.createElement('img');
+							img.classList.add('logo');
+							img.src = url || default_curtain;
+							const is_small = this._is_small_field && !this.options.biglogo;
+
+							Object.assign(img.style, {
+								maxWidth: is_small ? '80px' : '100px',
+								height: 'auto',
+								marginTop: is_small ? '-20px' : '-10px',
+							});
+							slot.appendChild(img);
+						};
+						// thanks claude
+					} else {
+						player.setCurtainLogo = function (url) {
+							console.log(
+								'setCurtainLogo called',
+								url,
+								'has_curtain:',
+								this.has_curtain,
+								'dom.curtain:',
+								!!this.dom.curtain
+							);
+							if (!this.has_curtain) return;
+
+							if (!this.dom.curtain) {
+								return this._setCurtainLogo(url);
+							}
+
+							this.curtain_container.replaceChildren(this.dom.curtain);
+
+							const slot = this.dom.curtain.querySelector(
+								'.custom-logo-container'
+							);
+							if (!slot) return;
+
+							slot.replaceChildren();
+
+							const img = document.createElement('img');
+							img.classList.add('logo');
+							img.src = url || default_curtain;
+							const is_small = this._is_small_field && !this.options.biglogo;
+
+							Object.assign(img.style, {
+								maxWidth: is_small ? '180px' : '200px',
+								height: 'auto',
+								marginTop: is_small ? '-20px' : '-10px',
+							});
+							slot.appendChild(img);
+						};
+						// thanks claude, again
 					}
 
 					if (QueryString.get('qual') === '1') {
