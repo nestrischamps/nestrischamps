@@ -11,7 +11,9 @@ console.log(`DB initialization`, {
 
 pool = new pg.Pool({
 	connectionString: config.get('db.url'),
-	ssl: isPublicServer ? { rejectUnauthorized: false } : false,
+	ssl: {
+		rejectUnauthorized: false, // isPublicServer,
+	},
 });
 
 // the pool will emit an error on behalf of any idle clients
