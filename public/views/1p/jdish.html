@@ -476,7 +476,7 @@
 						runway_tr: document.querySelector(
 							`.score .runway.transition .content`
 						),
-						runway_game: document.querySelector(`.score .runway.game .content`),
+						runway_lv29: document.querySelector(`.score .runway.game .content`),
 						level: document.querySelector(`.level .content`),
 						lines: document.querySelector(`.lines .content`),
 						trt: document.querySelector(`.tetris_rate .content`),
@@ -493,6 +493,7 @@
 						runway_tr_header: document.querySelector(
 							`.runway.transition .header`
 						),
+						runway_lv29_header: document.querySelector(`.runway.game .header`),
 						pb_wrapper: document.querySelector(`.pbs .pb`),
 						top_wrapper: document.querySelector(`.pbs .top`),
 					},
@@ -518,6 +519,12 @@
 					player.dom.runway_tr_header.textContent = 'TRANSITION';
 				};
 
+				player.onLevel = frame => {
+					if (frame.raw.level === 29) {
+						player.dom.runway_lv29_header.textContent = 'LV29 SCORE';
+					}
+				};
+
 				player.onScore = () => {
 					if (player.getScore() >= top_score) {
 						top_score = player.getScore();
@@ -539,6 +546,7 @@
 				player.onGameStart = () => {
 					streak = 0;
 					player.dom.runway_tr_header.textContent = 'TRANSITION RUNWAY';
+					player.dom.runway_lv29_header.textContent = 'LV29 RUNWAY';
 					player.dom.pb_wrapper.style.color = '';
 					player.dom.top_wrapper.style.color = '';
 				};
