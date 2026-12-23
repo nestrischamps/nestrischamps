@@ -292,48 +292,6 @@
 				animation: 1s linear infinite fadeOut;
 			}
 
-			.runways {
-				display: none;
-				justify-content: space-between;
-				color: #888;
-				font-size: 24.01px;
-				line-height: 24px;
-				--offset: 483px;
-				right: var(--offset);
-				width: 444px;
-				height: unset;
-				bottom: -1023px;
-				--border-size: 12;
-				padding: 3px 3px 1px 6px;
-			}
-
-			.runways.hide19 .lv19,
-			.runways.hide39 .lv39 {
-				display: none;
-			}
-
-			.runways.visible {
-				display: flex;
-				animation: 0.5s ease-out fadeIn;
-			}
-
-			.runways.top {
-				bottom: unset;
-				--offset: 421px;
-			}
-
-			.runways .label {
-				text-align: left;
-			}
-
-			.runways .value {
-				text-align: right;
-			}
-
-			.runways .active {
-				color: #fff;
-			}
-
 			.simul-tetris {
 				display: none;
 				position: absolute;
@@ -473,19 +431,6 @@
 					<div class="header"><img src="/views/red_bar.png" /></div>
 					<div class="value">99</div>
 				</div>
-
-				<div class="box runways">
-					<div class="label">
-						<div class="lv19">L19&#x202F;RUNWAY</div>
-						<div class="lv29">L29&#x202F;RUNWAY</div>
-						<div class="lv39">L39&#x202F;RUNWAY</div>
-					</div>
-					<div class="value">
-						<div class="lv19">000&#x202F;000</div>
-						<div class="lv29">0&#x202F;000&#x202F;000</div>
-						<div class="lv39">0&#x202F;000&#x202F;000</div>
-					</div>
-				</div>
 			</div>
 		</template>
 
@@ -564,12 +509,7 @@
 		<script type="module">
 			import '/views/bg.js';
 			import { peerServerOptions } from '/views/constants.js';
-			import {
-				noop,
-				peek,
-				translate,
-				readableScoreFomatter,
-			} from '/views/utils.js';
+			import { peek, translate, readableScoreFomatter } from '/views/utils.js';
 			import QueryString from '/js/QueryString.js';
 			import CompetitionPlayer from '/views/CompetitionPlayer.js';
 			import Competition from '/views/competition.js';
@@ -583,8 +523,6 @@
 						.classList.add(QueryString.get('bracket'));
 				}
 
-				const isDAS = QueryString.get('style') === 'das';
-
 				const SHOW_SIMUL_TETRIS = QueryString.get('simultris') !== '0';
 				const SIMUL_TETRIS_DELAY = /^[1-9]\d+$/.test(
 					QueryString.get('simultris')
@@ -597,27 +535,6 @@
 					? parseInt(QueryString.get('cycle_tdiff'), 10)
 					: 5; // default cycle is 5s
 
-				// triple-typed variable... that is disgusting -_-
-				// false: never show runways (default)
-				// 1 -> true: always show runways
-				// 'transitions' -> 'transitions': show slightly before transitions
-				// x,y -> [x, y]: show runways for x seconds every y seconds
-				let show_runways = false;
-				if (QueryString.get('runways') === '1') {
-					show_runways = true;
-				} else if (QueryString.get('runways') === 'transitions') {
-					show_runways = 'transitions';
-				} else {
-					const m = (QueryString.get('runways') || '').match(
-						/^([1-9]\d*),([1-9]\d*)$/
-					);
-					if (m) {
-						const show_for = parseInt(m[1], 10);
-						const repeat_in = parseInt(m[2], 10);
-						if (show_for < repeat_in) show_runways = [show_for, repeat_in];
-					}
-				}
-
 				const player_template = document.getElementById('player');
 				const players = [];
 
@@ -626,39 +543,6 @@
 
 					const match_players = [];
 					const sync_timers = [];
-
-					let runways_interval = null;
-					let runways_timeout = null;
-
-					// function is only used when show_runways is an array
-					const showRunways = () => {
-						runways_timeout = clearTimeout(runways_timeout);
-
-						match_players.forEach(player => {
-							player.dom.runways_box.classList.add('visible');
-						});
-
-						runways_timeout = setTimeout(hideRunways, show_runways[0] * 1000);
-					};
-
-					const hideRunways = () => {
-						match_players.forEach(player => {
-							player.dom.runways_box.classList.remove('visible');
-						});
-					};
-
-					const resetRunways = Array.isArray(show_runways)
-						? (hide = true) => {
-								runways_interval = clearInterval(runways_interval);
-
-								if (hide) hideRunways();
-
-								runways_interval = setInterval(
-									showRunways,
-									show_runways[1] * 1000
-								);
-							}
-						: noop;
 
 					[1, 2].forEach((player_num, player_idx) => {
 						const player_fragment = document.importNode(
@@ -681,14 +565,8 @@
 								field: player_node.querySelector(`.board`),
 								drought: player_node.querySelector(`.drought .value`),
 
-								runway_lv19: player_node.querySelector(`.runways .value .lv19`),
-								runway_lv29: player_node.querySelector(`.runways .value .lv29`),
-								runway_lv39: player_node.querySelector(`.runways .value .lv39`),
-
 								diff: player_node.querySelector(`.score .diff`),
 								t_diff: player_node.querySelector(`.score .tetris_diff .value`),
-
-								runways_box: player_node.querySelector(`.runways`),
 
 								hearts: player_node.querySelector(`.hearts.box`),
 								drought_box: player_node.querySelector(`.drought`),
@@ -720,64 +598,6 @@
 							player_node.querySelector(`.score .tetris_diff`)?.remove();
 						}
 
-						if (show_runways === true) {
-							// permanently visible
-							player.dom.runways_box.classList.add('visible');
-						} else if (Array.isArray(show_runways)) {
-							// visible on interval and on transition
-							player.onTransition = () => {
-								resetRunways(false);
-								showRunways();
-							};
-						}
-
-						if (isDAS) {
-							player.dom.runways_box.classList.add('hide39');
-						}
-
-						if (show_runways === 'transitions') {
-							player.onLines = frame => {
-								if (player.game.data.start_level !== 18) return; // we only cater for level 18 (for now)
-								if (player.is_chasing_down) return;
-								if (
-									(frame.raw.lines >= 120 && frame.raw.lines < 135) ||
-									(frame.raw.lines >= 220 && frame.raw.lines < 235) ||
-									(frame.raw.lines >= 320 && frame.raw.lines < 335)
-								) {
-									player.dom.runways_box.classList.add('visible');
-								} else {
-									player.dom.runways_box.classList.remove('visible');
-								}
-							};
-						}
-
-						if (show_runways) {
-							player.onLevel = frame => {
-								[...player.dom.runways_box.querySelectorAll('.active')].forEach(
-									elmt => {
-										elmt.classList.remove('active');
-									}
-								);
-
-								for (const threshold_level of [19, 29, 39]) {
-									if (frame.raw.level < threshold_level) {
-										[
-											...player.dom.runways_box.querySelectorAll(
-												`.lv${threshold_level}`
-											),
-										].forEach(elmt => {
-											elmt.classList.add('active');
-										});
-										break;
-									} else if (frame.raw.level === threshold_level) {
-										player.dom.runways_box.querySelector(
-											`.label .lv${threshold_level}`
-										).textContent = `L${frame.raw.level} SCORE`;
-									}
-								}
-							};
-						}
-
 						player.onDroughtStart = () => {
 							player.dom.drought_box.classList.add('active');
 						};
@@ -787,62 +607,7 @@
 						};
 
 						player.onGameStart = () => {
-							player.is_chasing_down = false;
 							player.dom.drought_box.classList.remove('active');
-
-							if (!show_runways) return;
-
-							[...player.dom.runways_box.querySelectorAll('.active')].forEach(
-								elmt => {
-									elmt.classList.remove('active');
-								}
-							);
-
-							[19, 29, 39].forEach(level => {
-								player.dom.runways_box.querySelector(
-									`.label .lv${level}`
-								).textContent = `L${level} RUNWAY`;
-
-								player.dom.runways_box.querySelector(
-									`.value .lv${level}`
-								).textContent = `0`;
-							});
-
-							const start_level = player.game?.data?.start_level || 18;
-
-							player.dom.runways_box.classList[
-								start_level >= 19 ? 'add' : 'remove'
-							]('hide19');
-
-							if (show_runways === 'transitions') {
-								player.dom.runways_box.classList.remove('visible');
-							} else {
-								resetRunways();
-							}
-
-							if (show_runways === true) {
-								player.dom.runways_box.classList.add('visible');
-							}
-						};
-
-						player.onGameOver = () => {
-							if (show_runways) {
-								const score = player.game.data.score.current;
-								const other_player = match_players.find(
-									_player => _player !== player
-								);
-								if (other_player.game && !other_player.game.over) {
-									const other_player_score =
-										other_player.game.data.score.current;
-									if (other_player_score < score) {
-										other_player.is_chasing_down = true;
-										other_player.dom.runways_box.classList.add('visible');
-									}
-								}
-							}
-							if (show_runways !== true) {
-								player.dom.runways_box.classList.remove('visible');
-							}
 						};
 
 						player.onTetris = function () {
@@ -947,16 +712,6 @@
 
 						loser.showLoserFrame();
 						winner.playWinnerAnimation();
-					},
-					showRunways: () => {
-						players.forEach(player => {
-							player.dom.runways_box.classList.add('visible');
-						});
-					},
-					hideRunways: () => {
-						players.forEach(player => {
-							player.dom.runways_box.classList.remove('visible');
-						});
 					},
 				});
 

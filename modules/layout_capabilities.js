@@ -47,7 +47,6 @@ const RUNWAY_LAYOUTS = new Set([
 	'wsg26',
 	'commentator',
 	'gauntlet',
-	'league25',
 ]);
 
 const FOCUS_LAYOUTS = new Set([
