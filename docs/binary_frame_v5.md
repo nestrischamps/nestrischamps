@@ -1,6 +1,45 @@
 # BinaryFrame V5 — Direct Memory Frame Format
 
-`BinaryFrame` **Version 5** is a fixed **73-byte**, flat, self-contained binary frame format used by all direct memory-capture sources in NestrisChamps (Web Emulator, EverDrive N8 Pro, GymP2, and compatible external connectors). OCR-based capture continues to use **Version 4**.
+`BinaryFrame` **Version 5** is a fixed **73-byte**, flat, self-contained binary frame format used by all direct memory-capture sources in NestrisChamps (Web Emulator, EverDrive N8 Pro, GymP2, and compatible external connectors). OCR-based capture continues to use [Version 4](./binary_frame_v4.md).
+
+---
+
+## Bit Allocation (Metadata, Bytes 0-22)
+
+```mermaid
+---
+title: "BinaryFrame V5 Metadata (Bytes 0-22)"
+---
+packet-beta
+0: "1"
+1-5: "version (5)"
+6-7: "sub"
+8-12: "player_num"
+13: "PAL"
+14: "inv"
+15: "np"
+16-31: "gameid"
+32-59: "ctime"
+60: "rdy"
+61-63: "mode"
+64-67: "modeState"
+68-71: "playState"
+72-87: "frameCounter"
+88-119: "score"
+120-135: "lines"
+136-143: "level"
+144-148: "autoRepeatX"
+149-151: "prev"
+152-156: "orient"
+157-159: "clrX"
+160-167: "tetriminoCell"
+168-172: "clearBaseRow"
+173-175: "mask"
+176-183: "heldButtons"
+```
+
+- Followed by bytes `23-72` (`400` bits): `field`, packing 200 locked playfield cells at 2 bits per cell (4 cells per byte, row-major top-to-bottom).
+- Abbreviations: `sub` = `subtype`, `PAL` = `is_pal`, `inv` = `is_invisible`, `np` = `no_next_piece`, `rdy` = `is_ready`, `mode` = `gameMode`, `modeState` = `gameModeState`, `prev` = `preview`, `orient` = `tetriminoOrientation`, `clrX` = `completedRowXClear`, `mask` = `clearExtraMask`.
 
 ---
 
