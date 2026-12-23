@@ -150,6 +150,17 @@ describe('getLayoutCapabilities', () => {
 			custom_curtain: true,
 		});
 
+		expect(getLayoutCapabilities('league25')).toEqual({
+			layout: 'league25',
+			topology: 'single_match',
+			players: 2,
+			concurrent_2_matches: false,
+			supports_runways: false,
+			supports_focus: false,
+			supports_hearts: true,
+			custom_curtain: true,
+		});
+
 		expect(getLayoutCapabilities('vdocams')).toEqual({
 			layout: 'vdocams',
 			topology: 'group',
