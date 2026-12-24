@@ -1,0 +1,2680 @@
+<!doctype html>
+<html>
+	<head>
+		<meta charset="utf-8" />
+		<title>NestrisChamps: Stats</title>
+		<style>
+			@font-face {
+				font-family: 'Silkscreen';
+				src: url('/fonts/Silkscreen-Regular.ttf') format('truetype');
+				font-weight: 400;
+				font-style: normal;
+			}
+
+			@font-face {
+				font-family: 'Silkscreen';
+				src: url('/fonts/Silkscreen-Bold.ttf') format('truetype');
+				font-weight: 700;
+				font-style: normal;
+			}
+
+			:root {
+				--bg: #080a0f;
+				--surface: #0f1219;
+				--surface-alt: #0b0e14;
+				--border: #222938;
+				--divider: #1c2333;
+				--text: #e6ebf5;
+				--muted: #7c879c;
+				--dim: #4c566a;
+				--accent-gold: #ffd43b;
+				--accent-emerald: #34d399;
+				--accent-cyan: #38bdf8;
+				--accent-orange: #fb923c;
+				--accent-drought: #ff9f1c;
+				--accent-magenta: #ff2e88;
+				--accent-red: #ef4444;
+				--font-label: 'Silkscreen', ui-monospace, monospace;
+				--font-mono:
+					'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, Consolas,
+					monospace;
+			}
+
+			* {
+				box-sizing: border-box;
+			}
+
+			html,
+			body {
+				margin: 0;
+				padding: 0;
+				width: 1920px;
+				height: 1080px;
+				overflow: hidden;
+				background: transparent;
+				color: var(--text);
+				font-family: var(--font-mono);
+				font-variant-numeric: tabular-nums;
+				-webkit-font-smoothing: antialiased;
+			}
+
+			#stream_bg {
+				position: relative;
+				width: 1920px;
+				height: 1080px;
+				padding: 12px;
+				display: grid;
+				grid-template-columns: 1164px 402px 310px;
+				column-gap: 10px;
+				background-color: var(--bg);
+				overflow: hidden;
+			}
+
+			.panel {
+				background: var(--surface);
+				border: 1px solid var(--border);
+				border-radius: 4px;
+				overflow: hidden;
+			}
+
+			.col-left,
+			.col-mid,
+			.col-right {
+				display: flex;
+				flex-direction: column;
+				gap: 8px;
+				min-height: 0;
+			}
+
+			.col-left {
+				gap: 9px;
+			}
+
+			/* Unified vertical alignment spine for every graph track */
+			.track-row {
+				display: grid;
+				grid-template-columns: 148px 944px 52px;
+				padding: 0 9px;
+				align-items: stretch;
+			}
+
+			.track-divider {
+				height: 1px;
+				background: var(--divider);
+				width: 100%;
+			}
+
+			.micro-label {
+				font-family: var(--font-label);
+				font-size: 10px;
+				line-height: 12px;
+				letter-spacing: 0.04em;
+				color: var(--muted);
+				text-transform: uppercase;
+				white-space: nowrap;
+			}
+
+			.kpi-value {
+				font-family: var(--font-mono);
+				font-size: 34px;
+				font-weight: 700;
+				line-height: 36px;
+				letter-spacing: -0.02em;
+				color: var(--text);
+			}
+
+			.kpi-sub {
+				font-size: 11px;
+				line-height: 14px;
+				color: var(--muted);
+				white-space: nowrap;
+			}
+
+			canvas.plot {
+				display: block;
+				width: 944px;
+				background: var(--surface-alt);
+				border-radius: 2px;
+			}
+
+			.y-axis {
+				position: relative;
+				font-size: 9px;
+				line-height: 10px;
+				color: var(--dim);
+				padding-left: 6px;
+			}
+
+			.y-axis .tick {
+				position: absolute;
+				left: 6px;
+				right: 0;
+				transform: translateY(-50%);
+				text-align: left;
+				white-space: nowrap;
+			}
+
+			.y-axis .tick.state-tag {
+				font-family: var(--font-label);
+				font-size: 7px;
+				line-height: 8px;
+				font-weight: 700;
+				letter-spacing: 0.02em;
+			}
+
+			.track-head {
+				height: 22px;
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 10px;
+			}
+
+			.track-head-left,
+			.track-head-right {
+				display: flex;
+				align-items: center;
+				gap: 10px;
+				min-width: 0;
+			}
+
+			.track-head-stat {
+				font-size: 11px;
+				line-height: 14px;
+				color: var(--muted);
+				white-space: nowrap;
+			}
+
+			.track-head-stat strong {
+				color: var(--text);
+				font-weight: 600;
+			}
+
+			/* Group A: Clear-Based Timeline */
+			#clear_timeline {
+				height: 227px;
+				display: flex;
+				flex-direction: column;
+			}
+
+			.clear-track {
+				height: 112px;
+				padding-top: 9px;
+				padding-bottom: 9px;
+			}
+
+			.rail-kpi {
+				display: flex;
+				flex-direction: column;
+				justify-content: space-between;
+				padding-right: 10px;
+				padding-top: 2px;
+				padding-bottom: 2px;
+			}
+
+			.clear-counts {
+				display: flex;
+				align-items: center;
+				gap: 7px;
+				font-size: 10px;
+				line-height: 12px;
+				color: var(--text);
+			}
+
+			.clear-counts span {
+				display: inline-flex;
+				align-items: center;
+				gap: 3px;
+			}
+
+			.clear-counts .dot-swatch {
+				width: 6px;
+				height: 6px;
+				border-radius: 1px;
+			}
+
+			/* Group B: Piece-Based Timeline */
+			#piece_timeline {
+				height: 820px;
+				display: flex;
+				flex-direction: column;
+			}
+
+			#piece_stats {
+				height: 176px;
+				padding-top: 6px;
+				padding-bottom: 6px;
+				display: flex;
+				flex-direction: column;
+			}
+
+			.piece-header-row {
+				height: 24px;
+				align-items: center;
+			}
+
+			.piece-header-meta {
+				display: flex;
+				align-items: center;
+				gap: 12px;
+				font-size: 11px;
+				color: var(--muted);
+			}
+
+			.piece-header-meta strong {
+				color: var(--text);
+				font-weight: 600;
+			}
+
+			.piece-header-right {
+				display: grid;
+				grid-template-columns: 24px 24px;
+				column-gap: 4px;
+				text-align: right;
+				font-family: var(--font-label);
+				font-size: 8px;
+				color: var(--dim);
+				padding-left: 4px;
+			}
+
+			.piece-body-row {
+				height: 140px;
+			}
+
+			.piece-rail-list,
+			.piece-axis-list {
+				display: flex;
+				flex-direction: column;
+				height: 140px;
+			}
+
+			.piece-rail-item {
+				height: 20px;
+				display: grid;
+				grid-template-columns: 32px 34px 36px;
+				align-items: center;
+				column-gap: 6px;
+				padding-right: 10px;
+				font-size: 11px;
+				line-height: 20px;
+			}
+
+			.piece-rail-item .count {
+				text-align: right;
+				color: var(--text);
+			}
+
+			.piece-rail-item .pct {
+				text-align: right;
+				color: var(--muted);
+				font-size: 10px;
+			}
+
+			.piece-sprite {
+				display: inline-block;
+				background: url('/views/pieces_sprites.png') no-repeat;
+				background-size: 297px 123px;
+				background-position-x: 0;
+				--w: 27px;
+				--h: 18px;
+				width: var(--w);
+				height: var(--h);
+			}
+
+			#piece_stats.l0 .piece-sprite {
+				background-position-x: calc(-1 * var(--w));
+			}
+			#piece_stats.l1 .piece-sprite {
+				background-position-x: calc(-2 * var(--w));
+			}
+			#piece_stats.l2 .piece-sprite {
+				background-position-x: calc(-3 * var(--w));
+			}
+			#piece_stats.l3 .piece-sprite {
+				background-position-x: calc(-4 * var(--w));
+			}
+			#piece_stats.l4 .piece-sprite {
+				background-position-x: calc(-5 * var(--w));
+			}
+			#piece_stats.l5 .piece-sprite {
+				background-position-x: calc(-6 * var(--w));
+			}
+			#piece_stats.l6 .piece-sprite {
+				background-position-x: calc(-7 * var(--w));
+			}
+			#piece_stats.l7 .piece-sprite {
+				background-position-x: calc(-8 * var(--w));
+			}
+			#piece_stats.l8 .piece-sprite {
+				background-position-x: calc(-9 * var(--w));
+			}
+			#piece_stats.l9 .piece-sprite {
+				background-position-x: calc(-10 * var(--w));
+			}
+
+			.piece-sprite.T {
+				background-position-y: 0;
+			}
+			.piece-sprite.J {
+				background-position-y: calc(-1 * var(--h));
+			}
+			.piece-sprite.Z {
+				background-position-y: calc(-2 * var(--h));
+			}
+			.piece-sprite.O {
+				background-position-y: calc(-3 * var(--h));
+			}
+			.piece-sprite.S {
+				background-position-y: calc(-4 * var(--h));
+			}
+			.piece-sprite.L {
+				background-position-y: calc(-5 * var(--h));
+			}
+			.piece-sprite.I {
+				background-position-y: calc(-6 * var(--h));
+			}
+
+			.piece-axis-item {
+				height: 20px;
+				display: grid;
+				grid-template-columns: 24px 24px;
+				column-gap: 4px;
+				align-items: center;
+				text-align: right;
+				font-size: 10px;
+				line-height: 20px;
+				color: var(--muted);
+				padding-left: 4px;
+			}
+
+			.piece-axis-item .max-drt {
+				color: var(--dim);
+			}
+
+			.piece-axis-item.panic .cur-drt {
+				color: var(--accent-drought);
+				font-weight: 700;
+			}
+
+			.piece-axis-item.max-panic .cur-drt,
+			.piece-axis-item.max-panic .max-drt {
+				color: var(--accent-red);
+				font-weight: 700;
+			}
+
+			/* DAS Track */
+			#das_track {
+				height: 128px;
+				padding-top: 4px;
+				padding-bottom: 4px;
+				display: flex;
+				flex-direction: column;
+				gap: 4px;
+			}
+
+			.das-gauge-wrap {
+				display: flex;
+				align-items: center;
+				gap: 6px;
+			}
+
+			#das_gauge_canvas {
+				display: block;
+				background: var(--surface-alt);
+				border: 1px solid var(--divider);
+				border-radius: 2px;
+			}
+
+			.das-counts {
+				display: flex;
+				align-items: center;
+				gap: 10px;
+				font-size: 11px;
+			}
+
+			.das-counts .badge {
+				display: inline-flex;
+				align-items: center;
+				gap: 4px;
+			}
+
+			.dot-swatch {
+				width: 7px;
+				height: 7px;
+				border-radius: 1px;
+				display: inline-block;
+			}
+
+			/* StackRabbit Eval Track */
+			#eval_track {
+				height: 136px;
+				padding-top: 5px;
+				padding-bottom: 5px;
+				display: flex;
+				flex-direction: column;
+				gap: 4px;
+			}
+
+			.grade-legend {
+				display: flex;
+				align-items: center;
+				gap: 10px;
+				font-size: 10px;
+				color: var(--muted);
+			}
+
+			.grade-legend span {
+				display: inline-flex;
+				align-items: center;
+				gap: 4px;
+				white-space: nowrap;
+			}
+
+			.grade-legend strong {
+				color: var(--text);
+				font-weight: 600;
+			}
+
+			.tri-up {
+				width: 0;
+				height: 0;
+				border-left: 4px solid transparent;
+				border-right: 4px solid transparent;
+				border-bottom: 7px solid var(--accent-gold);
+				display: inline-block;
+			}
+
+			.tri-down {
+				width: 0;
+				height: 0;
+				border-left: 4px solid transparent;
+				border-right: 4px solid transparent;
+				border-top: 7px solid var(--accent-magenta);
+				display: inline-block;
+			}
+
+			.circle-swatch {
+				width: 7px;
+				height: 7px;
+				border-radius: 50%;
+				display: inline-block;
+			}
+
+			/* Running Accuracy Track */
+			#accuracy_track {
+				height: 188px;
+				padding-top: 5px;
+				padding-bottom: 5px;
+				display: flex;
+				flex-direction: column;
+				gap: 4px;
+			}
+
+			/* Height & State Track */
+			#board_track {
+				height: 186px;
+				padding-top: 6px;
+				padding-bottom: 6px;
+				display: flex;
+				flex-direction: column;
+				gap: 4px;
+			}
+
+			.state-legend {
+				display: flex;
+				align-items: center;
+				gap: 10px;
+				font-size: 10px;
+				color: var(--muted);
+			}
+
+			.state-legend span {
+				display: inline-flex;
+				align-items: center;
+				gap: 4px;
+			}
+
+			.state-pills {
+				display: grid;
+				grid-template-columns: 1fr 1fr;
+				gap: 4px;
+			}
+
+			.state-pill {
+				font-family: var(--font-label);
+				font-size: 8px;
+				line-height: 16px;
+				padding: 0 4px;
+				text-align: center;
+				border-radius: 2px;
+				border: 1px solid var(--divider);
+				color: var(--dim);
+				background: var(--surface-alt);
+				white-space: nowrap;
+			}
+
+			.state-pill.active {
+				color: #080a0f;
+				border-color: transparent;
+				font-weight: 700;
+			}
+
+			.state-pill.tetris_ready.active {
+				background: #9f5dc3;
+				color: #fff;
+			}
+
+			.state-pill.clean_slope.active {
+				background: #53bab2;
+			}
+
+			.state-pill.double_well.active {
+				background: #f8f81b;
+			}
+
+			.state-pill.drought.active {
+				background: #ff9f1c;
+			}
+
+			/* Middle Column */
+			.mid-top {
+				height: 112px;
+				display: grid;
+				grid-template-columns: 244px 150px;
+				gap: 8px;
+			}
+
+			.score-card {
+				padding: 10px 12px;
+				display: flex;
+				flex-direction: column;
+				justify-content: space-between;
+			}
+
+			#score_value {
+				font-size: 32px;
+				font-weight: 700;
+				line-height: 36px;
+				letter-spacing: -0.02em;
+				color: #fff;
+				text-align: right;
+			}
+
+			.score-trans-row {
+				display: flex;
+				align-items: baseline;
+				justify-content: space-between;
+				border-top: 1px solid var(--divider);
+				padding-top: 6px;
+			}
+
+			#transition_value {
+				font-size: 16px;
+				font-weight: 600;
+				line-height: 20px;
+				color: var(--muted);
+				text-align: right;
+			}
+
+			.next-card {
+				padding: 8px 10px;
+				display: flex;
+				flex-direction: column;
+				align-items: center;
+				justify-content: space-between;
+			}
+
+			.next-card .micro-label {
+				align-self: flex-start;
+			}
+
+			#next_preview {
+				width: 130px;
+				height: 76px;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+			}
+
+			.board-card {
+				height: 803px;
+				background: #05070b;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+			}
+
+			#board_field {
+				position: relative;
+				width: 395px;
+				height: 795px;
+				padding: 2px;
+				box-sizing: content-box;
+				background: #000;
+			}
+
+			.droughts-card {
+				height: 125px;
+				padding: 8px 10px;
+				display: flex;
+				flex-direction: column;
+				justify-content: space-between;
+			}
+
+			.droughts-head {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+			}
+
+			.droughts-head .count {
+				font-size: 13px;
+				font-weight: 700;
+				color: var(--accent-drought);
+			}
+
+			.drought-row {
+				display: grid;
+				grid-template-columns: 44px 286px 36px;
+				column-gap: 6px;
+				align-items: center;
+				height: 22px;
+			}
+
+			.drought-row .label {
+				font-family: var(--font-label);
+				font-size: 9px;
+				color: var(--muted);
+			}
+
+			.drought-row canvas {
+				display: block;
+				width: 286px;
+				height: 16px;
+				background: var(--surface-alt);
+				border-radius: 2px;
+			}
+
+			.drought-row .value {
+				font-size: 15px;
+				font-weight: 700;
+				text-align: right;
+				color: var(--text);
+			}
+
+			.droughts-card.panic .drought-row.current .value {
+				color: var(--accent-drought);
+				animation: panic_pulse 0.65s infinite alternate;
+			}
+
+			.droughts-card.max_panic .drought-row.current .value,
+			.droughts-card.max_panic .drought-row.max .value {
+				color: var(--accent-red);
+				animation: panic_pulse 0.65s infinite alternate;
+			}
+
+			@keyframes panic_pulse {
+				from {
+					opacity: 1;
+				}
+				to {
+					opacity: 0.45;
+				}
+			}
+
+			/* Right Column */
+			.runways-card {
+				flex-shrink: 0;
+				padding: 7px 10px;
+				display: flex;
+				flex-direction: column;
+				gap: 2px;
+			}
+
+			.runways-card[hidden] {
+				display: none;
+			}
+
+			.runways-head {
+				display: grid;
+				grid-template-columns: 44px 1fr 1fr;
+				column-gap: 8px;
+				height: 14px;
+				align-items: center;
+			}
+
+			.runways-head .micro-label {
+				font-size: 8px;
+				text-align: right;
+				color: var(--dim);
+			}
+
+			.runway-row {
+				display: grid;
+				grid-template-columns: 44px 1fr 1fr;
+				column-gap: 8px;
+				height: 26px;
+				align-items: center;
+				border-top: 1px solid var(--divider);
+				color: #94a3b8;
+			}
+
+			.runway-row[hidden] {
+				display: none;
+			}
+
+			.runway-row .rw-label {
+				font-family: var(--font-label);
+				font-size: 9px;
+				line-height: 12px;
+				white-space: nowrap;
+			}
+
+			.runway-row .rw-val,
+			.runway-row .pj-val {
+				font-size: 14px;
+				font-weight: 600;
+				line-height: 18px;
+				text-align: right;
+				white-space: nowrap;
+			}
+
+			.runway-row.active {
+				color: #fff;
+			}
+
+			.runway-row.active .rw-val,
+			.runway-row.active .pj-val {
+				font-weight: 700;
+			}
+
+			.runway-row.reached {
+				grid-template-columns: 1fr auto;
+				color: var(--muted);
+			}
+
+			.runway-row.reached .pj-val {
+				display: none;
+			}
+
+			.mini-tiles {
+				flex-shrink: 0;
+				height: 56px;
+				display: grid;
+				grid-template-columns: repeat(3, 1fr);
+				gap: 8px;
+			}
+
+			.mini-tile {
+				padding: 6px 8px;
+				display: flex;
+				flex-direction: column;
+				justify-content: space-between;
+				align-items: center;
+			}
+
+			.mini-tile .value {
+				font-size: 22px;
+				font-weight: 700;
+				line-height: 24px;
+				color: var(--text);
+			}
+
+			.video-card {
+				position: relative;
+				flex-shrink: 0;
+				height: 214px;
+				background: #05070b;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+			}
+
+			.video-placeholder {
+				font-family: var(--font-label);
+				font-size: 10px;
+				line-height: 18px;
+				color: var(--dim);
+				text-align: center;
+				letter-spacing: 0.05em;
+				pointer-events: none;
+			}
+
+			.video-card.has-video .video-placeholder {
+				display: none;
+			}
+
+			.video-card video,
+			.video-card iframe {
+				position: absolute;
+				inset: 0;
+				width: 100%;
+				height: 100%;
+				object-fit: cover;
+				border: 0;
+			}
+
+			.chat-card {
+				flex: 1;
+				min-height: 0;
+				display: flex;
+				flex-direction: column;
+			}
+
+			.chat-header {
+				height: 28px;
+				padding: 0 10px;
+				border-bottom: 1px solid var(--divider);
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+			}
+
+			.brand-tag {
+				font-family: var(--font-label);
+				font-size: 8px;
+				letter-spacing: 0.08em;
+				color: var(--dim);
+			}
+
+			#chat_messages {
+				flex: 1;
+				min-height: 0;
+				padding: 8px 10px;
+				overflow: hidden;
+				display: flex;
+				flex-direction: column;
+				justify-content: flex-end;
+				gap: 6px;
+			}
+
+			#chat_messages p.message {
+				margin: 0;
+				font-size: 12px;
+				line-height: 16px;
+				word-break: break-word;
+			}
+
+			#chat_messages .name {
+				font-weight: 700;
+				margin-right: 6px;
+			}
+
+			#chat_messages .text {
+				color: #cfd6e6;
+			}
+
+			.flash-overlay {
+				position: absolute;
+				inset: 0;
+				pointer-events: none;
+				z-index: 50;
+			}
+		</style>
+	</head>
+	<body>
+		<div id="stream_bg">
+			<!-- Left Column: Running Analytics Stack (1164px) -->
+			<div class="col-left">
+				<!-- Group A: Clear-Based Timeline -->
+				<section class="panel" id="clear_timeline">
+					<div class="track-row clear-track">
+						<div class="rail-kpi">
+							<span class="micro-label">Tetris Rate</span>
+							<span class="kpi-value" id="trt_value">00%</span>
+							<div class="clear-counts" id="clear_counts">
+								<span title="Singles"
+									><span class="dot-swatch" data-clear="1"></span
+									><b id="clr_1">0</b></span
+								>
+								<span title="Doubles"
+									><span class="dot-swatch" data-clear="2"></span
+									><b id="clr_2">0</b></span
+								>
+								<span title="Triples"
+									><span class="dot-swatch" data-clear="3"></span
+									><b id="clr_3">0</b></span
+								>
+								<span title="Tetrises"
+									><span class="dot-swatch" data-clear="4"></span
+									><b id="clr_4">0</b></span
+								>
+							</div>
+						</div>
+						<canvas
+							class="plot"
+							id="trt_canvas"
+							width="944"
+							height="94"
+						></canvas>
+						<div class="y-axis" id="trt_axis">
+							<span class="tick" style="top: 8px">100%</span>
+							<span class="tick" style="top: 47px">50%</span>
+							<span class="tick" style="top: 86px">0%</span>
+						</div>
+					</div>
+
+					<div class="track-divider"></div>
+
+					<div class="track-row clear-track eff">
+						<div class="rail-kpi">
+							<span class="micro-label">Efficiency</span>
+							<span class="kpi-value" id="eff_value">00%</span>
+							<span class="kpi-sub" id="eff_raw">0 / 300</span>
+						</div>
+						<canvas
+							class="plot"
+							id="eff_canvas"
+							width="944"
+							height="94"
+						></canvas>
+						<div class="y-axis" id="eff_axis">
+							<span class="tick" style="top: 8px">100%</span>
+							<span class="tick" style="top: 47px">50%</span>
+							<span class="tick" style="top: 86px">0%</span>
+						</div>
+					</div>
+				</section>
+
+				<!-- Group B: Piece-Based Timeline (all 5 tracks share 944px canvas, 3px pitch, 314 pieces) -->
+				<section class="panel" id="piece_timeline">
+					<!-- Track 1: Piece Distribution & Droughts -->
+					<div id="piece_stats">
+						<div class="track-row piece-header-row">
+							<div class="micro-label">
+								Pieces
+								<span
+									id="piece_count"
+									style="
+										color: var(--text);
+										font-family: var(--font-mono);
+										font-size: 11px;
+										font-weight: 700;
+										margin-left: 4px;
+									"
+									>000</span
+								>
+							</div>
+							<div class="piece-header-meta">
+								<span>DEV 28 <strong id="dev_28">0.0</strong></span>
+								<span>56 <strong id="dev_56">0.0</strong></span>
+								<span>ALL <strong id="dev_all">0.0</strong></span>
+							</div>
+							<div class="piece-header-right">
+								<span>DRT</span>
+								<span>MAX</span>
+							</div>
+						</div>
+
+						<div class="track-row piece-body-row">
+							<div class="piece-rail-list" id="piece_rail_list">
+								<div class="piece-rail-item" data-piece="T">
+									<span class="piece-sprite T"></span>
+									<span class="count">000</span>
+									<span class="pct">00%</span>
+								</div>
+								<div class="piece-rail-item" data-piece="J">
+									<span class="piece-sprite J"></span>
+									<span class="count">000</span>
+									<span class="pct">00%</span>
+								</div>
+								<div class="piece-rail-item" data-piece="Z">
+									<span class="piece-sprite Z"></span>
+									<span class="count">000</span>
+									<span class="pct">00%</span>
+								</div>
+								<div class="piece-rail-item" data-piece="O">
+									<span class="piece-sprite O"></span>
+									<span class="count">000</span>
+									<span class="pct">00%</span>
+								</div>
+								<div class="piece-rail-item" data-piece="S">
+									<span class="piece-sprite S"></span>
+									<span class="count">000</span>
+									<span class="pct">00%</span>
+								</div>
+								<div class="piece-rail-item" data-piece="L">
+									<span class="piece-sprite L"></span>
+									<span class="count">000</span>
+									<span class="pct">00%</span>
+								</div>
+								<div class="piece-rail-item" data-piece="I">
+									<span class="piece-sprite I"></span>
+									<span class="count">000</span>
+									<span class="pct">00%</span>
+								</div>
+							</div>
+
+							<canvas
+								class="plot"
+								id="pieces_canvas"
+								width="944"
+								height="140"
+							></canvas>
+
+							<div class="piece-axis-list" id="piece_axis_list">
+								<div class="piece-axis-item" data-piece="T">
+									<span class="cur-drt">00</span>
+									<span class="max-drt">00</span>
+								</div>
+								<div class="piece-axis-item" data-piece="J">
+									<span class="cur-drt">00</span>
+									<span class="max-drt">00</span>
+								</div>
+								<div class="piece-axis-item" data-piece="Z">
+									<span class="cur-drt">00</span>
+									<span class="max-drt">00</span>
+								</div>
+								<div class="piece-axis-item" data-piece="O">
+									<span class="cur-drt">00</span>
+									<span class="max-drt">00</span>
+								</div>
+								<div class="piece-axis-item" data-piece="S">
+									<span class="cur-drt">00</span>
+									<span class="max-drt">00</span>
+								</div>
+								<div class="piece-axis-item" data-piece="L">
+									<span class="cur-drt">00</span>
+									<span class="max-drt">00</span>
+								</div>
+								<div class="piece-axis-item" data-piece="I">
+									<span class="cur-drt">00</span>
+									<span class="max-drt">00</span>
+								</div>
+							</div>
+						</div>
+					</div>
+
+					<div class="track-divider"></div>
+
+					<!-- Track 2: DAS Charge -->
+					<div id="das_track">
+						<div class="track-row track-head">
+							<div class="micro-label">DAS Charge</div>
+							<div
+								class="track-head-left"
+								style="justify-content: space-between"
+							>
+								<div class="das-gauge-wrap">
+									<span class="track-head-stat"
+										>INST <strong id="das_inst_head">--</strong></span
+									>
+									<canvas id="das_gauge_canvas" width="80" height="10"></canvas>
+								</div>
+								<div class="das-counts">
+									<span class="badge">
+										<span class="dot-swatch" id="swatch_das_bad"></span>
+										<strong id="das_bad">000</strong>
+									</span>
+									<span class="badge">
+										<span class="dot-swatch" id="swatch_das_ok"></span>
+										<strong id="das_ok">000</strong>
+									</span>
+									<span class="badge">
+										<span class="dot-swatch" id="swatch_das_great"></span>
+										<strong id="das_great">000</strong>
+									</span>
+								</div>
+							</div>
+							<div></div>
+						</div>
+
+						<div class="track-row">
+							<div class="rail-kpi">
+								<span class="micro-label">DAS Avg</span>
+								<span class="kpi-value" id="das_avg">--.-</span>
+								<span class="kpi-sub"
+									>LOSSES <span id="das_losses">00</span></span
+								>
+							</div>
+							<canvas
+								class="plot"
+								id="das_canvas"
+								width="944"
+								height="94"
+							></canvas>
+							<div class="y-axis">
+								<span class="tick" style="top: 7px">16</span>
+								<span class="tick" style="top: 37px">10</span>
+								<span class="tick" style="top: 87px">0</span>
+							</div>
+						</div>
+					</div>
+
+					<div class="track-divider"></div>
+
+					<!-- Track 3: StackRabbit Eval Loss -->
+					<div id="eval_track">
+						<div class="track-row track-head">
+							<div class="micro-label">StackRabbit Eval</div>
+							<div
+								class="track-head-left"
+								style="justify-content: space-between"
+							>
+								<span class="track-head-stat"
+									>LAST: <strong id="eval_last">--</strong></span
+								>
+								<div class="grade-legend">
+									<span>
+										<i class="tri-up"></i>BEST
+										<strong id="grade_4_pct">0%</strong>
+									</span>
+									<span>
+										<i
+											class="circle-swatch"
+											style="background: var(--accent-emerald)"
+										></i
+										>EXC <strong id="grade_3_pct">0%</strong>
+									</span>
+									<span>
+										<i
+											class="circle-swatch"
+											style="background: var(--accent-cyan)"
+										></i
+										>INAC <strong id="grade_2_pct">0%</strong>
+									</span>
+									<span>
+										<i
+											class="circle-swatch"
+											style="background: var(--accent-orange)"
+										></i
+										>MIST <strong id="grade_1_pct">0%</strong>
+									</span>
+									<span>
+										<i class="tri-down"></i>BLND
+										<strong id="grade_0_pct">0%</strong>
+									</span>
+								</div>
+							</div>
+							<div></div>
+						</div>
+
+						<div class="track-row">
+							<div class="rail-kpi">
+								<span class="micro-label">Mean Loss</span>
+								<span class="kpi-value" id="eval_mean_loss">--</span>
+								<span class="kpi-sub" id="eval_rated_count">RATED 000</span>
+							</div>
+							<canvas
+								class="plot"
+								id="eval_canvas"
+								width="944"
+								height="100"
+							></canvas>
+							<div class="y-axis" id="eval_axis">
+								<span class="tick" style="top: 8px">0</span>
+								<span class="tick" style="top: 22px">-5</span>
+								<span class="tick" style="top: 36px">-10</span>
+								<span class="tick" style="top: 50px">-15</span>
+								<span class="tick" style="top: 64px">-20</span>
+								<span class="tick" style="top: 78px">-25</span>
+								<span class="tick" style="top: 92px">-30</span>
+							</div>
+						</div>
+					</div>
+
+					<div class="track-divider"></div>
+
+					<!-- Track 4: Running Accuracy -->
+					<div id="accuracy_track">
+						<div class="track-row track-head">
+							<div class="micro-label">Accuracy</div>
+							<div class="track-head-left">
+								<span class="track-head-stat"
+									>L20 <strong id="acc_l20_head">--</strong></span
+								>
+								<span class="track-head-stat"
+									>L50 <strong id="acc_l50_head">--</strong></span
+								>
+							</div>
+							<div></div>
+						</div>
+
+						<div class="track-row">
+							<div class="rail-kpi">
+								<span class="micro-label">Overall</span>
+								<span class="kpi-value" id="acc_value">--</span>
+								<span class="kpi-sub" id="acc_l20_sub">L20 --</span>
+							</div>
+							<canvas
+								class="plot"
+								id="acc_canvas"
+								width="944"
+								height="152"
+							></canvas>
+							<div class="y-axis">
+								<span class="tick" style="top: 8px">100%</span>
+								<span class="tick" style="top: 42px">75%</span>
+								<span class="tick" style="top: 76px">50%</span>
+								<span class="tick" style="top: 110px">25%</span>
+								<span class="tick" style="top: 144px">0%</span>
+							</div>
+						</div>
+					</div>
+
+					<div class="track-divider"></div>
+
+					<!-- Track 5: Height & State -->
+					<div id="board_track">
+						<div class="track-row track-head">
+							<div class="micro-label">Height &amp; State</div>
+							<div class="state-legend">
+								<span>
+									<i class="dot-swatch" style="background: #9f5dc3"></i>
+									Tetris Ready
+								</span>
+								<span>
+									<i class="dot-swatch" style="background: #53bab2"></i>
+									Clean Slope
+								</span>
+								<span>
+									<i class="dot-swatch" style="background: #f8f81b"></i>
+									Double Well
+								</span>
+								<span>
+									<i class="dot-swatch" style="background: #ff9f1c"></i>
+									Drought
+								</span>
+							</div>
+							<div></div>
+						</div>
+
+						<div class="track-row">
+							<div class="rail-kpi">
+								<span class="micro-label">Height</span>
+								<span class="kpi-value" id="stack_height">00</span>
+								<div class="state-pills">
+									<span class="state-pill tetris_ready" id="pill_tr">TR</span>
+									<span class="state-pill clean_slope" id="pill_cs">CS</span>
+									<span class="state-pill double_well" id="pill_dw">DW</span>
+									<span class="state-pill drought" id="pill_dr">DR</span>
+								</div>
+							</div>
+							<canvas
+								class="plot"
+								id="board_canvas"
+								width="944"
+								height="148"
+							></canvas>
+							<div class="y-axis">
+								<span class="tick" style="top: 4px">20</span>
+								<span class="tick" style="top: 52px">10</span>
+								<span class="tick" style="top: 98px">0</span>
+								<span class="tick state-tag" style="top: 112px; color: #9f5dc3"
+									>TR</span
+								>
+								<span class="tick state-tag" style="top: 122px; color: #53bab2"
+									>CS</span
+								>
+								<span class="tick state-tag" style="top: 132px; color: #f8f81b"
+									>DW</span
+								>
+								<span class="tick state-tag" style="top: 142px; color: #ff9f1c"
+									>DR</span
+								>
+							</div>
+						</div>
+					</div>
+				</section>
+			</div>
+
+			<!-- Middle Column: Score/Next + Playfield + I-Drought (402px) -->
+			<div class="col-mid">
+				<div class="mid-top">
+					<div class="panel score-card">
+						<span class="micro-label">Score</span>
+						<div id="score_value">0</div>
+						<div class="score-trans-row">
+							<span class="micro-label">Tran</span>
+							<span id="transition_value">------</span>
+						</div>
+					</div>
+					<div class="panel next-card">
+						<span class="micro-label">Next</span>
+						<div id="next_preview"></div>
+					</div>
+				</div>
+
+				<div class="panel board-card">
+					<div id="board_field"></div>
+				</div>
+
+				<div class="panel droughts-card" id="droughts_card">
+					<div class="droughts-head">
+						<span class="micro-label">I-Drought</span>
+						<span class="count" id="drought_count">000</span>
+					</div>
+					<div class="drought-row current">
+						<span class="label">Cur</span>
+						<canvas id="drt_cur_canvas" width="286" height="16"></canvas>
+						<span class="value" id="drt_cur_val">00</span>
+					</div>
+					<div class="drought-row last">
+						<span class="label">Last</span>
+						<canvas id="drt_last_canvas" width="286" height="16"></canvas>
+						<span class="value" id="drt_last_val">00</span>
+					</div>
+					<div class="drought-row max">
+						<span class="label">Max</span>
+						<canvas id="drt_max_canvas" width="286" height="16"></canvas>
+						<span class="value" id="drt_max_val">00</span>
+					</div>
+				</div>
+			</div>
+
+			<!-- Right Column: Telemetry + Player Cam + Chat (310px) -->
+			<div class="col-right">
+				<div class="panel runways-card" id="runways_card">
+					<div class="runways-head">
+						<span></span>
+						<span class="micro-label">Runway</span>
+						<span class="micro-label">Proj</span>
+					</div>
+					<div class="runway-row active" data-threshold="19">
+						<span class="rw-label">L19</span>
+						<span class="rw-val">0</span>
+						<span class="pj-val">0</span>
+					</div>
+					<div class="runway-row" data-threshold="29">
+						<span class="rw-label">L29</span>
+						<span class="rw-val">0</span>
+						<span class="pj-val">0</span>
+					</div>
+					<div class="runway-row" data-threshold="39">
+						<span class="rw-label">L39</span>
+						<span class="rw-val">0</span>
+						<span class="pj-val">0</span>
+					</div>
+				</div>
+
+				<div class="mini-tiles">
+					<div class="panel mini-tile">
+						<span class="micro-label">Level</span>
+						<span class="value" id="level_value">00</span>
+					</div>
+					<div class="panel mini-tile">
+						<span class="micro-label">Lines</span>
+						<span class="value" id="lines_value">000</span>
+					</div>
+					<div class="panel mini-tile">
+						<span class="micro-label">Burn</span>
+						<span class="value" id="burn_value">00</span>
+					</div>
+				</div>
+
+				<div class="panel video-card" id="video_card">
+					<div class="video-placeholder">PLAYER CAM<br />GOES HERE</div>
+					<video class="player_vid" id="player_vid" muted playsinline></video>
+				</div>
+
+				<div class="panel chat-card">
+					<div class="chat-header">
+						<span class="micro-label">Chat</span>
+						<span class="brand-tag">NESTRISCHAMPS</span>
+					</div>
+					<div id="chat_messages"></div>
+				</div>
+			</div>
+		</div>
+
+		<script>
+			const view_meta = new URLSearchParams({
+				video: '320x240',
+			});
+		</script>
+		<script src="/vendor/peerjs.1.5.5.min.js"></script>
+		<script type="module">
+			import QueryString from '/js/QueryString.js';
+			import Connection from '/js/connection.js';
+			import Player from '/views/Player.js';
+			import manageReplay from '/views/replay.js';
+			import addStackRabbitRecommendation from '/views/addStackRabbitRecommendation.js';
+			import { peek, getPercent, readableScoreFomatter } from '/views/utils.js';
+			import {
+				PIECES,
+				LINES,
+				DAS_COLORS,
+				DAS_THRESHOLDS,
+				BOARD_COLORS,
+				DROUGHT_PANIC_THRESHOLD,
+				peerServerOptions,
+				getEfficiencyRatio,
+			} from '/views/constants.js';
+			import {
+				ACCURACY_LOSS_CAP,
+				getAccuracyFromMeanLoss,
+			} from '/views/accuracy.js';
+
+			// Timeline geometry constants
+			const CLEAR_PLOT_W = 944;
+			const CLEAR_PITCH = 4;
+			const MAX_CLEARS = Math.floor(CLEAR_PLOT_W / CLEAR_PITCH); // 236
+			const CLEAR_PAD_Y = 8;
+
+			const PIECE_PLOT_W = 944;
+			const PIECE_PITCH = 3;
+			const MAX_PIECES = Math.floor(PIECE_PLOT_W / PIECE_PITCH); // 314
+
+			const DAS_PAD_Y = 7;
+			const EVAL_PAD_Y = 8;
+			const ACC_PAD_Y = 8;
+
+			const BOARD_ROW_H = 5; // 4px bar + 1px gap
+			const BOARD_AREA_H = 20 * BOARD_ROW_H; // 100px
+			const BOARD_FLOOR_Y = 103;
+			const STATE_RIBBON_YS = [109, 119, 129, 139];
+			const STATE_RIBBON_H = 6;
+
+			const GRADE_COLORS = {
+				4: '#ffd43b',
+				3: '#34d399',
+				2: '#38bdf8',
+				1: '#fb923c',
+				0: '#ff2e88',
+			};
+			const GRADE_LABELS = {
+				4: 'BEST',
+				3: 'EXC',
+				2: 'INAC',
+				1: 'MIST',
+				0: 'BLND',
+			};
+
+			const MAX_CHAT_MESSAGES = 100;
+
+			if (QueryString.get('bg') === '0') {
+				document.getElementById('stream_bg').style.backgroundColor =
+					'transparent';
+			}
+
+			// DOM refs
+			const streamBg = document.getElementById('stream_bg');
+			const trtValueEl = document.getElementById('trt_value');
+			const effValueEl = document.getElementById('eff_value');
+			const effRawEl = document.getElementById('eff_raw');
+			const clearCountEls = {
+				1: document.getElementById('clr_1'),
+				2: document.getElementById('clr_2'),
+				3: document.getElementById('clr_3'),
+				4: document.getElementById('clr_4'),
+			};
+
+			const pieceStatsEl = document.getElementById('piece_stats');
+			const pieceCountEl = document.getElementById('piece_count');
+			const dev28El = document.getElementById('dev_28');
+			const dev56El = document.getElementById('dev_56');
+			const devAllEl = document.getElementById('dev_all');
+
+			const pieceRows = {};
+			PIECES.forEach(name => {
+				const rail = document.querySelector(
+					`#piece_rail_list .piece-rail-item[data-piece="${name}"]`
+				);
+				const axis = document.querySelector(
+					`#piece_axis_list .piece-axis-item[data-piece="${name}"]`
+				);
+				pieceRows[name] = {
+					count: rail.querySelector('.count'),
+					pct: rail.querySelector('.pct'),
+					axis,
+					curDrt: axis.querySelector('.cur-drt'),
+					maxDrt: axis.querySelector('.max-drt'),
+				};
+			});
+
+			const dasAvgEl = document.getElementById('das_avg');
+			const dasLossesEl = document.getElementById('das_losses');
+			const dasInstHeadEl = document.getElementById('das_inst_head');
+			const dasBadEl = document.getElementById('das_bad');
+			const dasOkEl = document.getElementById('das_ok');
+			const dasGreatEl = document.getElementById('das_great');
+
+			const evalLastEl = document.getElementById('eval_last');
+			const evalMeanLossEl = document.getElementById('eval_mean_loss');
+			const evalRatedCountEl = document.getElementById('eval_rated_count');
+			const gradePctEls = {
+				0: document.getElementById('grade_0_pct'),
+				1: document.getElementById('grade_1_pct'),
+				2: document.getElementById('grade_2_pct'),
+				3: document.getElementById('grade_3_pct'),
+				4: document.getElementById('grade_4_pct'),
+			};
+
+			const accValueEl = document.getElementById('acc_value');
+			const accL20HeadEl = document.getElementById('acc_l20_head');
+			const accL50HeadEl = document.getElementById('acc_l50_head');
+			const accL20SubEl = document.getElementById('acc_l20_sub');
+
+			const stackHeightEl = document.getElementById('stack_height');
+			const pillEls = {
+				tetris_ready: document.getElementById('pill_tr'),
+				clean_slope: document.getElementById('pill_cs'),
+				double_well: document.getElementById('pill_dw'),
+				drought: document.getElementById('pill_dr'),
+			};
+
+			const scoreValueEl = document.getElementById('score_value');
+			const transitionValueEl = document.getElementById('transition_value');
+			const runwaysCardEl = document.getElementById('runways_card');
+			const RUNWAY_THRESHOLDS = [19, 29, 39];
+			const runwayRowEls = Object.fromEntries(
+				RUNWAY_THRESHOLDS.map(threshold => {
+					const row = runwaysCardEl.querySelector(
+						`.runway-row[data-threshold="${threshold}"]`
+					);
+					return [
+						threshold,
+						{
+							row,
+							label: row.querySelector('.rw-label'),
+							runway: row.querySelector('.rw-val'),
+							projection: row.querySelector('.pj-val'),
+						},
+					];
+				})
+			);
+			const levelValueEl = document.getElementById('level_value');
+			const linesValueEl = document.getElementById('lines_value');
+			const burnValueEl = document.getElementById('burn_value');
+
+			const droughtsCardEl = document.getElementById('droughts_card');
+			const droughtCountEl = document.getElementById('drought_count');
+			const drtCurValEl = document.getElementById('drt_cur_val');
+			const drtLastValEl = document.getElementById('drt_last_val');
+			const drtMaxValEl = document.getElementById('drt_max_val');
+
+			const videoCardEl = document.getElementById('video_card');
+			const chatMessagesEl = document.getElementById('chat_messages');
+
+			// Canvas contexts
+			const trtCtx = document.getElementById('trt_canvas').getContext('2d');
+			const effCtx = document.getElementById('eff_canvas').getContext('2d');
+			const piecesCtx = document
+				.getElementById('pieces_canvas')
+				.getContext('2d');
+			const dasGaugeCtx = document
+				.getElementById('das_gauge_canvas')
+				.getContext('2d');
+			const dasCtx = document.getElementById('das_canvas').getContext('2d');
+			const evalCtx = document.getElementById('eval_canvas').getContext('2d');
+			const accCtx = document.getElementById('acc_canvas').getContext('2d');
+			const boardCtx = document.getElementById('board_canvas').getContext('2d');
+			const drtCurCtx = document
+				.getElementById('drt_cur_canvas')
+				.getContext('2d');
+			const drtLastCtx = document
+				.getElementById('drt_last_canvas')
+				.getContext('2d');
+			const drtMaxCtx = document
+				.getElementById('drt_max_canvas')
+				.getContext('2d');
+
+			// Color-code static swatches from constants.js
+			document
+				.querySelectorAll('#clear_counts .dot-swatch[data-clear]')
+				.forEach(el => {
+					const lineData = LINES[el.dataset.clear];
+					if (lineData) el.style.backgroundColor = lineData.color;
+				});
+			document.getElementById('swatch_das_bad').style.backgroundColor =
+				DAS_COLORS.bad;
+			document.getElementById('swatch_das_ok').style.backgroundColor =
+				DAS_COLORS.ok;
+			document.getElementById('swatch_das_great').style.backgroundColor =
+				DAS_COLORS.great;
+
+			// Helper utilities
+			function clearCanvas(ctx) {
+				ctx.setTransform(1, 0, 0, 1, 0, 0);
+				ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+			}
+
+			function drawDashedHLine(ctx, y, color = '#1c2333', dash = [3, 3]) {
+				ctx.save();
+				ctx.strokeStyle = color;
+				ctx.lineWidth = 1;
+				ctx.setLineDash(dash);
+				ctx.beginPath();
+				ctx.moveTo(0, Math.round(y) + 0.5);
+				ctx.lineTo(ctx.canvas.width, Math.round(y) + 0.5);
+				ctx.stroke();
+				ctx.restore();
+			}
+
+			function drawVerticalGuides(ctx, count, drawStart, pitch, step) {
+				ctx.save();
+				ctx.strokeStyle = 'rgba(124, 135, 156, 0.14)';
+				ctx.lineWidth = 1;
+				const first = Math.ceil(drawStart / step) * step;
+				for (let idx = first; idx < count; idx += step) {
+					if (idx <= 0) continue;
+					const x = (idx - drawStart) * pitch + 0.5;
+					ctx.beginPath();
+					ctx.moveTo(x, 0);
+					ctx.lineTo(x, ctx.canvas.height);
+					ctx.stroke();
+				}
+				ctx.restore();
+			}
+
+			function drawEmptyHint(ctx, text) {
+				ctx.save();
+				ctx.font = '600 10px ' + getComputedStyle(document.body).fontFamily;
+				ctx.fillStyle = '#3a4457';
+				ctx.textAlign = 'center';
+				ctx.textBaseline = 'middle';
+				ctx.fillText(text, ctx.canvas.width / 2, ctx.canvas.height / 2);
+				ctx.restore();
+			}
+
+			function pieceXCenter(slot) {
+				return slot * PIECE_PITCH + PIECE_PITCH / 2;
+			}
+
+			// Thin subclass of Player so we receive per-frame valid-frame & reset hooks
+			// without touching Player.js
+			class StatsPlayer extends Player {
+				_renderValidFrame(frame) {
+					super._renderValidFrame(frame);
+					this.onValidFrame?.(frame);
+				}
+
+				_gameReset() {
+					super._gameReset();
+					this.onGameReset?.();
+				}
+
+				setVideoSrcObject(remoteStream) {
+					super.setVideoSrcObject(remoteStream);
+					videoCardEl.classList.toggle('has-video', Boolean(remoteStream));
+				}
+
+				setVdoNinjaURL(url) {
+					super.setVdoNinjaURL(url);
+					videoCardEl.classList.toggle('has-video', Boolean(url));
+				}
+			}
+
+			// Detached sinks for fields managed directly by our renderers (keeps Player
+			// auto-enabling srabbit_rate via dom.accuracy without fighting our formatting)
+			const accuracySink = document.createElement('div');
+			const trtSink = document.createElement('div');
+			const effSink = document.createElement('div');
+			const droughtSink = document.createElement('div');
+			const runwayTrSink = document.createElement('div');
+			const runwayLv29Sink = document.createElement('div');
+			const projectionSink = document.createElement('div');
+			const scoreSink = document.createElement('div');
+
+			const player = new StatsPlayer(
+				{
+					score: scoreSink,
+					runway_tr: runwayTrSink,
+					runway_lv29: runwayLv29Sink,
+					projection: projectionSink,
+					level: levelValueEl,
+					lines: linesValueEl,
+					burn: burnValueEl,
+					trt: trtSink,
+					eff: effSink,
+					drought: droughtSink,
+					accuracy: accuracySink,
+					preview: document.getElementById('next_preview'),
+					field: document.getElementById('board_field'),
+					video: document.getElementById('player_vid'),
+				},
+				{
+					preview_pixel_size: 4,
+					curtain: QueryString.get('curtain') === '1' ? 1 : 0,
+					avatar: false,
+					sound: QueryString.get('sound') === '1',
+					format_score: v => readableScoreFomatter(v),
+				}
+			);
+
+			// Group A: Clear-Based Timeline (TRT + EFF)
+			function renderClearGraph(ctx, clears, getValue) {
+				clearCanvas(ctx);
+				const h = ctx.canvas.height;
+				const plotH = h - CLEAR_PAD_Y * 2;
+				const yFor = val =>
+					CLEAR_PAD_Y + (1 - Math.max(0, Math.min(1, val))) * plotH;
+
+				const drawStart = Math.max(0, clears.length - MAX_CLEARS);
+				drawVerticalGuides(ctx, clears.length, drawStart, CLEAR_PITCH, 10);
+
+				[1, 0.75, 0.5, 0.25, 0].forEach(level => {
+					drawDashedHLine(
+						ctx,
+						yFor(level),
+						level === 0 || level === 1 ? '#252d3e' : '#19202f'
+					);
+				});
+
+				const toDraw = clears.slice(drawStart);
+				if (!toDraw.length) return;
+
+				const currentVal = getValue(peek(toDraw));
+				drawDashedHLine(
+					ctx,
+					yFor(currentVal),
+					'rgba(148, 163, 184, 0.45)',
+					[4, 4]
+				);
+
+				// Subtle connecting line
+				ctx.save();
+				ctx.strokeStyle = 'rgba(203, 213, 225, 0.35)';
+				ctx.lineWidth = 1.25;
+				ctx.beginPath();
+				for (let i = 0; i < toDraw.length; i++) {
+					const x = i * CLEAR_PITCH + CLEAR_PITCH / 2;
+					const y = yFor(getValue(toDraw[i]));
+					if (i === 0) ctx.moveTo(x, y);
+					else ctx.lineTo(x, y);
+				}
+				ctx.stroke();
+				ctx.restore();
+
+				// Color-coded clear dots
+				for (let i = 0; i < toDraw.length; i++) {
+					const entry = toDraw[i];
+					const x = i * CLEAR_PITCH + CLEAR_PITCH / 2;
+					const y = yFor(getValue(entry));
+					const color = LINES[entry.cleared]?.color || '#64748b';
+					ctx.fillStyle = color;
+					ctx.beginPath();
+					ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+					ctx.fill();
+					ctx.strokeStyle = '#080a0f';
+					ctx.lineWidth = 0.6;
+					ctx.stroke();
+				}
+			}
+
+			function renderClearTracks(frame) {
+				const clears = frame?.clears || [];
+				const last = peek(clears);
+
+				if (last) {
+					trtValueEl.textContent = getPercent(last.tetris_rate);
+					effValueEl.textContent = getPercent(
+						getEfficiencyRatio(last.efficiency)
+					);
+					effRawEl.textContent = `${Math.round(last.efficiency)} / 300`;
+					for (let n = 1; n <= 4; n++) {
+						clearCountEls[n].textContent = last.clears[n]?.count ?? 0;
+					}
+				} else {
+					trtValueEl.textContent = '00%';
+					effValueEl.textContent = '00%';
+					effRawEl.textContent = '0 / 300';
+					for (let n = 1; n <= 4; n++) {
+						clearCountEls[n].textContent = '0';
+					}
+				}
+
+				renderClearGraph(trtCtx, clears, c => c.tetris_rate);
+				renderClearGraph(effCtx, clears, c => getEfficiencyRatio(c.efficiency));
+			}
+
+			// Level palette sync for piece sprites
+			function renderLevelPalette(level) {
+				const mod = Number.isInteger(level) ? ((level % 10) + 10) % 10 : 0;
+				for (let i = 0; i < 10; i++) {
+					pieceStatsEl.classList.toggle(`l${i}`, i === mod);
+				}
+			}
+
+			// Dynamic L19 / L29 / L39 runways and projections
+			function renderRunways(pointEvt, startLevel, level) {
+				let visibleCount = 0;
+				let activeAssigned = false;
+
+				for (const threshold of RUNWAY_THRESHOLDS) {
+					const ui = runwayRowEls[threshold];
+					const hidden = startLevel >= threshold;
+					ui.row.hidden = hidden;
+					if (hidden) {
+						ui.row.classList.remove('active', 'reached');
+						continue;
+					}
+					visibleCount++;
+
+					const key = `LV${threshold}`;
+					const rwScore = pointEvt?.score?.runways?.[key] ?? 0;
+					const pjScore = pointEvt?.score?.projections?.[key] ?? 0;
+
+					if (level >= threshold) {
+						ui.row.classList.add('reached');
+						ui.row.classList.remove('active');
+						ui.label.textContent = `L${threshold} SCORE`;
+						ui.runway.textContent = readableScoreFomatter(rwScore);
+					} else {
+						ui.row.classList.remove('reached');
+						const isActive = !activeAssigned;
+						if (isActive) activeAssigned = true;
+						ui.row.classList.toggle('active', isActive);
+						ui.label.textContent = `L${threshold}`;
+						ui.runway.textContent = readableScoreFomatter(rwScore);
+						ui.projection.textContent = readableScoreFomatter(pjScore);
+					}
+				}
+
+				runwaysCardEl.hidden = visibleCount === 0;
+			}
+
+			// Telemetry (Score, Transition, Runways/Projections, Level, Lines, Burn)
+			function renderTelemetry(frame) {
+				if (!frame) return;
+
+				const pointEvt = peek(frame.points);
+				const level = frame.raw.level ?? 0;
+				const startLevel =
+					player.game?.data?.start_level ??
+					frame.points?.[0]?.frame?.raw?.level ??
+					level ??
+					18;
+
+				if (pointEvt) {
+					scoreValueEl.textContent = readableScoreFomatter(
+						pointEvt.score.current
+					);
+					transitionValueEl.textContent =
+						pointEvt.score.transition !== null
+							? readableScoreFomatter(pointEvt.score.transition)
+							: '------';
+				}
+
+				renderRunways(pointEvt, startLevel, level);
+
+				levelValueEl.textContent = `${level}`.padStart(2, '0');
+				linesValueEl.textContent = `${frame.raw.lines ?? 0}`.padStart(3, '0');
+
+				const clearEvt = peek(frame.clears);
+				burnValueEl.textContent = `${clearEvt?.burn ?? 0}`.padStart(2, '0');
+				renderLevelPalette(level);
+			}
+
+			// Group B Track 1: Piece Distribution & Droughts
+			function renderPieceDistribution(frame) {
+				const pieces = frame?.pieces || [];
+				const lastPiece = peek(pieces);
+				const total = pieces.length;
+
+				pieceCountEl.textContent = total.toString().padStart(3, '0');
+				dev28El.textContent = lastPiece
+					? (lastPiece.deviation_28 * 100).toFixed(1)
+					: '0.0';
+				dev56El.textContent = lastPiece
+					? (lastPiece.deviation_56 * 100).toFixed(1)
+					: '0.0';
+				devAllEl.textContent = lastPiece
+					? (lastPiece.deviation * 100).toFixed(1)
+					: '0.0';
+
+				clearCanvas(piecesCtx);
+				const drawStart = Math.max(0, total - MAX_PIECES);
+				const drawEnd = total - 1;
+
+				drawVerticalGuides(piecesCtx, total, drawStart, PIECE_PITCH, 28);
+
+				// Horizontal row dividers inside the canvas
+				piecesCtx.fillStyle = 'rgba(28, 35, 51, 0.7)';
+				for (let r = 1; r < PIECES.length; r++) {
+					piecesCtx.fillRect(0, r * 20, PIECE_PLOT_W, 1);
+				}
+
+				PIECES.forEach((name, rowIdx) => {
+					const ui = pieceRows[name];
+					const data = lastPiece?.pieces?.[name];
+					const yTop = rowIdx * 20;
+
+					if (!data) {
+						ui.count.textContent = '000';
+						ui.pct.textContent = '00%';
+						ui.curDrt.textContent = '00';
+						ui.maxDrt.textContent = '00';
+						ui.axis.classList.remove('panic', 'max-panic');
+						return;
+					}
+
+					ui.count.textContent = data.count.toString().padStart(3, '0');
+					ui.pct.textContent = getPercent(data.percent);
+					ui.curDrt.textContent = data.drought.toString().padStart(2, '0');
+					ui.maxDrt.textContent = (data.max_drought || 0)
+						.toString()
+						.padStart(2, '0');
+
+					const isPanic =
+						name === 'I' && data.drought >= DROUGHT_PANIC_THRESHOLD;
+					ui.axis.classList.toggle(
+						'max-panic',
+						isPanic && data.drought >= data.max_drought
+					);
+					ui.axis.classList.toggle(
+						'panic',
+						isPanic && data.drought < data.max_drought
+					);
+
+					const droughtColor = name === 'I' ? '#ff9f1c' : '#4b5568';
+					const indexes = data.indexes || [];
+
+					const drawDroughtSpan = (startIdx, endIdx) => {
+						if (endIdx - startIdx + 1 < DROUGHT_PANIC_THRESHOLD) return;
+						const visStart = Math.max(startIdx, drawStart);
+						const visEnd = Math.min(endIdx, drawEnd);
+						if (visEnd < visStart) return;
+						piecesCtx.fillStyle = droughtColor;
+						piecesCtx.fillRect(
+							(visStart - drawStart) * PIECE_PITCH,
+							yTop + 8,
+							(visEnd - visStart + 1) * PIECE_PITCH,
+							4
+						);
+					};
+
+					// Draw drought bars first so pips sit cleanly on top
+					let prevIdx = -1;
+					for (let i = 0; i < indexes.length; i++) {
+						const evt = indexes[i];
+						drawDroughtSpan(prevIdx + 1, evt.index - 1);
+						prevIdx = evt.index;
+					}
+					if (data.drought >= DROUGHT_PANIC_THRESHOLD) {
+						drawDroughtSpan(prevIdx + 1, drawEnd);
+					}
+
+					// Draw piece pips aligned to piece slot
+					for (let i = 0; i < indexes.length; i++) {
+						const evt = indexes[i];
+						if (evt.index < drawStart) continue;
+						const slot = evt.index - drawStart;
+						const color = DAS_COLORS[DAS_THRESHOLDS[evt.das.cur]] || '#e6ebf5';
+						piecesCtx.fillStyle = color;
+						piecesCtx.fillRect(slot * PIECE_PITCH, yTop + 7, PIECE_PITCH, 6);
+					}
+				});
+			}
+
+			// Group B Track 2: DAS Charge
+			function renderInstantDas(das) {
+				clearCanvas(dasGaugeCtx);
+				if (das === null || das === undefined || das < 0) {
+					dasInstHeadEl.textContent = '--';
+					return;
+				}
+				const formatted = das.toString().padStart(2, '0');
+				dasInstHeadEl.textContent = formatted;
+
+				const color = DAS_COLORS[DAS_THRESHOLDS[das]] || '#ff9f1c';
+				dasGaugeCtx.fillStyle = color;
+				const count = Math.min(16, das);
+				for (let i = 0; i < count; i++) {
+					dasGaugeCtx.fillRect(i * 5 + 1, 1, 3, 8);
+				}
+			}
+
+			function renderDasGraph(frame) {
+				const pieces = frame?.pieces || [];
+				const lastPiece = peek(pieces);
+				const hasDasData = pieces.some(p => p.das?.cur >= 0);
+
+				if (lastPiece && hasDasData) {
+					let lossCount = 0;
+					for (let i = 0; i < pieces.length; i++) {
+						if (pieces[i].das_loss) lossCount++;
+					}
+					dasAvgEl.textContent = lastPiece.das.avg.toFixed(1).padStart(4, '0');
+					dasLossesEl.textContent = lossCount.toString().padStart(2, '0');
+					dasGreatEl.textContent = lastPiece.das.great
+						.toString()
+						.padStart(3, '0');
+					dasOkEl.textContent = lastPiece.das.ok.toString().padStart(3, '0');
+					dasBadEl.textContent = lastPiece.das.bad.toString().padStart(3, '0');
+				} else {
+					dasAvgEl.textContent = '--.-';
+					dasLossesEl.textContent = '00';
+					dasGreatEl.textContent = '000';
+					dasOkEl.textContent = '000';
+					dasBadEl.textContent = '000';
+				}
+
+				clearCanvas(dasCtx);
+				const plotH = dasCtx.canvas.height - DAS_PAD_Y * 2;
+				const yForDas = v =>
+					DAS_PAD_Y + ((16 - Math.max(0, Math.min(16, v))) / 16) * plotH;
+
+				const drawStart = Math.max(0, pieces.length - MAX_PIECES);
+				drawVerticalGuides(dasCtx, pieces.length, drawStart, PIECE_PITCH, 28);
+
+				drawDashedHLine(dasCtx, yForDas(16), '#252d3e');
+				drawDashedHLine(dasCtx, yForDas(15), 'rgba(50, 205, 50, 0.25)');
+				drawDashedHLine(dasCtx, yForDas(10), 'rgba(255, 165, 0, 0.25)');
+				drawDashedHLine(dasCtx, yForDas(0), '#252d3e');
+
+				if (!hasDasData) {
+					if (pieces.length > 0) drawEmptyHint(dasCtx, 'NO DAS DATA');
+					return;
+				}
+
+				const toDraw = pieces.slice(drawStart);
+
+				// First pass: DAS loss background strips
+				for (let i = 0; i < toDraw.length; i++) {
+					if (toDraw[i].das_loss) {
+						dasCtx.fillStyle = 'rgba(239, 68, 68, 0.28)';
+						dasCtx.fillRect(
+							i * PIECE_PITCH,
+							0,
+							PIECE_PITCH,
+							dasCtx.canvas.height
+						);
+					}
+				}
+
+				// Second pass: overlapping 4x4px dots centered on piece slot
+				for (let i = 0; i < toDraw.length; i++) {
+					const dasVal = toDraw[i].das?.cur;
+					if (dasVal === undefined || dasVal < 0) continue;
+					const cx = pieceXCenter(i);
+					const cy = yForDas(dasVal);
+					const color = DAS_COLORS[DAS_THRESHOLDS[dasVal]] || '#e6ebf5';
+					dasCtx.fillStyle = color;
+					dasCtx.fillRect(cx - 2, cy - 2, 4, 4);
+				}
+			}
+
+			// Group B Tracks 3 & 4: StackRabbit Eval Loss + Running Accuracy
+			function renderEvalAndAccuracy(frame) {
+				const pieces = frame?.pieces || [];
+				// Exclude the currently falling piece to avoid spoilers while seeking
+				const ratedEndIdx = Math.max(0, pieces.length - 1);
+				const drawStart = Math.max(0, pieces.length - MAX_PIECES);
+
+				// Accumulate running accuracy & grade counts across pieces[0..ratedEndIdx-1]
+				let ratedCount = 0;
+				let totalPenalizedLoss = 0;
+				let lastRating = null;
+				const grades = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 };
+				const recentLosses = [];
+				const visibleAccPoints = [];
+
+				for (let idx = 0; idx < ratedEndIdx; idx++) {
+					const rating = pieces[idx]?.rating;
+					if (!rating) continue;
+
+					ratedCount++;
+					totalPenalizedLoss += rating.penalizedLoss;
+					grades[rating.grade]++;
+					lastRating = rating;
+					recentLosses.push(rating.penalizedLoss);
+
+					if (idx >= drawStart) {
+						visibleAccPoints.push({
+							slot: idx - drawStart,
+							grade: rating.grade,
+							accuracy: getAccuracyFromMeanLoss(
+								totalPenalizedLoss / ratedCount
+							),
+						});
+					}
+				}
+
+				// Update Eval header & left rail KPIs
+				evalRatedCountEl.textContent = `RATED ${ratedCount
+					.toString()
+					.padStart(3, '0')}`;
+
+				if (ratedCount > 0) {
+					const meanLoss = totalPenalizedLoss / ratedCount;
+					evalMeanLossEl.textContent =
+						meanLoss === 0 ? '0.0' : `-${meanLoss.toFixed(1)}`;
+
+					if (lastRating) {
+						if (lastRating.grade === 4) {
+							evalLastEl.textContent = GRADE_LABELS[4];
+							evalLastEl.style.color = GRADE_COLORS[4];
+						} else {
+							evalLastEl.textContent = `-${lastRating.evalLoss.toFixed(1)}`;
+							evalLastEl.style.color = GRADE_COLORS[lastRating.grade];
+						}
+					}
+
+					for (let g = 0; g <= 4; g++) {
+						gradePctEls[g].textContent = `${Math.round(
+							(grades[g] / ratedCount) * 100
+						)}%`;
+					}
+
+					const overallAcc = getAccuracyFromMeanLoss(meanLoss);
+					accValueEl.textContent = getPercent(overallAcc);
+
+					const l20Slice = recentLosses.slice(-20);
+					const l20Mean = l20Slice.reduce((s, v) => s + v, 0) / l20Slice.length;
+					const l20Str = getPercent(getAccuracyFromMeanLoss(l20Mean));
+					accL20HeadEl.textContent = l20Str;
+					accL20SubEl.textContent = `L20 ${l20Str}`;
+
+					const l50Slice = recentLosses.slice(-50);
+					const l50Mean = l50Slice.reduce((s, v) => s + v, 0) / l50Slice.length;
+					accL50HeadEl.textContent = getPercent(
+						getAccuracyFromMeanLoss(l50Mean)
+					);
+				} else {
+					evalMeanLossEl.textContent = '--';
+					evalLastEl.textContent = '--';
+					evalLastEl.style.color = '';
+					for (let g = 0; g <= 4; g++) gradePctEls[g].textContent = '0%';
+					accValueEl.textContent = '--';
+					accL20HeadEl.textContent = '--';
+					accL50HeadEl.textContent = '--';
+					accL20SubEl.textContent = 'L20 --';
+				}
+
+				// Render StackRabbit Eval Loss canvas
+				clearCanvas(evalCtx);
+				const evalPlotH = evalCtx.canvas.height - EVAL_PAD_Y * 2;
+				const yForLoss = loss =>
+					EVAL_PAD_Y +
+					(Math.max(0, Math.min(ACCURACY_LOSS_CAP, loss)) / ACCURACY_LOSS_CAP) *
+						evalPlotH;
+
+				drawVerticalGuides(evalCtx, pieces.length, drawStart, PIECE_PITCH, 28);
+				[0, 5, 10, 15, 20, 25, 30].forEach(tick => {
+					drawDashedHLine(
+						evalCtx,
+						yForLoss(tick),
+						tick === 0 || tick === 30 ? '#2b3447' : '#181f2d'
+					);
+				});
+
+				if (ratedCount === 0) {
+					if (pieces.length > 0) {
+						drawEmptyHint(evalCtx, 'WAITING FOR STACKRABBIT');
+					}
+				} else {
+					// Draw intermediate circles first, then capped blunders & best triangles on top
+					const bestSlots = [];
+					const capBlunderSlots = [];
+
+					for (let idx = drawStart; idx < ratedEndIdx; idx++) {
+						const rating = pieces[idx]?.rating;
+						if (!rating) continue;
+						const slot = idx - drawStart;
+						if (rating.grade === 4) {
+							bestSlots.push(slot);
+							continue;
+						}
+						if (rating.evalLoss >= ACCURACY_LOSS_CAP) {
+							capBlunderSlots.push(slot);
+							continue;
+						}
+						const x = pieceXCenter(slot);
+						const y = yForLoss(rating.evalLoss);
+						evalCtx.fillStyle = GRADE_COLORS[rating.grade];
+						evalCtx.beginPath();
+						evalCtx.arc(x, y, 2.5, 0, Math.PI * 2);
+						evalCtx.fill();
+						evalCtx.strokeStyle = '#0a0d14';
+						evalCtx.lineWidth = 0.75;
+						evalCtx.stroke();
+					}
+
+					// Golden-yellow upward triangles at y = 0 (overlapping ridge)
+					const yBest = yForLoss(0);
+					evalCtx.fillStyle = GRADE_COLORS[4];
+					evalCtx.strokeStyle = '#0a0d14';
+					evalCtx.lineWidth = 0.75;
+					for (let i = 0; i < bestSlots.length; i++) {
+						const x = pieceXCenter(bestSlots[i]);
+						evalCtx.beginPath();
+						evalCtx.moveTo(x, yBest - 3);
+						evalCtx.lineTo(x + 3.2, yBest + 2.5);
+						evalCtx.lineTo(x - 3.2, yBest + 2.5);
+						evalCtx.closePath();
+						evalCtx.fill();
+						evalCtx.stroke();
+					}
+
+					// Hot-magenta downward triangles at y = -30
+					const yWorst = yForLoss(ACCURACY_LOSS_CAP);
+					evalCtx.fillStyle = GRADE_COLORS[0];
+					for (let i = 0; i < capBlunderSlots.length; i++) {
+						const x = pieceXCenter(capBlunderSlots[i]);
+						evalCtx.beginPath();
+						evalCtx.moveTo(x, yWorst + 3);
+						evalCtx.lineTo(x + 3.2, yWorst - 2.5);
+						evalCtx.lineTo(x - 3.2, yWorst - 2.5);
+						evalCtx.closePath();
+						evalCtx.fill();
+						evalCtx.stroke();
+					}
+				}
+
+				// Render Running Accuracy canvas
+				clearCanvas(accCtx);
+				const accPlotH = accCtx.canvas.height - ACC_PAD_Y * 2;
+				const yForAcc = acc =>
+					ACC_PAD_Y + (1 - Math.max(0, Math.min(1, acc))) * accPlotH;
+
+				drawVerticalGuides(accCtx, pieces.length, drawStart, PIECE_PITCH, 28);
+				[1, 0.75, 0.5, 0.25, 0].forEach(level => {
+					drawDashedHLine(
+						accCtx,
+						yForAcc(level),
+						level === 0 || level === 1 ? '#252d3e' : '#181f2d'
+					);
+				});
+
+				if (ratedCount === 0) {
+					if (pieces.length > 0) {
+						drawEmptyHint(accCtx, 'WAITING FOR STACKRABBIT');
+					}
+					return;
+				}
+
+				const overallAcc = getAccuracyFromMeanLoss(
+					totalPenalizedLoss / ratedCount
+				);
+				drawDashedHLine(
+					accCtx,
+					yForAcc(overallAcc),
+					'rgba(148, 163, 184, 0.4)',
+					[4, 4]
+				);
+
+				if (visibleAccPoints.length > 0) {
+					// Subtle area fill beneath polyline
+					const grad = accCtx.createLinearGradient(
+						0,
+						ACC_PAD_Y,
+						0,
+						ACC_PAD_Y + accPlotH
+					);
+					grad.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
+					grad.addColorStop(1, 'rgba(56, 189, 248, 0.01)');
+
+					accCtx.save();
+					accCtx.beginPath();
+					accCtx.moveTo(pieceXCenter(visibleAccPoints[0].slot), yForAcc(0));
+					for (let i = 0; i < visibleAccPoints.length; i++) {
+						accCtx.lineTo(
+							pieceXCenter(visibleAccPoints[i].slot),
+							yForAcc(visibleAccPoints[i].accuracy)
+						);
+					}
+					accCtx.lineTo(pieceXCenter(peek(visibleAccPoints).slot), yForAcc(0));
+					accCtx.closePath();
+					accCtx.fillStyle = grad;
+					accCtx.fill();
+					accCtx.restore();
+
+					// Crisp polyline
+					accCtx.save();
+					accCtx.strokeStyle = 'rgba(226, 232, 240, 0.72)';
+					accCtx.lineWidth = 1.5;
+					accCtx.beginPath();
+					for (let i = 0; i < visibleAccPoints.length; i++) {
+						const x = pieceXCenter(visibleAccPoints[i].slot);
+						const y = yForAcc(visibleAccPoints[i].accuracy);
+						if (i === 0) accCtx.moveTo(x, y);
+						else accCtx.lineTo(x, y);
+					}
+					accCtx.stroke();
+					accCtx.restore();
+
+					// Grade-colored dots
+					for (let i = 0; i < visibleAccPoints.length; i++) {
+						const pt = visibleAccPoints[i];
+						accCtx.fillStyle = GRADE_COLORS[pt.grade];
+						accCtx.beginPath();
+						accCtx.arc(
+							pieceXCenter(pt.slot),
+							yForAcc(pt.accuracy),
+							1.9,
+							0,
+							Math.PI * 2
+						);
+						accCtx.fill();
+					}
+				}
+			}
+
+			// Group B Track 5: Height & State
+			function renderBoardStats(frame) {
+				const pieces = frame?.pieces || [];
+				const lastPiece = peek(pieces);
+
+				if (lastPiece) {
+					const height = Math.max(
+						0,
+						Math.min(20, 20 - lastPiece.board.top_idx)
+					);
+					stackHeightEl.textContent = height.toString().padStart(2, '0');
+					pillEls.tetris_ready.classList.toggle(
+						'active',
+						Boolean(lastPiece.board.tetris_ready)
+					);
+					pillEls.clean_slope.classList.toggle(
+						'active',
+						Boolean(lastPiece.board.clean_slope)
+					);
+					pillEls.double_well.classList.toggle(
+						'active',
+						Boolean(lastPiece.board.double_well)
+					);
+					pillEls.drought.classList.toggle(
+						'active',
+						Boolean(lastPiece.in_drought)
+					);
+				} else {
+					stackHeightEl.textContent = '00';
+					Object.values(pillEls).forEach(el => el.classList.remove('active'));
+				}
+
+				clearCanvas(boardCtx);
+				const drawStart = Math.max(0, pieces.length - MAX_PIECES);
+				drawVerticalGuides(boardCtx, pieces.length, drawStart, PIECE_PITCH, 28);
+
+				// Horizontal reference lines (height 16 danger, height 10 mid)
+				drawDashedHLine(boardCtx, 4 * BOARD_ROW_H, 'rgba(239, 68, 68, 0.25)');
+				drawDashedHLine(boardCtx, 10 * BOARD_ROW_H, '#19202f');
+
+				// Floor divider
+				boardCtx.fillStyle = '#334155';
+				boardCtx.fillRect(0, BOARD_FLOOR_Y, PIECE_PLOT_W, 1);
+
+				// Faint ribbon lane backgrounds
+				boardCtx.fillStyle = 'rgba(255, 255, 255, 0.025)';
+				for (const ry of STATE_RIBBON_YS) {
+					boardCtx.fillRect(0, ry, PIECE_PLOT_W, STATE_RIBBON_H);
+				}
+
+				const toDraw = pieces.slice(drawStart);
+				for (let i = 0; i < toDraw.length; i++) {
+					const piece = toDraw[i];
+					const x = i * PIECE_PITCH;
+					const topIdx = Math.max(0, Math.min(20, piece.board.top_idx));
+
+					// Height bar blocks (2px wide at slot * 3)
+					boardCtx.fillStyle = '#838ea4';
+					for (let yIdx = 20; yIdx-- > topIdx;) {
+						boardCtx.fillRect(x, yIdx * BOARD_ROW_H, 2, BOARD_ROW_H - 1);
+					}
+
+					// Vivid 1px vertical clear line
+					if (piece.clear && piece.clear.cleared) {
+						boardCtx.fillStyle = LINES[piece.clear.cleared]?.color || '#64748b';
+						boardCtx.fillRect(x + 2, 0, 1, BOARD_AREA_H);
+					}
+
+					// Continuous 3px-wide state ribbon segments
+					if (piece.board.tetris_ready) {
+						boardCtx.fillStyle = BOARD_COLORS.tetris_ready;
+						boardCtx.fillRect(
+							x,
+							STATE_RIBBON_YS[0],
+							PIECE_PITCH,
+							STATE_RIBBON_H
+						);
+					}
+					if (piece.board.clean_slope) {
+						boardCtx.fillStyle = BOARD_COLORS.clean_slope;
+						boardCtx.fillRect(
+							x,
+							STATE_RIBBON_YS[1],
+							PIECE_PITCH,
+							STATE_RIBBON_H
+						);
+					}
+					if (piece.board.double_well) {
+						boardCtx.fillStyle = BOARD_COLORS.double_well;
+						boardCtx.fillRect(
+							x,
+							STATE_RIBBON_YS[2],
+							PIECE_PITCH,
+							STATE_RIBBON_H
+						);
+					}
+					if (piece.in_drought) {
+						boardCtx.fillStyle = BOARD_COLORS.drought;
+						boardCtx.fillRect(
+							x,
+							STATE_RIBBON_YS[3],
+							PIECE_PITCH,
+							STATE_RIBBON_H
+						);
+					}
+				}
+			}
+
+			// Middle Column: I-Drought gauges
+			function renderDroughtBar(ctx, value, panicColor) {
+				clearCanvas(ctx);
+				const barW = 3;
+				const step = 4;
+				const maxBars = Math.floor(ctx.canvas.width / step);
+
+				// Faint panic threshold tick at DROUGHT_PANIC_THRESHOLD (13)
+				const threshX = DROUGHT_PANIC_THRESHOLD * step - 1;
+				ctx.fillStyle = 'rgba(239, 68, 68, 0.35)';
+				ctx.fillRect(threshX, 0, 1, ctx.canvas.height);
+
+				ctx.fillStyle =
+					value >= DROUGHT_PANIC_THRESHOLD ? panicColor : '#ff9f1c';
+				const drawCount = Math.min(value, maxBars);
+				for (let i = 0; i < drawCount; i++) {
+					ctx.fillRect(i * step, 1, barW, ctx.canvas.height - 2);
+				}
+			}
+
+			function renderDroughtGauges(frame) {
+				const lastPiece = peek(frame?.pieces || []);
+				const d = lastPiece?.i_droughts || {
+					count: 0,
+					cur: 0,
+					last: 0,
+					max: 0,
+				};
+
+				droughtCountEl.textContent = d.count.toString().padStart(3, '0');
+				drtCurValEl.textContent = d.cur.toString().padStart(2, '0');
+				drtLastValEl.textContent = d.last.toString().padStart(2, '0');
+				drtMaxValEl.textContent = d.max.toString().padStart(2, '0');
+
+				const isPanic = d.cur >= DROUGHT_PANIC_THRESHOLD;
+				const isMaxPanic = isPanic && d.cur >= d.max;
+				droughtsCardEl.classList.toggle('max_panic', isMaxPanic);
+				droughtsCardEl.classList.toggle('panic', isPanic && !isMaxPanic);
+
+				const curColor = isMaxPanic ? '#ef4444' : '#ff9f1c';
+				renderDroughtBar(drtCurCtx, d.cur, curColor);
+				renderDroughtBar(drtLastCtx, d.last, '#ff9f1c');
+				renderDroughtBar(drtMaxCtx, d.max, isMaxPanic ? '#ef4444' : '#ff9f1c');
+			}
+
+			// Full frame renderer (used for replay seeking and test harnesses)
+			function renderStageForFrame(frame) {
+				if (!frame) return;
+				let field = frame.raw.field;
+				const pieceEvt = peek(frame.pieces);
+				if (
+					pieceEvt &&
+					pieceEvt.recommendation &&
+					pieceEvt.recommendation !== 'pending' &&
+					!frame.in_clear_animation
+				) {
+					field = addStackRabbitRecommendation(
+						field,
+						pieceEvt.piece,
+						pieceEvt.recommendation,
+						true
+					);
+				}
+				player.renderField(frame.raw.level, field);
+				player.renderPreview(frame.raw.level, frame.raw.preview);
+			}
+
+			function resetUI() {
+				scoreValueEl.textContent = '0';
+				transitionValueEl.textContent = '------';
+				renderRunways(null, 18, 18);
+				levelValueEl.textContent = '00';
+				linesValueEl.textContent = '000';
+				burnValueEl.textContent = '00';
+
+				renderInstantDas(-1);
+				renderClearTracks(null);
+				renderPieceDistribution(null);
+				renderDasGraph(null);
+				renderEvalAndAccuracy(null);
+				renderBoardStats(null);
+				renderDroughtGauges(null);
+				renderLevelPalette(0);
+			}
+
+			function showFrame(frame) {
+				window.curFrame = frame;
+				if (!frame) return;
+				renderStageForFrame(frame);
+				renderTelemetry(frame);
+				renderInstantDas(frame.raw.instant_das);
+				renderClearTracks(frame);
+				renderPieceDistribution(frame);
+				renderDasGraph(frame);
+				renderEvalAndAccuracy(frame);
+				renderBoardStats(frame);
+				renderDroughtGauges(frame);
+			}
+
+			// Subtle Tetris flash overlay
+			const flashDiv = document.createElement('div');
+			flashDiv.className = 'flash-overlay';
+			streamBg.appendChild(flashDiv);
+
+			player.onTetris = () => {
+				let remaining = 10;
+				const step = () => {
+					const flash = --remaining % 2;
+					flashDiv.style.backgroundColor = flash
+						? 'rgba(255, 255, 255, 0.22)'
+						: '';
+					if (remaining > 0) window.requestAnimationFrame(step);
+				};
+				window.requestAnimationFrame(step);
+			};
+
+			// Wire live Player callbacks
+			player.onGameReset = resetUI;
+			player.onValidFrame = frame => {
+				renderInstantDas(frame.raw.instant_das);
+			};
+			player.onScore = renderTelemetry;
+			player.onLevel = renderTelemetry;
+			player.onLines = frame => {
+				renderClearTracks(frame);
+				renderTelemetry(frame);
+			};
+			player.onPiece = frame => {
+				renderPieceDistribution(frame);
+				renderDasGraph(frame);
+				renderEvalAndAccuracy(frame);
+				renderBoardStats(frame);
+				renderDroughtGauges(frame);
+			};
+			player.onMoveRating = () => {
+				const lastFrame = player.game?.getLastFrame();
+				if (lastFrame) renderEvalAndAccuracy(lastFrame);
+			};
+
+			// Chat support
+			const userColors = {};
+			function getUserColor(username) {
+				if (!(username in userColors)) {
+					userColors[username] = `hsl(${~~(360 * Math.random())},${~~(
+						70 +
+						20 * Math.random()
+					)}%,${~~(58 + 18 * Math.random())}%)`;
+				}
+				return userColors[username];
+			}
+
+			function onMessage(entry) {
+				const p = document.createElement('p');
+				p.className = 'message';
+
+				const name = document.createElement('span');
+				name.className = 'name';
+				name.textContent = entry.display_name;
+				name.style.color = entry.color || getUserColor(entry.username);
+
+				const msg = document.createElement('span');
+				msg.className = 'text';
+				msg.textContent = entry.message;
+
+				p.appendChild(name);
+				p.appendChild(msg);
+				chatMessagesEl.appendChild(p);
+
+				while (chatMessagesEl.children.length > MAX_CHAT_MESSAGES) {
+					chatMessagesEl.firstElementChild.remove();
+				}
+			}
+
+			const API = {
+				frame(_idx, data) {
+					player.setFrame(data);
+				},
+				message: onMessage,
+				setVdoNinjaURL(_idx, url) {
+					player.setVdoNinjaURL(url);
+				},
+				scoreRecorded() {},
+				player_data() {},
+			};
+
+			window._player = player;
+			window.showFrame = showFrame;
+			window.onMessage = onMessage;
+
+			resetUI();
+
+			// Connect live unless running in replay mode
+			if (!manageReplay(showFrame)) {
+				const connection = new Connection(null, view_meta);
+				let peer = null;
+
+				connection.onMessage = function (frame) {
+					try {
+						const [method, ...args] = frame;
+						API[method]?.apply(API, args);
+					} catch (err) {
+						console.error(err);
+					}
+				};
+
+				connection.onInit = () => {
+					if (peer) {
+						peer.destroy();
+						peer = null;
+					}
+
+					peer = new Peer(connection.id, peerServerOptions);
+					peer.on('call', call => {
+						call.answer();
+						call.on('stream', remoteStream => {
+							player.setVideoSrcObject(remoteStream);
+						});
+						call.on('error', () => {
+							player.setVideoSrcObject(null);
+						});
+						call.on('close', () => {
+							player.setVideoSrcObject(null);
+						});
+					});
+				};
+			}
+		</script>
+	</body>
+</html>
