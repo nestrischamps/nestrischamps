@@ -48,7 +48,7 @@ In [`BaseGame.js`](../public/views/BaseGame.js):
 `DEV` is the root-mean-square distance (scaled by 100) between each piece type's observed share and the ideal `1 / 7` share:
 
 $$
-\mathrm{DEV}(N) = 100 \times \sqrt{\frac{\sum_{p} \left(\frac{\mathrm{count}_p}{N} - \frac{1}{7}\right)^2}{7}}
+\LARGE \mathrm{DEV}(N) = 100 \times \sqrt{\frac{\sum\nolimits_{p} \left(\frac{\mathrm{count}_p}{N} - \frac{1}{7}\right)^2}{7}}
 $$
 
 | Symbol | Meaning |
