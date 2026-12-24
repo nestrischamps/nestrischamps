@@ -2,6 +2,8 @@
 
 NestrisChamps tracks piece distribution deviation (`DEV`) in the `classic`, `classic_1080`, `das_trainer`, and `das_trainer_1080` layouts. It measures how unevenly pieces arrived compared to a perfectly balanced sequence.
 
+![Piece distribution deviation highlighted in the classic layout](./assets/piece_deviation_classic_overview.webp)
+
 ## How it fits the other metrics
 
 Each core stat family in NestrisChamps captures a different part of a Classic NES Tetris game:
@@ -30,6 +32,8 @@ The layout shows three deviation numbers side by side:
 - `DEV all`: all pieces played so far. Summarizes overall RNG fairness for the game.
 
 Because `DEV all` averages across a growing sample size, it shrinks naturally roughly like `1 / sqrt(N)` as a game gets longer. Comparing `DEV 28` and `DEV 56` against `DEV all` lets viewers spot when a recent stretch was much rougher than the game overall.
+
+![Annotated close-up of the piece distribution panel in classic_1080](./assets/piece_deviation_closeup.webp)
 
 ### Sliding-window behavior
 
@@ -93,7 +97,27 @@ By convention, an I-piece drought starts at `13` consecutive pieces without an `
 
 In actual play, a drought on any piece (`T`, `J`, `Z`, `O`, `S`, or `L`) can hurt just as much. Missing `O` or `L`/`J` pieces breaks clean flat stacking and forces awkward burns even when `I` pieces are arriving normally.
 
-How the NestrisChamps layouts track all 7 pieces:
+How the NestrisChamps layouts track all 7 pieces (screenshots from [game 692278](https://nestrischamps.io/replay/classic/692278?bg=2&speed=2&ts=192336) at piece `186`, where `S` hit a `36`-piece drought and `L` hit `32` while `I` maxed out at `20`):
 
-- `classic` and `das_trainer`: draw a rolling per-piece timeline (orange bars mark I-piece droughts, grey bars mark droughts on other pieces) and display the current drought count (`DRT`) for every piece type.
-- `classic_1080` and `das_trainer_1080`: display the same timeline and current drought, plus each piece's maximum drought (`max_drought`) across the game.
+- `classic` and `das_trainer` (720p): draw a rolling per-piece timeline (orange bars mark I-piece droughts, grey bars mark droughts on other pieces) and display the current drought count (`DRT`) for every piece type.
+- `classic_1080` and `das_trainer_1080` (1080p): display the same timeline and current drought, plus each piece's maximum drought (`MAX`) across the game.
+
+### 720p layouts (current drought per piece)
+
+#### `classic`
+
+![classic 720p layout highlighting per-piece current drought and I-DRT box](./assets/droughts_classic.webp)
+
+#### `das_trainer`
+
+![das_trainer 720p layout highlighting per-piece current drought and I-DRT box](./assets/droughts_das_trainer.webp)
+
+### 1080p layouts (current and max drought per piece)
+
+#### `classic_1080`
+
+![classic_1080 layout highlighting per-piece current and max drought columns](./assets/droughts_classic_1080.webp)
+
+#### `das_trainer_1080`
+
+![das_trainer_1080 layout highlighting per-piece current and max drought columns](./assets/droughts_das_trainer_1080.webp)
