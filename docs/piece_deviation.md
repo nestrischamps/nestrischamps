@@ -43,9 +43,9 @@ In [`BaseGame.js`](../public/views/BaseGame.js):
 
 `DEV` is the root-mean-square distance (scaled by 100) between each piece type's observed share and the ideal `1 / 7` share:
 
-```text
-DEV(N) = 100 * sqrt( (1 / 7) * sum_{p in 7 pieces} (count_p / N - 1 / 7)^2 )
-```
+$$
+\mathrm{DEV}(N) = 100 \times \sqrt{\frac{\sum_{p} \left(\frac{\mathrm{count}_p}{N} - \frac{1}{7}\right)^2}{7}}
+$$
 
 | Symbol | Meaning |
 | --- | --- |
@@ -87,7 +87,9 @@ Quick rules of thumb:
 
 ## Beyond I-piece droughts: per-piece drought tracking
 
-Classic Tetris broadcasts focus heavily on I-piece droughts. By convention, an I-piece drought starts at `13` consecutive pieces without an `I`, because modern 7-bag guarantees at most `12` pieces between two `I` pieces.
+Classic Tetris broadcasts focus heavily on I-piece droughts because an `I` piece is the only piece that can clear four lines at once and score a Tetris. Without it, a player cannot cash in on a ready well and is forced to stack higher or burn.
+
+By convention, an I-piece drought starts at `13` consecutive pieces without an `I`, because modern 7-bag guarantees at most `12` pieces between two `I` pieces.
 
 In actual play, a drought on any piece (`T`, `J`, `Z`, `O`, `S`, or `L`) can hurt just as much. Missing `O` or `L`/`J` pieces breaks clean flat stacking and forces awkward burns even when `I` pieces are arriving normally.
 
