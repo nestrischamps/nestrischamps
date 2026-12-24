@@ -1164,24 +1164,24 @@
 											class="circle-swatch"
 											style="background: var(--accent-emerald)"
 										></i
-										>EXC <strong id="grade_3_pct">0%</strong>
+										>EXCELLENT <strong id="grade_3_pct">0%</strong>
 									</span>
 									<span>
 										<i
 											class="circle-swatch"
 											style="background: var(--accent-cyan)"
 										></i
-										>INAC <strong id="grade_2_pct">0%</strong>
+										>INACCURATE <strong id="grade_2_pct">0%</strong>
 									</span>
 									<span>
 										<i
 											class="circle-swatch"
 											style="background: var(--accent-orange)"
 										></i
-										>MIST <strong id="grade_1_pct">0%</strong>
+										>MISTAKE <strong id="grade_1_pct">0%</strong>
 									</span>
 									<span>
-										<i class="tri-down"></i>BLND
+										<i class="tri-down"></i>BLUNDER
 										<strong id="grade_0_pct">0%</strong>
 									</span>
 								</div>
@@ -1225,6 +1225,9 @@
 								>
 								<span class="track-head-stat"
 									>L50 <strong id="acc_l50_head">--</strong></span
+								>
+								<span class="track-head-stat"
+									>L100 <strong id="acc_l100_head">--</strong></span
 								>
 							</div>
 							<div></div>
@@ -1474,10 +1477,10 @@
 			};
 			const GRADE_LABELS = {
 				4: 'BEST',
-				3: 'EXC',
-				2: 'INAC',
-				1: 'MIST',
-				0: 'BLND',
+				3: 'EXCELLENT',
+				2: 'INACCURATE',
+				1: 'MISTAKE',
+				0: 'BLUNDER',
 			};
 
 			const MAX_CHAT_MESSAGES = 100;
@@ -1543,6 +1546,7 @@
 			const accValueEl = document.getElementById('acc_value');
 			const accL20HeadEl = document.getElementById('acc_l20_head');
 			const accL50HeadEl = document.getElementById('acc_l50_head');
+			const accL100HeadEl = document.getElementById('acc_l100_head');
 			const accL20SubEl = document.getElementById('acc_l20_sub');
 
 			const stackHeightEl = document.getElementById('stack_height');
@@ -2152,17 +2156,17 @@
 					const overallAcc = getAccuracyFromMeanLoss(meanLoss);
 					accValueEl.textContent = getPercent(overallAcc);
 
-					const l20Slice = recentLosses.slice(-20);
-					const l20Mean = l20Slice.reduce((s, v) => s + v, 0) / l20Slice.length;
-					const l20Str = getPercent(getAccuracyFromMeanLoss(l20Mean));
+					const getWindowAccuracyStr = windowSize => {
+						const slice = recentLosses.slice(-windowSize);
+						const mean = slice.reduce((s, v) => s + v, 0) / slice.length;
+						return getPercent(getAccuracyFromMeanLoss(mean));
+					};
+
+					const l20Str = getWindowAccuracyStr(20);
 					accL20HeadEl.textContent = l20Str;
 					accL20SubEl.textContent = `L20 ${l20Str}`;
-
-					const l50Slice = recentLosses.slice(-50);
-					const l50Mean = l50Slice.reduce((s, v) => s + v, 0) / l50Slice.length;
-					accL50HeadEl.textContent = getPercent(
-						getAccuracyFromMeanLoss(l50Mean)
-					);
+					accL50HeadEl.textContent = getWindowAccuracyStr(50);
+					accL100HeadEl.textContent = getWindowAccuracyStr(100);
 				} else {
 					evalMeanLossEl.textContent = '--';
 					evalLastEl.textContent = '--';
@@ -2171,6 +2175,7 @@
 					accValueEl.textContent = '--';
 					accL20HeadEl.textContent = '--';
 					accL50HeadEl.textContent = '--';
+					accL100HeadEl.textContent = '--';
 					accL20SubEl.textContent = 'L20 --';
 				}
 
