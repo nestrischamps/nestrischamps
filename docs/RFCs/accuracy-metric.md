@@ -62,10 +62,11 @@ flowchart LR
     end
 
     subgraph Metric["2. Accuracy metric (this RFC)"]
-        F --> G["penalizedLoss = min(LOSS_CAP,<br/>max(0, evalLoss - BEST_TOLERANCE))"]
-        G --> H["meanLoss = average of<br/>penalizedLoss over N moves"]
-        H --> I["accuracy = exp(-meanLoss / DECAY_SCALE)"]
-        I --> J["Display as 0% to 100%"]
+        F --> G["scaleFactor = clamp(1 - min(0, best) / 100, 1, 4)<br/>adjustedLoss = evalLoss / scaleFactor"]
+        G --> H["penalizedLoss = min(LOSS_CAP,<br/>max(0, adjustedLoss - BEST_TOLERANCE))"]
+        H --> I["meanLoss = average of<br/>penalizedLoss over N moves"]
+        I --> J["accuracy = exp(-meanLoss / DECAY_SCALE)"]
+        J --> K["Display as 0% to 100%"]
     end
 ```
 
@@ -79,16 +80,20 @@ When piece `i + 1` spawns, StackRabbit `rateMove` evaluates the board change fro
 
 ### The accuracy formula (this RFC)
 
-These three equations are the accuracy metric itself. They are not StackRabbit internals:
+These four equations are the accuracy metric itself. They are not StackRabbit internals:
 
 ```text
-// Step 1: Turn each move's evalLoss into a bounded error
-penalizedLoss_i = min(LOSS_CAP, max(0, evalLoss_i - BEST_TOLERANCE))
+// Step 1: Normalize evalLoss for board health (1.0x when best >= 0, up to 4.0x at best <= -300)
+scaleFactor_i   = clamp(1 - min(0, best_i) / BOARD_SCALE_DIVISOR, 1, BOARD_SCALE_MAX)
+adjustedLoss_i  = evalLoss_i / scaleFactor_i
 
-// Step 2: Average the error across all N rated moves so far
+// Step 2: Apply tolerance deadzone and per-move cap
+penalizedLoss_i = min(LOSS_CAP, max(0, adjustedLoss_i - BEST_TOLERANCE))
+
+// Step 3: Average the error across all N rated moves so far
 meanLoss = (1 / N) * (penalizedLoss_1 + ... + penalizedLoss_N)
 
-// Step 3: Convert average error into accuracy in (0, 1]
+// Step 4: Convert average error into accuracy in (0, 1]
 accuracy = exp(-meanLoss / DECAY_SCALE)
 ```
 
@@ -96,17 +101,36 @@ Symbols and proposed default values:
 
 | Symbol | Role | Default | What it does |
 | --- | --- | --- | --- |
-| `evalLoss_i` | Input from StackRabbit | - | Eval points lost on move `i` compared to StackRabbit's #1 move. |
-| `penalizedLoss_i` | Per-move error | - | Eval loss after applying the tolerance deadzone and cap. |
+| `best_i` | Input from StackRabbit | - | Eval score of StackRabbit's #1 move on position `i`. |
+| `evalLoss_i` | Input from StackRabbit | - | Raw eval points lost on move `i` compared to `best_i`. |
+| `scaleFactor_i` | Board-health scaler | - | `1.0` on healthy boards (`best_i >= 0`), ramping linearly to `4.0` when `best_i <= -300`. |
+| `adjustedLoss_i` | Normalized move loss | - | `evalLoss_i / scaleFactor_i`, putting clean and messy boards on the same scale. |
+| `penalizedLoss_i` | Per-move error | - | Adjusted loss after applying the tolerance deadzone and cap. |
 | `meanLoss` | Game error | - | Running average of `penalizedLoss` across all rated moves. |
 | `accuracy` | Output metric | - | Final score in `(0, 1]`, displayed as `0%` to `100%`. |
-| `BEST_TOLERANCE` | Tuning constant | `1` | Loss within 1 eval point counts as `0` error. Absorbs minor playout noise and matches StackRabbit's "best move" band. |
-| `LOSS_CAP` | Tuning constant | `30` | Caps any single move's error at 30 points. Stops the last 3 to 5 pieces of a top-out death spiral (where loss can hit 200 to 800+) from wrecking an otherwise clean game. |
+| `BOARD_SCALE_DIVISOR` | Tuning constant | `100` | Every 100 points below `0` adds `1.0x` to `scaleFactor_i` (matching TetrisTrainer's `getAutopauseScaleFactor`). |
+| `BOARD_SCALE_MAX` | Tuning constant | `4` | Caps `scaleFactor_i` at `4.0x` (`best_i <= -300`). |
+| `BEST_TOLERANCE` | Tuning constant | `1` | Adjusted loss within 1 point counts as `0` error. Absorbs minor playout noise and matches StackRabbit's "best move" band. |
+| `LOSS_CAP` | Tuning constant | `30` | Caps any single move's error at 30 points. Safety net for dying boards (`best_i <= -1000`) where raw eval gaps spike to 200 to 800+. |
 | `DECAY_SCALE` | Tuning constant | `12` | Controls how quickly average error lowers the percentage. Higher values make the curve gentler. Lower values make it harsher. |
+
+Why scale `evalLoss` by board score:
+
+- StackRabbit's eval swings much wider on negative dig boards than on clean stacks.
+- Dividing by `scaleFactor` acts like Win% normalization in chess: losing `12` points on a clean board (`1.0x`) is a mistake, while losing `12` points on a `-200` dig board (`3.0x`) scales down to `4.0` adjusted points.
+- `LOSS_CAP = 30` remains as a final safety net for the last few pieces of a top-out spiral.
+
+Optional move-grade cutoffs (aligned with TetrisTrainer's adjusted `5 / 10 / 20` bands):
+
+- Best: `adjustedLoss <= 1`
+- Excellent: `1 < adjustedLoss <= 5`
+- Inaccuracy: `5 < adjustedLoss <= 10`
+- Mistake: `10 < adjustedLoss <= 20`
+- Blunder: `adjustedLoss > 20`
 
 ### How the decay curve works
 
-Step 3 (`exp(-meanLoss / DECAY_SCALE)`) is an exponential decay curve. It converts average error into a smooth percentage between `0%` and `100%`:
+Step 4 (`exp(-meanLoss / DECAY_SCALE)`) is an exponential decay curve. It converts average error into a smooth percentage between `0%` and `100%`:
 
 - Zero average error (`meanLoss = 0`) gives `100%`.
 - There are no abrupt cliff edges where losing 0.1 extra points causes a sudden grade jump.
@@ -220,6 +244,8 @@ Clean opening, then a 12-point mistake and a 45-point buried hole (capped at `30
 | 9 | Best | 0.8 | 0.0 | 4.89 | `67%` (66.5%) |
 | 10 | Best | 0.5 | 0.0 | 4.40 | `69%` (69.3%) |
 
+Note on board-score scaling: Sequences A, B, and C assume healthy boards (`best >= 0`, so `scaleFactor = 1.0`). On a rough `-200` dig board (`scaleFactor = 3.0`), a `12.0`-point raw eval loss becomes `4.0` adjusted loss and `3.0` penalized loss instead of `11.0`.
+
 ### Full-game player tiers
 
 | Player archetype | Typical mean penalized loss | Expected accuracy |
@@ -240,8 +266,15 @@ Recommended settings for this RFC:
 | Setting | Recommended value | Rationale |
 | --- | --- | --- |
 | `aggressionLevel` | `'safe'` | Keeps one fixed benchmark across all broadcasts. Exposing `aggro` or `hyper` shifts the target move and breaks comparability. |
-| `playoutLength` | `1` | Exhaustive 7-piece lookahead in ~5 to 15ms per move so live multi-player overlays keep up. Depth `2` (49 playouts, ~35 to 45ms) gives very similar full-game accuracy at roughly 4x the CPU cost. |
+| `playoutLength` | `1` | Exhaustive 7-piece lookahead (~4 ms avg in browser WASM). Keeps live multi-player overlays and sped-up replays fast. |
 | `pruningBreadth` | `12` | StackRabbit's default. Sends the top 12 candidate moves plus the player's actual move through playouts. |
+
+Browser WASM benchmark timings (15 sample moves from real gameplay, game `692278`):
+
+- `7x1` (`playoutLength = 1`): `~4 ms` avg (`12 ms` max). Effortless for 4-player live layouts.
+- `49x2` (`playoutLength = 2`): `~41 ms` avg (`64 ms` max). Comfortable for live 2-to-4 player layouts.
+- `343x3` (`playoutLength = 3`): `~404 ms` avg (`637 ms` max). Near or slower than 1 player's piece rate at level 19/29 (~330 to 500 ms per piece).
+- `400x5` (`playoutLength = 5`, 400 sampled playouts): `~843 ms` avg (`1.3 s` max). Gives stronger judgment in complex positions (and repeated calls returned identical numbers in WASM), but runs ~2x slower than real time per worker in browser overlays.
 
 Any change to `playoutLength`, `pruningBreadth`, `aggressionLevel`, or the StackRabbit commit should be treated as a new metric version (just like Stockfish upgrades on Lichess or CAPS v1 to CAPS2 on Chess.com).
 
@@ -297,7 +330,7 @@ Feedback on any of these questions is welcome directly on this PR:
    - Option A: judge against what is reachable from the spawned `dasCharge`.
    - Option B: always judge against charged DAS.
    - Tradeoff: losing DAS during a tuck is normal DAS play, while losing DAS from a mistimed tap is an execution mistake. Board state alone cannot cleanly separate them.
-4. `playoutLength = 1` vs `playoutLength = 2`: is depth `1` (recommended here for speed and live multi-player overlays) acceptable as the canonical default, or is depth `2` worth ~4x the CPU cost?
+4. Search depth inside a live browser WASM budget (~50 to 100 ms per move): should we stay with `49x2`, or trade `playoutCount` / `pruningBreadth` for deeper sampled lookahead (for example `50x4` or `40x5` with smaller breadth)? And is sampled playout (depth `> 3`) guaranteed deterministic across builds and platforms?
 5. Cumulative vs rolling window vs exponential moving average (EMA):
    - Cumulative `meanLoss` (proposed): weights every piece in the game equally, matching full-game TRT and Efficiency.
    - Fixed rolling window (for example last 20 to 30 pieces): highlights recent form, though values jump slightly as old mistakes exit the window.
@@ -310,8 +343,13 @@ Feedback on any of these questions is welcome directly on this PR:
 
 How NestrisChamps specifically computes, transports, and renders this metric:
 
-- Reference implementation: [nestrischamps#275](https://github.com/nestrischamps/nestrischamps/pull/275) added the StackRabbit accuracy pipeline in `BaseGame` and wired it into the 1-player `jdish` layout and the 4-player `accuracy` layout without affecting event layouts. [nestrischamps#278](https://github.com/nestrischamps/nestrischamps/pull/278) updated the aggregation to the mean capped eval loss formula in this RFC.
-- Code constant mapping: `BEST_TOLERANCE` is `ACCURACY_BEST_TOLERANCE` (`1`), `LOSS_CAP` is `ACCURACY_LOSS_CAP` (`30`), and `DECAY_SCALE` is `ACCURACY_DECAY_SCALE` (`12`) in `public/views/accuracy.js`.
+- Reference implementation: [nestrischamps#275](https://github.com/nestrischamps/nestrischamps/pull/275) added the StackRabbit accuracy pipeline in `BaseGame` and wired it into `jdish` (1p) and `accuracy` (4p). [nestrischamps#278](https://github.com/nestrischamps/nestrischamps/pull/278) switched aggregation to mean capped eval loss. [nestrischamps#284](https://github.com/nestrischamps/nestrischamps/pull/284) added the 1080p `stats` layout with live eval loss and running accuracy timelines.
+- Code constant mapping (`public/views/accuracy.js`):
+  - `BOARD_SCALE_DIVISOR` -> `ACCURACY_BOARD_SCALE_DIVISOR` (`100`)
+  - `BOARD_SCALE_MAX` -> `ACCURACY_BOARD_SCALE_MAX` (`4`)
+  - `BEST_TOLERANCE` -> `ACCURACY_BEST_TOLERANCE` (`1`)
+  - `LOSS_CAP` -> `ACCURACY_LOSS_CAP` (`30`)
+  - `DECAY_SCALE` -> `ACCURACY_DECAY_SCALE` (`12`)
 - Game state and seekable replays: `BaseGame` stays synchronous and worker-free so Node.js tools and tests keep working. Async StackRabbit ratings attach to `game.pieces[i].rating`, reusing the existing `frame.pieces` `ArrayView` with zero extra per-frame memory and no spoilers when seeking through replays.
 - Parallel WASM execution: `StackRabbitPool` runs a pool of WASM workers up to `navigator.hardwareConcurrency` (defaulting to 4) and routes each RPC to the least-busy worker, trading RAM for multi-core throughput in multi-player layouts and sped-up replays.
 - Display formatting: rendered through `getPercent()` (`00%` to `99%`, `100`, or `---` before the first rated move), matching existing 3-character TRT boxes.
