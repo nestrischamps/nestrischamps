@@ -996,8 +996,9 @@
 								>
 							</div>
 							<div class="piece-header-meta">
-								<span>DEV 28 <strong id="dev_28">0.0</strong></span>
-								<span>56 <strong id="dev_56">0.0</strong></span>
+								<span class="micro-label">Deviation</span>
+								<span>LAST 28 <strong id="dev_28">0.0</strong></span>
+								<span>LAST 56 <strong id="dev_56">0.0</strong></span>
 								<span>ALL <strong id="dev_all">0.0</strong></span>
 							</div>
 							<div class="piece-header-right">
@@ -1221,13 +1222,13 @@
 							<div class="micro-label">Accuracy</div>
 							<div class="track-head-left">
 								<span class="track-head-stat"
-									>L20 <strong id="acc_l20_head">--</strong></span
+									>LAST 20 <strong id="acc_l20_head">--</strong></span
 								>
 								<span class="track-head-stat"
-									>L50 <strong id="acc_l50_head">--</strong></span
+									>LAST 50 <strong id="acc_l50_head">--</strong></span
 								>
 								<span class="track-head-stat"
-									>L100 <strong id="acc_l100_head">--</strong></span
+									>LAST 100 <strong id="acc_l100_head">--</strong></span
 								>
 							</div>
 							<div></div>
@@ -1237,7 +1238,7 @@
 							<div class="rail-kpi">
 								<span class="micro-label">Overall</span>
 								<span class="kpi-value" id="acc_value">--</span>
-								<span class="kpi-sub" id="acc_l20_sub">L20 --</span>
+								<span class="kpi-sub" id="acc_l20_sub">LAST 20 --</span>
 							</div>
 							<canvas
 								class="plot"
@@ -2164,7 +2165,7 @@
 
 					const l20Str = getWindowAccuracyStr(20);
 					accL20HeadEl.textContent = l20Str;
-					accL20SubEl.textContent = `L20 ${l20Str}`;
+					accL20SubEl.textContent = `LAST 20 ${l20Str}`;
 					accL50HeadEl.textContent = getWindowAccuracyStr(50);
 					accL100HeadEl.textContent = getWindowAccuracyStr(100);
 				} else {
@@ -2176,7 +2177,7 @@
 					accL20HeadEl.textContent = '--';
 					accL50HeadEl.textContent = '--';
 					accL100HeadEl.textContent = '--';
-					accL20SubEl.textContent = 'L20 --';
+					accL20SubEl.textContent = 'LAST 20 --';
 				}
 
 				// Render StackRabbit Eval Loss canvas
