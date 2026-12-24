@@ -110,6 +110,7 @@ Step 3 (`exp(-meanLoss / DECAY_SCALE)`) is an exponential decay curve. It conver
 
 - Zero average error (`meanLoss = 0`) gives `100%`.
 - There are no abrupt cliff edges where losing 0.1 extra points causes a sudden grade jump.
+- The decay is over error size, not over time. Every rated piece from piece 1 to piece `N` carries equal `1 / N` weight in `meanLoss` (matching full-game TRT and Efficiency), so older moves do not fade out.
 - With `DECAY_SCALE = 12`:
   - `meanLoss = 2` gives `85%`.
   - `meanLoss = 8.3` gives `50%`.
@@ -297,7 +298,10 @@ Feedback on any of these questions is welcome directly on this PR:
    - Option B: always judge against charged DAS.
    - Tradeoff: losing DAS during a tuck is normal DAS play, while losing DAS from a mistimed tap is an execution mistake. Board state alone cannot cleanly separate them.
 4. `playoutLength = 1` vs `playoutLength = 2`: is depth `1` (recommended here for speed and live multi-player overlays) acceptable as the canonical default, or is depth `2` worth ~4x the CPU cost?
-5. Cumulative vs rolling window: is game-wide cumulative accuracy (matching TRT) the right headline number, or would a rolling window (for example last 20 to 30 pieces) tell a better story during long games?
+5. Cumulative vs rolling window vs exponential moving average (EMA):
+   - Cumulative `meanLoss` (proposed): weights every piece in the game equally, matching full-game TRT and Efficiency.
+   - Fixed rolling window (for example last 20 to 30 pieces): highlights recent form, though values jump slightly as old mistakes exit the window.
+   - Exponential moving average (`emaLoss_t = alpha * penalizedLoss_t + (1 - alpha) * emaLoss_{t-1}`): gives a single live number that weights recent play more heavily while fading earlier mistakes smoothly.
 6. Position weighting: on an empty board an `O` piece has almost no bad moves (~4 point max spread), while a high-stack dig can swing 50+ points. Is unweighted `meanLoss` better for simplicity, or should critical positions carry extra weight?
 
 ---
