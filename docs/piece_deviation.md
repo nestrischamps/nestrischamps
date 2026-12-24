@@ -31,7 +31,7 @@ The layout shows three deviation numbers side by side:
 - `DEV 56`: last 56 pieces (equivalent to 8 modern bags). Shows whether uneven RNG is sustained over a longer stretch.
 - `DEV all`: all pieces played so far. Summarizes overall RNG fairness for the game.
 
-Because `DEV all` averages across a growing sample size, it shrinks naturally roughly like `1 / sqrt(N)` as a game gets longer. Comparing `DEV 28` and `DEV 56` against `DEV all` lets viewers spot when a recent stretch was much rougher than the game overall.
+Because `DEV all` averages across a growing sample size, it shrinks roughly like `1 / sqrt(N)` and tends toward `0` over an infinitely long game. Full-game deviation is generally not very useful on its own, though a genuinely brutal game can still show a noticeably high value. Comparing `DEV 28` and `DEV 56` against `DEV all` lets viewers spot when a recent stretch was much rougher than the game overall.
 
 ![Annotated close-up of the piece distribution panel in classic_1080](./assets/piece_deviation_closeup.webp)
 
