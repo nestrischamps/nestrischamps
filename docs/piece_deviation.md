@@ -47,7 +47,7 @@ In [`BaseGame.js`](../public/views/BaseGame.js):
 
 `DEV` is the root-mean-square distance (scaled by 100) between each piece type's observed share and the ideal `1 / 7` share:
 
-![Piece distribution deviation formula](./assets/piece_deviation_formula.svg)
+<img src="./assets/piece_deviation_formula.svg" alt="Piece distribution deviation formula" width="440" />
 
 | Symbol | Meaning |
 | --- | --- |
