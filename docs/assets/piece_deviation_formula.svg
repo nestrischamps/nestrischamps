@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="224" viewBox="0 0 800 224" role="img" aria-label="DEV(N) equals 100 times the square root of the sum over p of (count_p divided by N minus 1 divided by 7) squared, divided by 7">
+  <defs>
+    <style>
+      .math {
+        font-family: "Liberation Serif", "Noto Serif", Georgia, "Times New Roman", serif;
+        fill: #0f172a;
+      }
+      .op {
+        font-size: 36px;
+        font-style: normal;
+        font-weight: 400;
+      }
+      .var {
+        font-size: 36px;
+        font-style: italic;
+        font-weight: 400;
+      }
+      .frac-num {
+        font-size: 30px;
+        font-style: normal;
+      }
+      .frac-var {
+        font-size: 30px;
+        font-style: italic;
+      }
+      .sub {
+        font-size: 20px;
+        font-style: italic;
+      }
+      .sup {
+        font-size: 22px;
+        font-style: normal;
+      }
+      .sigma {
+        font-size: 48px;
+        font-style: normal;
+      }
+      .denom {
+        font-size: 40px;
+        font-style: normal;
+      }
+    </style>
+  </defs>
+
+  <!-- Card background (readable in both light and dark GitHub themes) -->
+  <rect x="0.5" y="0.5" width="799" height="223" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+
+  <!-- Left-hand side: DEV(N) = 100 × -->
+  <text x="60" y="131" class="math op">DEV(</text>
+  <text x="145" y="131" class="math var">N</text>
+  <text x="173" y="131" class="math op">) = 100 ×</text>
+
+  <!-- Square root radical enclosing BOTH numerator and denominator / 7 -->
+  <path
+    d="M 318 128 L 328 122 L 341 182 L 360 36 L 742 36"
+    fill="none"
+    stroke="#0f172a"
+    stroke-width="2.4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Subtle weight on downward radical stroke to match classic math typesetting -->
+  <path
+    d="M 326 123 L 330 121 L 342 181 L 339 182 Z"
+    fill="#0f172a"
+  />
+
+  <!-- Outer fraction bar -->
+  <line x1="364" y1="120" x2="736" y2="120" stroke="#0f172a" stroke-width="2.2" stroke-linecap="square"/>
+
+  <!-- Numerator: Σ_p -->
+  <text x="376" y="96" class="math sigma">∑</text>
+  <text x="412" y="102" class="math sub">p</text>
+
+  <!-- Tall left parenthesis -->
+  <path
+    d="M 446 47 C 428 64 428 96 446 113"
+    fill="none"
+    stroke="#0f172a"
+    stroke-width="2.3"
+    stroke-linecap="round"
+  />
+
+  <!-- Inner fraction 1: count_p / N -->
+  <text x="501" y="69" class="math frac-var" text-anchor="middle">count</text>
+  <text x="534" y="75" class="math sub" text-anchor="start">p</text>
+  <line x1="456" y1="80" x2="558" y2="80" stroke="#0f172a" stroke-width="2" stroke-linecap="square"/>
+  <text x="507" y="106" class="math frac-var" text-anchor="middle">N</text>
+
+  <!-- Minus operator -->
+  <text x="588" y="90" class="math op" text-anchor="middle">−</text>
+
+  <!-- Inner fraction 2: 1 / 7 -->
+  <text x="644" y="69" class="math frac-num" text-anchor="middle">1</text>
+  <line x1="616" y1="80" x2="672" y2="80" stroke="#0f172a" stroke-width="2" stroke-linecap="square"/>
+  <text x="644" y="106" class="math frac-num" text-anchor="middle">7</text>
+
+  <!-- Tall right parenthesis -->
+  <path
+    d="M 684 47 C 702 64 702 96 684 113"
+    fill="none"
+    stroke="#0f172a"
+    stroke-width="2.3"
+    stroke-linecap="round"
+  />
+
+  <!-- Squared exponent -->
+  <text x="706" y="63" class="math sup">2</text>
+
+  <!-- Outer denominator: 7 -->
+  <text x="552" y="176" class="math denom" text-anchor="middle">7</text>
+</svg>
