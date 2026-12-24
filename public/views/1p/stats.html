@@ -2136,7 +2136,9 @@
 							evalLastEl.textContent = GRADE_LABELS[4];
 							evalLastEl.style.color = GRADE_COLORS[4];
 						} else {
-							evalLastEl.textContent = `-${lastRating.evalLoss.toFixed(1)}`;
+							evalLastEl.textContent = `-${(
+								lastRating.adjustedLoss ?? lastRating.evalLoss
+							).toFixed(1)}`;
 							evalLastEl.style.color = GRADE_COLORS[lastRating.grade];
 						}
 					}
@@ -2206,12 +2208,13 @@
 							bestSlots.push(slot);
 							continue;
 						}
-						if (rating.evalLoss >= ACCURACY_LOSS_CAP) {
+						const loss = rating.adjustedLoss ?? rating.evalLoss;
+						if (loss >= ACCURACY_LOSS_CAP) {
 							capBlunderSlots.push(slot);
 							continue;
 						}
 						const x = pieceXCenter(slot);
-						const y = yForLoss(rating.evalLoss);
+						const y = yForLoss(loss);
 						evalCtx.fillStyle = GRADE_COLORS[rating.grade];
 						evalCtx.beginPath();
 						evalCtx.arc(x, y, 2.5, 0, Math.PI * 2);

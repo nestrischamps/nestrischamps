@@ -5,6 +5,7 @@ import {
 	createEmptyAccuracy,
 	evaluateMoveRating,
 	getAccuracyFromMeanLoss,
+	getBoardScaleFactor,
 	getMoveAccuracy,
 	getMoveGrade,
 	getPenalizedLoss,
@@ -21,16 +22,26 @@ describe('accuracy scoring', () => {
 		});
 	});
 
-	it('maps eval loss to discrete grades 0..4', () => {
+	it('computes board scale factor from best move eval', () => {
+		expect(getBoardScaleFactor(30)).toBe(1);
+		expect(getBoardScaleFactor(0)).toBe(1);
+		expect(getBoardScaleFactor(-50)).toBe(1.5);
+		expect(getBoardScaleFactor(-200)).toBe(3);
+		expect(getBoardScaleFactor(-300)).toBe(4);
+		expect(getBoardScaleFactor(-1000)).toBe(4);
+		expect(getBoardScaleFactor(NaN)).toBe(1);
+	});
+
+	it('maps adjusted eval loss to discrete grades 0..4', () => {
 		expect(getMoveGrade(0)).toBe(4);
 		expect(getMoveGrade(1)).toBe(4);
 		expect(getMoveGrade(1.01)).toBe(3);
-		expect(getMoveGrade(3)).toBe(3);
-		expect(getMoveGrade(3.01)).toBe(2);
-		expect(getMoveGrade(6)).toBe(2);
-		expect(getMoveGrade(6.01)).toBe(1);
-		expect(getMoveGrade(15)).toBe(1);
-		expect(getMoveGrade(15.01)).toBe(0);
+		expect(getMoveGrade(5)).toBe(3);
+		expect(getMoveGrade(5.01)).toBe(2);
+		expect(getMoveGrade(10)).toBe(2);
+		expect(getMoveGrade(10.01)).toBe(1);
+		expect(getMoveGrade(20)).toBe(1);
+		expect(getMoveGrade(20.01)).toBe(0);
 	});
 
 	it('computes penalized loss with tolerance deadzone and cap', () => {
@@ -90,10 +101,23 @@ describe('accuracy scoring', () => {
 
 		expect(withAdj.usedAdjustment).toBe(true);
 		expect(withAdj.evalLoss).toBe(3);
+		expect(withAdj.scaleFactor).toBe(1);
+		expect(withAdj.adjustedLoss).toBe(3);
 		expect(withAdj.penalizedLoss).toBe(2);
 		expect(withAdj.noAdjustmentLoss).toBe(10);
 		expect(withAdj.grade).toBe(3);
 		expect(withAdj.score).toBeCloseTo(getMoveAccuracy(3), 6);
+
+		const negativeBoard = evaluateMoveRating({
+			playerMoveAfterAdjustment: -212,
+			bestMoveAfterAdjustment: -200,
+		});
+		expect(negativeBoard.evalLoss).toBe(12);
+		expect(negativeBoard.scaleFactor).toBe(3);
+		expect(negativeBoard.adjustedLoss).toBe(4);
+		expect(negativeBoard.penalizedLoss).toBe(3);
+		expect(negativeBoard.grade).toBe(3);
+		expect(negativeBoard.score).toBeCloseTo(getMoveAccuracy(4), 6);
 
 		const playerBetterThanBest = evaluateMoveRating({
 			playerMoveAfterAdjustment: 31.5,

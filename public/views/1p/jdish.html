@@ -360,12 +360,12 @@
 					}
 				}
 
-				// From Greg
-				// <1 point away or equal: best move
-				// 1-3 points less than top move: excellent
-				// 3-6 points away: inaccuracy
-				// 6-15 points away: mistake
-				// >15 points away: blunder
+				// Adjusted eval-loss cutoffs (scaled 1x..4x by board score, aligned with TetrisTrainer):
+				// <= 1 point away or equal: best move
+				// 1-5 points less than top move: excellent
+				// 5-10 points away: inaccuracy
+				// 10-20 points away: mistake
+				// > 20 points away: blunder
 				const srabbit_ratings = {
 					best: {
 						score: 4,

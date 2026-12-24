@@ -1,7 +1,20 @@
+export const ACCURACY_BOARD_SCALE_DIVISOR = 100;
+export const ACCURACY_BOARD_SCALE_MAX = 4;
 export const ACCURACY_BEST_TOLERANCE = 1;
 export const ACCURACY_LOSS_CAP = 30;
 export const ACCURACY_DECAY_SCALE = 12;
-export const MOVE_GRADE_THRESHOLDS = [1, 3, 6, 15];
+export const MOVE_GRADE_THRESHOLDS = [1, 5, 10, 20];
+
+export function getBoardScaleFactor(bestValue) {
+	if (!Number.isFinite(bestValue) || bestValue >= 0) {
+		return 1;
+	}
+
+	return Math.min(
+		ACCURACY_BOARD_SCALE_MAX,
+		Math.max(1, 1 - bestValue / ACCURACY_BOARD_SCALE_DIVISOR)
+	);
+}
 
 export function createEmptyAccuracy() {
 	return {
@@ -74,13 +87,17 @@ export function evaluateMoveRating(ratings) {
 				)
 			: null;
 
-	const penalizedLoss = getPenalizedLoss(evalLoss);
+	const scaleFactor = getBoardScaleFactor(bestValue);
+	const adjustedLoss = evalLoss / scaleFactor;
+	const penalizedLoss = getPenalizedLoss(adjustedLoss);
 
 	return {
 		evalLoss,
+		scaleFactor,
+		adjustedLoss,
 		penalizedLoss,
 		score: getAccuracyFromMeanLoss(penalizedLoss),
-		grade: getMoveGrade(evalLoss),
+		grade: getMoveGrade(adjustedLoss),
 		bestValue,
 		playerValue,
 		usedAdjustment,
