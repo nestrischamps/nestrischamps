@@ -368,6 +368,17 @@ describe('BaseGame', () => {
 			expect(g.data.accuracy.mean_loss).toBe(21);
 			expect(g.data.accuracy.overall).toBeCloseTo(Math.exp(-21 / 12), 6);
 
+			// Negative boards scale evalLoss by 1x..4x before applying tolerance and cap
+			g.recordMoveRating(2, {
+				playerMoveAfterAdjustment: -212,
+				bestMoveAfterAdjustment: -200,
+			});
+			expect(g.data.accuracy.count).toBe(3);
+			expect(g.data.accuracy.total_loss).toBe(45);
+			expect(g.data.accuracy.mean_loss).toBe(15);
+			expect(g.data.accuracy.grades[3]).toBe(1);
+			expect(g.data.accuracy.overall).toBeCloseTo(Math.exp(-15 / 12), 6);
+
 			// Out-of-bounds or invalid payloads return null safely
 			expect(
 				g.recordMoveRating(99, {

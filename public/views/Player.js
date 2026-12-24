@@ -1550,6 +1550,8 @@ export default class Player extends EventTarget {
 			ratings: rating.ratings,
 			grade: rating.grade,
 			evalLoss: rating.evalLoss,
+			scaleFactor: rating.scaleFactor,
+			adjustedLoss: rating.adjustedLoss,
 			score: rating.score,
 			accuracy,
 		});
