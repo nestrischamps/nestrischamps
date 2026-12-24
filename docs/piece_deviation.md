@@ -97,7 +97,7 @@ By convention, an I-piece drought starts at `13` consecutive pieces without an `
 
 In actual play, a drought on any piece (`T`, `J`, `Z`, `O`, `S`, or `L`) can hurt just as much. Missing `O` or `L`/`J` pieces breaks clean flat stacking and forces awkward burns even when `I` pieces are arriving normally.
 
-How the NestrisChamps layouts track all 7 pieces (screenshots from [game 692278](https://nestrischamps.io/replay/classic/692278?bg=2&speed=2&ts=192336) at piece `186`, where `S` hit a `36`-piece drought and `L` hit `32` while `I` maxed out at `20`):
+How the NestrisChamps layouts track all 7 pieces:
 
 - `classic` and `das_trainer` (720p): draw a rolling per-piece timeline (orange bars mark I-piece droughts, grey bars mark droughts on other pieces) and display the current drought count (`DRT`) for every piece type.
 - `classic_1080` and `das_trainer_1080` (1080p): display the same timeline and current drought, plus each piece's maximum drought (`MAX`) across the game.
