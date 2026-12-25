@@ -151,8 +151,13 @@ export class TwitchChat {
 		const users = this.channels.get(this._normalizeChannel(channel));
 		if (!users) return;
 
+		const isMessage = payload[0] === 'message';
+
 		for (const user of users) {
 			user.private_room.sendToViews(payload);
+			if (isMessage && user.producer?.wantsTts()) {
+				user.producer.send(payload);
+			}
 		}
 	}
 
@@ -162,7 +167,7 @@ export class TwitchChat {
 		if (!users) return;
 
 		for (const user of users) {
-			user.private_room.sendToViews([
+			const payload = [
 				'message',
 				{
 					user: ch,
@@ -170,7 +175,11 @@ export class TwitchChat {
 					display_name: user.display_name || ch,
 					message: makeMessage(),
 				},
-			]);
+			];
+			user.private_room.sendToViews(payload);
+			if (user.producer?.wantsTts()) {
+				user.producer.send(payload);
+			}
 		}
 	}
 

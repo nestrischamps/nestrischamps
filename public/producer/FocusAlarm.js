@@ -23,7 +23,7 @@ function playUnfocusedAlarm() {
 
 	if (unfocused_alarm_loop_counter === 0) {
 		// Say Message
-		delete UNFOCUSED_ALARM_SND.onended;
+		UNFOCUSED_ALARM_SND.onended = null;
 		speak(
 			{
 				username: '_system',
@@ -54,7 +54,7 @@ function startUnfocusedAlarm() {
 }
 
 function stopUnfocusedAlarm() {
-	delete UNFOCUSED_ALARM_SND.onended;
+	UNFOCUSED_ALARM_SND.onended = null;
 	unfocused_alarm_playing = false;
 	unfocused_smoothed_elapsed = 0;
 

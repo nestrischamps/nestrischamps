@@ -378,4 +378,170 @@ describe('Shared anonymous TwitchChat', () => {
 		expect(user.destroy_to).toBeUndefined();
 		expect(user.leave_room_to).toBeUndefined();
 	});
+
+	it('subscribes and forwards only message payloads to producers opted in to tts', () => {
+		const user = track(makeUser());
+		const producer = createFakeConn('p-tts');
+		user.setProducerConnection(producer, { tts: true });
+
+		expect(twitchChat._createChatClient).toHaveBeenCalledTimes(1);
+		const client = fakeClients[0];
+		expect(client.channelsFn()).toEqual(['twitch_player']);
+		producer.sent.length = 0;
+
+		client.emitEvent('onMessage', '#twitch_player', 'alice', 'GLHF', {
+			id: 'msg-1',
+			userInfo: { displayName: 'Alice', color: '#38bdf8' },
+		});
+		client.emitEvent('onAction', '#twitch_player', 'bob', 'cheers', {
+			id: 'act-1',
+			userInfo: { displayName: 'Bob', color: '#f472b6' },
+		});
+		client.emitEvent('onSub', '#twitch_player', 'charlie', {
+			displayName: 'Charlie',
+		});
+		client.emitEvent('onResub', '#twitch_player', 'dana', {
+			displayName: 'Dana',
+			months: 2,
+		});
+		client.emitEvent('onCommunitySub', '#twitch_player', 'gifter', {
+			gifterDisplayName: 'Gifter',
+			count: 3,
+		});
+		client.emitEvent('onRaid', '#twitch_player', 'raider', {
+			displayName: 'Raider',
+			viewerCount: 10,
+		});
+		client.emitEvent('onMessageRemove', '#twitch_player', 'act-1');
+		client.emitEvent('onTimeout', '#twitch_player', 'alice');
+		client.emitEvent('onBan', '#twitch_player', 'troll');
+		client.emitEvent('onChatClear', '#twitch_player');
+
+		expect(producer.sent).toEqual([
+			[
+				'message',
+				{
+					id: 'msg-1',
+					user: 'alice',
+					username: 'alice',
+					display_name: 'Alice',
+					color: '#38bdf8',
+					message: 'GLHF',
+				},
+			],
+			[
+				'message',
+				{
+					id: 'act-1',
+					user: 'bob',
+					username: 'bob',
+					display_name: 'Bob',
+					color: '#f472b6',
+					message: 'cheers',
+					action: true,
+				},
+			],
+			[
+				'message',
+				{
+					user: 'twitch_player',
+					username: 'twitch_player',
+					display_name: 'NTC Player',
+					message: 'Thanks to Charlie for subscribing to the channel!',
+				},
+			],
+			[
+				'message',
+				{
+					user: 'twitch_player',
+					username: 'twitch_player',
+					display_name: 'NTC Player',
+					message: 'Thanks to Dana for resubscribing (2 months)!',
+				},
+			],
+			[
+				'message',
+				{
+					user: 'twitch_player',
+					username: 'twitch_player',
+					display_name: 'NTC Player',
+					message: 'Gifter gifted 3 subs to the community!',
+				},
+			],
+			[
+				'message',
+				{
+					user: 'raider',
+					username: 'raider',
+					display_name: 'Raider',
+					message:
+						'Woohoo! Raider is raiding with a party of 10. Thanks for the raid Raider!',
+				},
+			],
+		]);
+	});
+
+	it('ignores producers without tts when subscribing or forwarding chat', () => {
+		const user = track(makeUser());
+		const producer = createFakeConn('p-no-tts');
+		user.setProducerConnection(producer, { tts: false });
+		expect(twitchChat._createChatClient).not.toHaveBeenCalled();
+
+		const view = createFakeConn('v1');
+		user.getPrivateRoom().addView(view);
+		producer.sent.length = 0;
+		view.sent.length = 0;
+
+		fakeClients[0].emitEvent('onMessage', '#twitch_player', 'alice', 'hi', {
+			id: 'msg-1',
+			userInfo: { displayName: 'Alice', color: '#38bdf8' },
+		});
+		expect(view.sent).toHaveLength(1);
+		expect(producer.sent).toHaveLength(0);
+	});
+
+	it('keeps chat connected while either a 1p view or a tts producer is open', () => {
+		jest.useFakeTimers();
+		const user = track(makeUser());
+		const producer = createFakeConn('p-tts');
+		const view = createFakeConn('v1');
+
+		user.setProducerConnection(producer, { tts: true });
+		const client = fakeClients[0];
+		client.emitEvent('onAuthenticationSuccess');
+
+		user.getPrivateRoom().addView(view);
+
+		// Closing the view keeps chat alive for the tts producer
+		view.emit('close');
+		jest.advanceTimersByTime(30000);
+		expect(client.quit).not.toHaveBeenCalled();
+		expect(user.chat_channel).toBe('twitch_player');
+
+		// Closing the tts producer with no views disconnects after 30s
+		producer.emit('close');
+		jest.advanceTimersByTime(29999);
+		expect(client.quit).not.toHaveBeenCalled();
+		jest.advanceTimersByTime(1);
+		expect(client.part).toHaveBeenCalledWith('twitch_player');
+		expect(client.quit).toHaveBeenCalledTimes(1);
+		expect(user.chat_channel).toBeNull();
+	});
+
+	it('schedules disconnect when a tts producer is replaced by a non-tts producer', () => {
+		jest.useFakeTimers();
+		const user = track(makeUser());
+		const ttsProducer = createFakeConn('p-tts');
+		const silentProducer = createFakeConn('p-silent');
+
+		user.setProducerConnection(ttsProducer, { tts: true });
+		const client = fakeClients[0];
+		client.emitEvent('onAuthenticationSuccess');
+
+		user.setProducerConnection(silentProducer, { tts: false });
+		jest.advanceTimersByTime(30000);
+		expect(client.part).toHaveBeenCalledWith('twitch_player');
+		expect(client.quit).toHaveBeenCalledTimes(1);
+		expect(user.chat_channel).toBeNull();
+	});
 });
