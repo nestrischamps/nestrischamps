@@ -17,6 +17,7 @@ export const BOARD_COLORS = {
 	floor: '#747474',
 	height: '#747474', // BBBBBB',
 	tetris_ready: '#9F5DC3',
+	covered: '#EF4444',
 	clean_slope: '#53BAB2',
 	double_well: '#F8F81B',
 	drought: 'orange',

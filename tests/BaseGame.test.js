@@ -553,3 +553,352 @@ describe('getEfficiencyRatio', () => {
 		expect(getPercent(getEfficiencyRatio(1500 / 7))).toBe('67%');
 	});
 });
+
+describe('Board covered well state', () => {
+	function makeFieldWithWell(wellCol, bottomRow, depth, coverRows = []) {
+		const field = Array(200).fill(0);
+		for (let r = bottomRow; r > bottomRow - depth; r--) {
+			for (let c = 0; c < 10; c++) {
+				if (c !== wellCol) field[r * 10 + c] = 1;
+			}
+		}
+		if (bottomRow < 19) {
+			for (let c = 0; c < 10; c++) {
+				field[(bottomRow + 1) * 10 + c] = 1;
+			}
+		}
+		for (const r of coverRows) {
+			field[r * 10 + wellCol] = 1;
+		}
+		return field;
+	}
+
+	it('reports open 4-deep well as tetris_ready and not covered', () => {
+		const field = makeFieldWithWell(9, 19, 4);
+		for (const isPureStack of [false, true]) {
+			const board = new Board(field, { isPureStack });
+			expect(board.stats.tetris_ready).toBe(true);
+			expect(board.stats.covered).toBe(false);
+		}
+	});
+
+	it('detects a 4-deep well covered by an overhang block', () => {
+		const field = makeFieldWithWell(9, 19, 4, [15]);
+		for (const isPureStack of [false, true]) {
+			const board = new Board(field, { isPureStack });
+			expect(board.stats.tetris_ready).toBe(false);
+			expect(board.stats.covered).toBe(true);
+		}
+	});
+
+	it('detects a 5-deep covered well sitting on a filled floor row', () => {
+		const field = makeFieldWithWell(9, 18, 5, [13]);
+		for (const isPureStack of [false, true]) {
+			const board = new Board(field, { isPureStack });
+			expect(board.stats.tetris_ready).toBe(false);
+			expect(board.stats.covered).toBe(true);
+		}
+	});
+
+	it('prefers tetris_ready when an open 4-deep well sits above a covered well', () => {
+		const field = makeFieldWithWell(9, 19, 4, [15]);
+		for (let r = 11; r <= 14; r++) {
+			for (let c = 0; c < 9; c++) field[r * 10 + c] = 1;
+		}
+		for (const isPureStack of [false, true]) {
+			const board = new Board(field, { isPureStack });
+			expect(board.stats.tetris_ready).toBe(true);
+			expect(board.stats.covered).toBe(false);
+		}
+	});
+
+	it('does not flag a 3-deep covered well', () => {
+		const field = makeFieldWithWell(9, 19, 3, [16]);
+		for (const isPureStack of [false, true]) {
+			const board = new Board(field, { isPureStack });
+			expect(board.stats.tetris_ready).toBe(false);
+			expect(board.stats.covered).toBe(false);
+		}
+	});
+
+	it('does not flag 4 well rows with no floor block below', () => {
+		const field = makeFieldWithWell(9, 18, 4, [14]);
+		// Leave row 19 open in two columns so it acts as a gap rather than a 5th well row
+		field[19 * 10 + 9] = 0;
+		field[19 * 10 + 8] = 0;
+		for (const isPureStack of [false, true]) {
+			const board = new Board(field, { isPureStack });
+			expect(board.stats.tetris_ready).toBe(false);
+			expect(board.stats.covered).toBe(false);
+		}
+	});
+});
+
+describe('I-piece Tetris conversion', () => {
+	function createClassicGame() {
+		return new BaseGame({ usePieceStats: true, seekableFrames: true });
+	}
+
+	function makeFrame(ctime, level, lines, score, counts, preview, cur_piece) {
+		return {
+			gameid: 1,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			ctime,
+			level,
+			lines,
+			score,
+			preview,
+			cur_piece,
+			field: Array(200).fill(0),
+			...counts,
+		};
+	}
+
+	function stepPiece(game, state, piece, cleared = 0) {
+		state.counts[piece]++;
+		if (cleared > 0) {
+			state.lines += cleared;
+			const bases = [0, 40, 100, 300, 1200];
+			state.score += bases[cleared] * (state.level + 1);
+		}
+		state.ctime += 100;
+		game.setFrame(
+			makeFrame(
+				state.ctime,
+				state.level,
+				state.lines,
+				state.score,
+				state.counts,
+				piece,
+				piece
+			)
+		);
+		state.ctime += 16;
+		game.setFrame(
+			makeFrame(
+				state.ctime,
+				state.level,
+				state.lines,
+				state.score,
+				state.counts,
+				piece,
+				piece
+			)
+		);
+		return game.getLastFrame();
+	}
+
+	const emptyConv = {
+		tetrises: 0,
+		triples: 0,
+		doubles: 0,
+		singles: 0,
+		burns: 0,
+		stacked: 0,
+		i_pieces: 0,
+		rate: null,
+		drought_i_pieces: 0,
+		drought_tetrises: 0,
+		drought_rate: null,
+	};
+
+	it('returns empty conversion stats before game starts', () => {
+		const game = createClassicGame();
+		expect(game.getIConversion()).toEqual(emptyConv);
+		expect(BaseGame.getIConversion(null)).toEqual(emptyConv);
+	});
+
+	it('excludes the currently falling unresolved I-piece until it resolves', () => {
+		const game = createClassicGame();
+		const state = {
+			ctime: 1000,
+			level: 18,
+			lines: 0,
+			score: 0,
+			counts: { T: 0, J: 0, Z: 0, O: 0, S: 0, L: 0, I: 0 },
+		};
+		game.setFrame(makeFrame(state.ctime, 18, 0, 0, state.counts, 'I', 'T'));
+		stepPiece(game, state, 'I'); // spawned, not resolved yet
+		expect(game.getIConversion()).toEqual(emptyConv);
+
+		// Once the next piece spawns, the previous I-piece counts as stacked
+		stepPiece(game, state, 'T');
+		expect(game.getIConversion()).toEqual({
+			...emptyConv,
+			stacked: 1,
+			i_pieces: 1,
+			rate: 0,
+		});
+	});
+
+	it('counts an I-piece Tetris immediately upon clear event', () => {
+		const game = createClassicGame();
+		const state = {
+			ctime: 1000,
+			level: 18,
+			lines: 0,
+			score: 0,
+			counts: { T: 0, J: 0, Z: 0, O: 0, S: 0, L: 0, I: 0 },
+		};
+		game.setFrame(makeFrame(state.ctime, 18, 0, 0, state.counts, 'I', 'T'));
+		stepPiece(game, state, 'I');
+		// Clear attaches to lastPiece (the active I-piece)
+		state.lines += 4;
+		state.score += 1200 * 19;
+		state.ctime += 16;
+		game.setFrame(
+			makeFrame(
+				state.ctime,
+				18,
+				state.lines,
+				state.score,
+				state.counts,
+				'T',
+				'I'
+			)
+		);
+		state.ctime += 16;
+		game.setFrame(
+			makeFrame(
+				state.ctime,
+				18,
+				state.lines,
+				state.score,
+				state.counts,
+				'T',
+				'I'
+			)
+		);
+		expect(game.getIConversion()).toEqual({
+			...emptyConv,
+			tetrises: 1,
+			i_pieces: 1,
+			rate: 1,
+		});
+	});
+
+	it('tracks per-clear-type I-piece outcomes across seeking and game over', () => {
+		const game = createClassicGame();
+		const state = {
+			ctime: 1000,
+			level: 18,
+			lines: 0,
+			score: 0,
+			counts: { T: 0, J: 0, Z: 0, O: 0, S: 0, L: 0, I: 0 },
+		};
+		game.setFrame(makeFrame(state.ctime, 18, 0, 0, state.counts, 'T', 'T'));
+
+		// I #1 -> Tetris (clear arrives before next piece T)
+		stepPiece(game, state, 'I');
+		const frameDuringFallingI = game.getLastFrame();
+		expect(game.getIConversion(frameDuringFallingI).i_pieces).toBe(0);
+
+		stepPiece(game, state, 'T', 4);
+		// I #2 -> Triple
+		stepPiece(game, state, 'I');
+		stepPiece(game, state, 'Z', 3);
+		// I #3 -> Double
+		stepPiece(game, state, 'I');
+		stepPiece(game, state, 'O', 2);
+		// I #4 -> Single
+		stepPiece(game, state, 'I');
+		stepPiece(game, state, 'S', 1);
+		// I #5 -> Stacked
+		stepPiece(game, state, 'I');
+		stepPiece(game, state, 'L');
+		// I #6 -> Tetris
+		stepPiece(game, state, 'I');
+		const frameBeforeGameOver = stepPiece(game, state, 'J', 4);
+		// I #7 -> currently falling at game over
+		stepPiece(game, state, 'I');
+
+		const expectedLive = {
+			...emptyConv,
+			tetrises: 2,
+			triples: 1,
+			doubles: 1,
+			singles: 1,
+			burns: 3,
+			stacked: 1,
+			i_pieces: 6,
+			rate: 2 / 6,
+		};
+		expect(game.getIConversion(frameBeforeGameOver)).toEqual(expectedLive);
+		expect(BaseGame.getIConversion(frameBeforeGameOver)).toEqual(expectedLive);
+
+		// While game is live, active I #7 is excluded
+		expect(game.getIConversion()).toEqual(expectedLive);
+
+		// After game over, final I #7 counts as stacked
+		game.end();
+		expect(game.getIConversion()).toEqual({
+			...expectedLive,
+			stacked: 2,
+			i_pieces: 7,
+			rate: 2 / 7,
+		});
+	});
+
+	it('tracks drought-ending I-piece conversion without double-counting back-to-back Is', () => {
+		const game = createClassicGame();
+		const state = {
+			ctime: 1000,
+			level: 18,
+			lines: 0,
+			score: 0,
+			counts: { T: 0, J: 0, Z: 0, O: 0, S: 0, L: 0, I: 0 },
+		};
+		game.setFrame(makeFrame(state.ctime, 18, 0, 0, state.counts, 'T', 'T'));
+
+		// Opening drought: 13 non-I pieces (indices 0..12), then falling I (index 13)
+		for (let i = 0; i < 13; i++) {
+			stepPiece(game, state, 'T');
+		}
+		stepPiece(game, state, 'I');
+		// Unresolved falling drought-ending I is excluded
+		expect(game.getIConversion()).toEqual(emptyConv);
+
+		// Opening drought-ending I converts into a Tetris
+		stepPiece(game, state, 'T', 4);
+		expect(game.getIConversion()).toEqual({
+			...emptyConv,
+			tetrises: 1,
+			i_pieces: 1,
+			rate: 1,
+			drought_i_pieces: 1,
+			drought_tetrises: 1,
+			drought_rate: 1,
+		});
+
+		// Immediate back-to-back I does NOT count as drought-ending even though i_droughts.last is still 13
+		stepPiece(game, state, 'I');
+		stepPiece(game, state, 'O', 4);
+		expect(game.getIConversion()).toEqual({
+			...emptyConv,
+			tetrises: 2,
+			i_pieces: 2,
+			rate: 1,
+			drought_i_pieces: 1,
+			drought_tetrises: 1,
+			drought_rate: 1,
+		});
+
+		// Second drought: 13 non-I pieces, ending in a double burn
+		for (let i = 0; i < 13; i++) {
+			stepPiece(game, state, 'L');
+		}
+		stepPiece(game, state, 'I');
+		stepPiece(game, state, 'J', 2);
+		expect(game.getIConversion()).toEqual({
+			...emptyConv,
+			tetrises: 2,
+			doubles: 1,
+			burns: 1,
+			i_pieces: 3,
+			rate: 2 / 3,
+			drought_i_pieces: 2,
+			drought_tetrises: 1,
+			drought_rate: 0.5,
+		});
+	});
+});

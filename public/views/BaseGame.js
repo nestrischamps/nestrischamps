@@ -36,6 +36,22 @@ const CLEAR_DIFFS = [
 const CLEAR_TYPES = [1, 2, 3, 4];
 const POINT_TYPES = [...CLEAR_TYPES, 'drops'];
 
+function createEmptyIConversion() {
+	return {
+		tetrises: 0,
+		triples: 0,
+		doubles: 0,
+		singles: 0,
+		burns: 0,
+		stacked: 0,
+		i_pieces: 0,
+		rate: null,
+		drought_i_pieces: 0,
+		drought_tetrises: 0,
+		drought_rate: null,
+	};
+}
+
 function get(obj, path) {
 	try {
 		return path.split('.').reduce((acc, prop) => acc[prop], obj);
@@ -1117,5 +1133,74 @@ export default class BaseGame {
 			: this.data.running_stats.efficiency;
 
 		return getEfficiencyRatio(eff);
+	}
+
+	getIConversion(frame = null) {
+		if (!this.data) {
+			return createEmptyIConversion();
+		}
+
+		const targetFrame = frame || this.getLastFrame();
+		const isGameOver = this.over && (!frame || frame === peek(this.frames));
+
+		return BaseGame.getIConversion(targetFrame, { isGameOver });
+	}
+
+	static getIConversion(frame, { isGameOver = false } = {}) {
+		if (!frame) {
+			return createEmptyIConversion();
+		}
+
+		const lastPiece = peek(frame.pieces || []);
+		const iData = lastPiece?.pieces?.I;
+		const totalI = iData?.count ?? 0;
+		const fallingI =
+			!isGameOver && lastPiece?.piece === 'I' && !lastPiece.clear;
+		const placedI = Math.max(0, totalI - (fallingI ? 1 : 0));
+
+		const lastClear = peek(frame.clears || []);
+		const tetrises = lastClear?.clears?.[4]?.count ?? 0;
+
+		let singles = 0;
+		let doubles = 0;
+		let triples = 0;
+		let drought_i_pieces = 0;
+		let drought_tetrises = 0;
+		let prevIIdx = -1;
+
+		const resolvedI = iData?.indexes ? iData.indexes.slice(0, placedI) : [];
+		for (let i = 0; i < resolvedI.length; i++) {
+			const evt = resolvedI[i];
+			const cleared = evt.clear?.cleared || 0;
+			if (cleared === 1) singles++;
+			else if (cleared === 2) doubles++;
+			else if (cleared === 3) triples++;
+
+			if (evt.index - prevIIdx - 1 >= DROUGHT_PANIC_THRESHOLD) {
+				drought_i_pieces++;
+				if (cleared === 4) drought_tetrises++;
+			}
+			prevIIdx = evt.index;
+		}
+
+		const burns = singles + doubles + triples;
+		const stacked = Math.max(0, placedI - tetrises - burns);
+		const rate = placedI > 0 ? Math.min(1, tetrises / placedI) : null;
+		const drought_rate =
+			drought_i_pieces > 0 ? drought_tetrises / drought_i_pieces : null;
+
+		return {
+			tetrises,
+			triples,
+			doubles,
+			singles,
+			burns,
+			stacked,
+			i_pieces: placedI,
+			rate,
+			drought_i_pieces,
+			drought_tetrises,
+			drought_rate,
+		};
 	}
 }
