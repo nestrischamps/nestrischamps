@@ -33,13 +33,19 @@ class PrivateRoom extends Room {
 	}
 
 	removeView(connection) {
-		super.removeView(connection);
+		const removed = super.removeView(connection);
 
 		if (connection.id === this.last_view_peer_id) {
 			this.last_view_peer_id = null;
 			this.last_view_meta = null;
 			this.owner.makePlayer();
 		}
+
+		if (removed && !this.hasViews()) {
+			this.owner.onPrivateRoomEmpty?.();
+		}
+
+		return removed;
 	}
 }
 

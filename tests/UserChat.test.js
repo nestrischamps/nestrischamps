@@ -1,6 +1,7 @@
 import EventEmitter from 'node:events';
 import { jest } from '@jest/globals';
 import User from '../domains/User.js';
+import twitchChat, { normalizeChatColor } from '../modules/TwitchChat.js';
 import config from '../modules/config.js';
 
 function createFakeConn(id) {
@@ -20,18 +21,21 @@ function createFakeConn(id) {
 	return conn;
 }
 
-function createFakeChatClient(channel) {
+function createFakeChatClient(channelsFn) {
 	const emitter = new EventEmitter();
 	const client = {
-		channel,
+		channelsFn,
 		connect: jest.fn(),
 		quit: jest.fn(),
+		join: jest.fn(() => Promise.resolve()),
+		part: jest.fn(),
 		emitEvent(name, ...args) {
 			emitter.emit(name, ...args);
 		},
 	};
 	for (const evt of [
 		'onConnect',
+		'onAuthenticationSuccess',
 		'onDisconnect',
 		'onJoinFailure',
 		'onMessage',
@@ -61,105 +65,153 @@ function makeUser(overrides = {}) {
 	});
 }
 
-describe('User anonymous Twitch chat', () => {
+describe('normalizeChatColor', () => {
+	function luminance(hex) {
+		const r = parseInt(hex.slice(1, 3), 16) / 255;
+		const g = parseInt(hex.slice(3, 5), 16) / 255;
+		const b = parseInt(hex.slice(5, 7), 16) / 255;
+		const lin = c =>
+			c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+		return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+	}
+
+	it('lifts dark Twitch colors to a readable luminance on dark overlays', () => {
+		for (const dark of ['#000000', '#0000FF', '#111111', '#003300']) {
+			const result = normalizeChatColor(dark);
+			expect(result).toMatch(/^#[0-9a-f]{6}$/i);
+			expect(luminance(result)).toBeGreaterThanOrEqual(0.22);
+		}
+	});
+
+	it('preserves bright colors and returns null for invalid or missing values', () => {
+		expect(normalizeChatColor('#38bdf8')).toBe('#38bdf8');
+		expect(normalizeChatColor('#ff4500')).toBe('#ff4500');
+		expect(normalizeChatColor('#ffd43b')).toBe('#ffd43b');
+		expect(normalizeChatColor(undefined)).toBeNull();
+		expect(normalizeChatColor('not-a-color')).toBeNull();
+	});
+});
+
+describe('Shared anonymous TwitchChat', () => {
 	let prevEnabled;
+	let fakeClients;
+	let origCreate;
 	const createdUsers = [];
 
 	beforeEach(() => {
 		prevEnabled = config.get('auth.twitch.chat_enabled');
 		config.set('auth.twitch.chat_enabled', true);
+		fakeClients = [];
+		origCreate = twitchChat._createChatClient;
+		twitchChat._createChatClient = jest.fn(channelsFn => {
+			const client = createFakeChatClient(channelsFn);
+			fakeClients.push(client);
+			return client;
+		});
 		jest.spyOn(console, 'log').mockImplementation(() => {});
 		jest.spyOn(console, 'warn').mockImplementation(() => {});
 	});
 
 	afterEach(() => {
 		while (createdUsers.length) {
-			const user = createdUsers.pop();
-			user._onExpired();
+			createdUsers.pop()._onExpired();
 		}
+		twitchChat.disconnect();
+		twitchChat.channels.clear();
+		twitchChat._createChatClient = origCreate;
 		config.set('auth.twitch.chat_enabled', prevEnabled);
+		jest.useRealTimers();
 		jest.restoreAllMocks();
 	});
 
 	function track(user) {
 		createdUsers.push(user);
-		const clients = [];
-		user._createChatClient = jest.fn(channel => {
-			const client = createFakeChatClient(channel);
-			clients.push(client);
-			return client;
-		});
-		return { user, clients };
+		return user;
 	}
 
 	it('does not connect when chat is disabled, twitch_login is missing, or no 1p view is present', () => {
 		config.set('auth.twitch.chat_enabled', false);
-		const disabled = track(makeUser());
-		disabled.user.getPrivateRoom().addView(createFakeConn('v1'));
-		expect(disabled.user._createChatClient).not.toHaveBeenCalled();
+		track(makeUser()).getPrivateRoom().addView(createFakeConn('v1'));
+		expect(twitchChat._createChatClient).not.toHaveBeenCalled();
 
 		config.set('auth.twitch.chat_enabled', true);
-		const unlinked = track(makeUser({ twitch_login: null }));
-		unlinked.user.getPrivateRoom().addView(createFakeConn('v2'));
-		expect(unlinked.user._createChatClient).not.toHaveBeenCalled();
+		track(makeUser({ id: 43, login: 'u2', secret: 's2', twitch_login: null }))
+			.getPrivateRoom()
+			.addView(createFakeConn('v2'));
+		expect(twitchChat._createChatClient).not.toHaveBeenCalled();
 
-		const producerOnly = track(makeUser());
-		producerOnly.user.addConnection(createFakeConn('p1'));
-		expect(producerOnly.user._createChatClient).not.toHaveBeenCalled();
+		track(makeUser({ id: 44, login: 'u3', secret: 's3' })).addConnection(
+			createFakeConn('p1')
+		);
+		expect(twitchChat._createChatClient).not.toHaveBeenCalled();
 	});
 
-	it('connects anonymously when a private room view joins and routes chat only to private room views', () => {
-		const { user, clients } = track(makeUser());
-		const producerConn = createFakeConn('producer');
+	it('shares one ChatClient across users, routes per channel, and parts/quits cleanly', () => {
+		const u1 = track(makeUser({ id: 1, twitch_login: 'chan_one' }));
+		const u2 = track(
+			makeUser({
+				id: 2,
+				login: 'ntc_two',
+				secret: 'sec-2',
+				display_name: 'Two',
+				twitch_login: 'chan_two',
+			})
+		);
+		const producer1 = createFakeConn('p1');
+		const view1 = createFakeConn('v1');
+		const view2 = createFakeConn('v2');
+
+		u1.addConnection(producer1);
+		u1.getPrivateRoom().addView(view1);
+		expect(twitchChat._createChatClient).toHaveBeenCalledTimes(1);
+		const client = fakeClients[0];
+		expect(client.connect).toHaveBeenCalledTimes(1);
+		expect(client.channelsFn()).toEqual(['chan_one']);
+
+		client.emitEvent('onAuthenticationSuccess');
+
+		u2.getPrivateRoom().addView(view2);
+		expect(twitchChat._createChatClient).toHaveBeenCalledTimes(1);
+		expect(client.join).toHaveBeenCalledWith('chan_two');
+
+		view1.sent.length = 0;
+		view2.sent.length = 0;
+		producer1.sent.length = 0;
+
+		client.emitEvent('onMessage', '#chan_one', 'alice', 'GG!', {
+			id: 'msg-1',
+			userInfo: { displayName: 'AliceTV', color: '#0000FF' },
+		});
+		expect(view1.sent).toHaveLength(1);
+		expect(view1.sent[0][0]).toBe('message');
+		expect(view1.sent[0][1].display_name).toBe('AliceTV');
+		expect(view1.sent[0][1].color).not.toBe('#0000FF');
+		expect(view2.sent).toHaveLength(0);
+		expect(producer1.sent).toHaveLength(0);
+
+		u1._onExpired();
+		expect(client.part).toHaveBeenCalledWith('chan_one');
+		expect(client.quit).not.toHaveBeenCalled();
+
+		u2._onExpired();
+		expect(client.part).toHaveBeenCalledWith('chan_two');
+		expect(client.quit).toHaveBeenCalledTimes(1);
+	});
+
+	it('forwards actions, subs, resubs, anonymous community subs, raids, spam filter, and moderation events', () => {
+		const user = track(makeUser());
 		const viewConn = createFakeConn('view');
-		user.addConnection(producerConn);
 		user.getPrivateRoom().addView(viewConn);
-
-		expect(user._createChatClient).toHaveBeenCalledTimes(1);
-		expect(user._createChatClient).toHaveBeenCalledWith('twitch_player');
-		expect(clients[0].connect).toHaveBeenCalledTimes(1);
-
 		viewConn.sent.length = 0;
-		producerConn.sent.length = 0;
 
-		// Spam is ignored
-		clients[0].emitEvent(
+		const client = fakeClients[0];
+		client.emitEvent(
 			'onMessage',
 			'#twitch_player',
 			'bot',
 			'visit bigfollows.com today',
 			{ id: 'spam-1', userInfo: { displayName: 'Bot', color: '#00ff00' } }
 		);
-		expect(viewConn.sent).toHaveLength(0);
-
-		// Normal message preserves id, displayName, color, and does not reach producerConn
-		clients[0].emitEvent('onMessage', '#twitch_player', 'alice', 'GG!', {
-			id: 'msg-1',
-			userInfo: { displayName: 'AliceTV', color: '#38bdf8' },
-		});
-		expect(viewConn.sent).toEqual([
-			[
-				'message',
-				{
-					id: 'msg-1',
-					user: 'alice',
-					username: 'alice',
-					display_name: 'AliceTV',
-					color: '#38bdf8',
-					message: 'GG!',
-				},
-			],
-		]);
-		expect(producerConn.sent).toHaveLength(0);
-	});
-
-	it('forwards actions, subs, resubs, community subs, raids, and moderation events', () => {
-		const { user, clients } = track(makeUser());
-		const viewConn = createFakeConn('view');
-		user.getPrivateRoom().addView(viewConn);
-		viewConn.sent.length = 0;
-
-		const client = clients[0];
 		client.emitEvent('onAction', '#twitch_player', 'bob', 'waves', {
 			id: 'act-1',
 			userInfo: { displayName: 'Bob', color: '#f472b6' },
@@ -169,10 +221,14 @@ describe('User anonymous Twitch chat', () => {
 		});
 		client.emitEvent('onResub', '#twitch_player', 'dana', {
 			displayName: 'Dana',
-			months: 6,
+			months: 1,
 		});
-		client.emitEvent('onCommunitySub', '#twitch_player', 'eve', {
-			gifterDisplayName: 'Eve',
+		client.emitEvent('onCommunitySub', '#twitch_player', 'ananonymousgifter', {
+			gifterDisplayName: undefined,
+			count: 1,
+		});
+		client.emitEvent('onCommunitySub', '#twitch_player', 'ananonymousgifter', {
+			gifterDisplayName: undefined,
 			count: 5,
 		});
 		client.emitEvent('onRaid', '#twitch_player', 'raider', {
@@ -212,7 +268,7 @@ describe('User anonymous Twitch chat', () => {
 					user: 'twitch_player',
 					username: 'twitch_player',
 					display_name: 'NTC Player',
-					message: 'Thanks to Dana for resubscribing (6 months)!',
+					message: 'Thanks to Dana for resubscribing (1 month)!',
 				},
 			],
 			[
@@ -221,7 +277,16 @@ describe('User anonymous Twitch chat', () => {
 					user: 'twitch_player',
 					username: 'twitch_player',
 					display_name: 'NTC Player',
-					message: 'Eve gifted 5 subs to the community!',
+					message: 'An anonymous gifter gifted 1 sub to the community!',
+				},
+			],
+			[
+				'message',
+				{
+					user: 'twitch_player',
+					username: 'twitch_player',
+					display_name: 'NTC Player',
+					message: 'An anonymous gifter gifted 5 subs to the community!',
 				},
 			],
 			[
@@ -241,13 +306,40 @@ describe('User anonymous Twitch chat', () => {
 		]);
 	});
 
-	it('reconnects on Twitch login rename, disconnects on unlink, and quits on expiry', () => {
-		const { user, clients } = track(makeUser());
+	it('disconnects after a 30s grace period when all 1p views close, and cancels on reconnect', () => {
+		jest.useFakeTimers();
+		const user = track(makeUser());
+		const view1 = createFakeConn('v1');
+		user.getPrivateRoom().addView(view1);
+		const client = fakeClients[0];
+		client.emitEvent('onAuthenticationSuccess');
+
+		// Closing and reopening within 30s does not flap the connection
+		view1.emit('close');
+		jest.advanceTimersByTime(15000);
+		expect(client.quit).not.toHaveBeenCalled();
+
+		const view2 = createFakeConn('v2');
+		user.getPrivateRoom().addView(view2);
+		jest.advanceTimersByTime(30000);
+		expect(client.quit).not.toHaveBeenCalled();
+		expect(user.chat_channel).toBe('twitch_player');
+
+		// Staying empty for 30s unsubscribes and disconnects
+		view2.emit('close');
+		jest.advanceTimersByTime(30000);
+		expect(client.part).toHaveBeenCalledWith('twitch_player');
+		expect(client.quit).toHaveBeenCalledTimes(1);
+		expect(user.chat_channel).toBeNull();
+	});
+
+	it('reconnects on Twitch login rename, disconnects on unlink, and clears timers on expiry', () => {
+		const user = track(makeUser());
 		const viewConn = createFakeConn('view');
 		user.getPrivateRoom().addView(viewConn);
-		expect(clients).toHaveLength(1);
+		const firstClient = fakeClients[0];
+		firstClient.emitEvent('onAuthenticationSuccess');
 
-		// Rename reconnects to new channel
 		user.updateUserFields({
 			id: 42,
 			login: 'ntc_player',
@@ -255,12 +347,11 @@ describe('User anonymous Twitch chat', () => {
 			display_name: 'NTC Player',
 			twitch_login: 'renamed_player',
 		});
-		expect(clients[0].quit).toHaveBeenCalledTimes(1);
-		expect(clients).toHaveLength(2);
-		expect(clients[1].channel).toBe('renamed_player');
-		expect(clients[1].connect).toHaveBeenCalledTimes(1);
+		expect(firstClient.quit).toHaveBeenCalledTimes(1);
+		expect(user.chat_channel).toBe('renamed_player');
+		expect(fakeClients).toHaveLength(2);
+		expect(fakeClients[1].channelsFn()).toEqual(['renamed_player']);
 
-		// Unlink disconnects cleanly without reconnecting
 		user.updateUserFields({
 			id: 42,
 			login: 'ntc_player',
@@ -268,11 +359,9 @@ describe('User anonymous Twitch chat', () => {
 			display_name: 'NTC Player',
 			twitch_login: null,
 		});
-		expect(clients[1].quit).toHaveBeenCalledTimes(1);
-		expect(user.chat_client).toBeNull();
-		expect(clients).toHaveLength(2);
+		expect(fakeClients[1].quit).toHaveBeenCalledTimes(1);
+		expect(user.chat_channel).toBeNull();
 
-		// Re-link reconnects because the private room view is still present
 		user.updateUserFields({
 			id: 42,
 			login: 'ntc_player',
@@ -280,12 +369,13 @@ describe('User anonymous Twitch chat', () => {
 			display_name: 'NTC Player',
 			twitch_login: 'twitch_player',
 		});
-		expect(clients).toHaveLength(3);
-		expect(clients[2].channel).toBe('twitch_player');
+		expect(fakeClients).toHaveLength(3);
+		expect(user.chat_channel).toBe('twitch_player');
 
-		// Expiry quits the active client
 		user._onExpired();
-		expect(clients[2].quit).toHaveBeenCalledTimes(1);
-		expect(user.chat_client).toBeNull();
+		expect(fakeClients[2].quit).toHaveBeenCalledTimes(1);
+		expect(user.chat_channel).toBeNull();
+		expect(user.destroy_to).toBeUndefined();
+		expect(user.leave_room_to).toBeUndefined();
 	});
 });
