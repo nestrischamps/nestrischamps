@@ -18,6 +18,7 @@ import {
 } from '/views/constants.js';
 import addStackRabbitRecommendation from '/views/addStackRabbitRecommendation.js';
 import {
+	DEFAULT_RATE_MOVE_PROFILE,
 	getSharedStackRabbit,
 	isValidInputSpeed,
 	isValidAggressionLevel,
@@ -207,7 +208,9 @@ const DEFAULT_OPTIONS = {
 	})(),
 	srabbit_rate_playout_length: (() => {
 		const value = QueryString.get('srabbit_playout_length');
-		return /^[123]$/.test(value) ? parseInt(value, 10) : 1;
+		return /^[1-5]$/.test(value)
+			? parseInt(value, 10)
+			: DEFAULT_RATE_MOVE_PROFILE.playoutLength;
 	})(),
 	srabbit_aggression: (() => {
 		const value = QueryString.get('srabbit_aggression');
@@ -1497,16 +1500,22 @@ export default class Player extends EventTarget {
 					const game = this.game;
 					const pieceIndex = prior_piece_evt.index;
 					const prior_frame = prior_piece_evt.frame;
+					const nextPiece =
+						prior_frame.raw.preview === null ? null : piece_evt.piece;
 					const moveParams = buildMoveParams({
 						level: prior_frame.raw.level,
 						lines: prior_frame.raw.lines,
 						currentPiece: prior_piece_evt.piece,
-						nextPiece:
-							prior_frame.raw.preview === null ? null : piece_evt.piece,
+						nextPiece,
 						field: prior_piece_evt.field,
 						secondField: piece_evt.field,
 						inputSpeed: this.options.srabbit_input_speed,
 						playoutLength: this.options.srabbit_rate_playout_length,
+						playoutCount: DEFAULT_RATE_MOVE_PROFILE.playoutCount,
+						pruningBreadth: DEFAULT_RATE_MOVE_PROFILE.pruningBreadth,
+						skipNnb: nextPiece !== null,
+						playerSiblingBreadth:
+							DEFAULT_RATE_MOVE_PROFILE.playerSiblingBreadth,
 						aggressionLevel: this.options.srabbit_aggression,
 						dasCharge: prior_piece_evt.das?.cur,
 					});

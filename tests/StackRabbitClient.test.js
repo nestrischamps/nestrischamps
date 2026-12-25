@@ -1,5 +1,6 @@
 import StackRabbit, {
 	DEFAULT_POOL_SIZE,
+	DEFAULT_RATE_MOVE_PROFILE,
 	STACKRABBIT_INPUT_TIMELINES,
 	StackRabbitPool,
 	buildMoveParams,
@@ -91,6 +92,38 @@ describe('StackRabbit client helpers', () => {
 			aggressionLevel: 'aggro',
 			inputFrameTimeline: STACKRABBIT_INPUT_TIMELINES[6],
 			dasCharge: 14,
+		});
+	});
+
+	it('defines the default rateMove profile and forwards optional tuning fields', () => {
+		expect(DEFAULT_RATE_MOVE_PROFILE).toEqual({
+			playoutLength: 5,
+			playoutCount: 200,
+			pruningBreadth: 6,
+			playerSiblingBreadth: 6,
+		});
+
+		const field = Array(200).fill(0);
+		const secondField = Array(200).fill(0);
+		secondField[199] = 1;
+
+		const params = buildMoveParams({
+			level: 18,
+			lines: 0,
+			currentPiece: 'T',
+			nextPiece: 'I',
+			field,
+			secondField,
+			...DEFAULT_RATE_MOVE_PROFILE,
+			skipNnb: true,
+		});
+
+		expect(params).toMatchObject({
+			playoutLength: 5,
+			playoutCount: 200,
+			pruningBreadth: 6,
+			skipNnb: true,
+			playerSiblingBreadth: 6,
 		});
 	});
 });

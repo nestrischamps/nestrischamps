@@ -4,6 +4,7 @@ import BinaryFrame from '/js/BinaryFrame.js';
 import { MemoryFrameProjector } from '/js/MemoryFrame.js';
 import { peek } from '/views/utils.js';
 import StackRabbit, {
+	DEFAULT_RATE_MOVE_PROFILE,
 	isValidInputSpeed,
 	isValidAggressionLevel,
 	buildMoveParams,
@@ -32,6 +33,12 @@ const autoplay = QueryString.get('autoplay') != '0',
 	srabbit_playout_length = (() => {
 		const value = QueryString.get('srabbit_playout_length');
 		return /^[123]$/.test(value) ? parseInt(value, 10) : 2;
+	})(),
+	srabbit_rate_playout_length = (() => {
+		const value = QueryString.get('srabbit_playout_length');
+		return /^[1-5]$/.test(value)
+			? parseInt(value, 10)
+			: DEFAULT_RATE_MOVE_PROFILE.playoutLength;
 	})(),
 	srabbit_aggression = (() => {
 		const value = QueryString.get('srabbit_aggression');
@@ -440,15 +447,20 @@ async function askStackRabbit(piece_evt, game, prior_piece_evt = null) {
 		prior_piece_evt.frame
 	) {
 		const prior_frame = prior_piece_evt.frame;
+		const nextPiece = prior_frame.raw.preview === null ? null : piece_evt.piece;
 		const moveParams = buildMoveParams({
 			level: prior_frame.raw.level,
 			lines: prior_frame.raw.lines,
 			currentPiece: prior_piece_evt.piece,
-			nextPiece: prior_frame.raw.preview === null ? null : piece_evt.piece,
+			nextPiece,
 			field: prior_piece_evt.field,
 			secondField: piece_evt.field,
 			inputSpeed: srabbit_input_speed,
-			playoutLength: srabbit_playout_length,
+			playoutLength: srabbit_rate_playout_length,
+			playoutCount: DEFAULT_RATE_MOVE_PROFILE.playoutCount,
+			pruningBreadth: DEFAULT_RATE_MOVE_PROFILE.pruningBreadth,
+			skipNnb: nextPiece !== null,
+			playerSiblingBreadth: DEFAULT_RATE_MOVE_PROFILE.playerSiblingBreadth,
 			aggressionLevel: srabbit_aggression,
 			dasCharge: prior_piece_evt.das?.cur,
 		});
