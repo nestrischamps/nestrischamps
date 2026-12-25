@@ -3130,7 +3130,7 @@
 			resetUI();
 
 			// Connect live unless running in replay mode
-			if (!manageReplay(showFrame)) {
+			if (!manageReplay(showFrame, { defaultSrabbitRate: true })) {
 				const connection = new Connection(null, view_meta);
 				let peer = null;
 

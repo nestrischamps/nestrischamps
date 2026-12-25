@@ -25,7 +25,7 @@ const autoplay = QueryString.get('autoplay') != '0',
 		return /^[1-9]\d+$/.test(value) ? parseInt(value, 10) : 0;
 	})(),
 	useStackRabbit = QueryString.get('srabbit') !== '0',
-	srabbit_rate = useStackRabbit && QueryString.get('srabbit_rate') === '1',
+	srabbit_rate_param = QueryString.get('srabbit_rate'),
 	srabbit_input_speed = (() => {
 		const value = QueryString.get('srabbit_input_speed');
 		return isValidInputSpeed(value) ? value : '12';
@@ -60,6 +60,7 @@ let playing = false,
 	start_time,
 	showFrame,
 	play_timeout,
+	srabbit_rate = false,
 	stackRabbit = null;
 
 export async function getReplayGame(gameid) {
@@ -124,8 +125,13 @@ async function loadStackRabbitWorker() {
 	await stackRabbit.ready;
 }
 
-async function startReplay(_showFrame) {
+async function startReplay(_showFrame, { defaultSrabbitRate = false } = {}) {
 	showFrame = _showFrame;
+	srabbit_rate =
+		useStackRabbit &&
+		(srabbit_rate_param === null
+			? Boolean(defaultSrabbitRate)
+			: srabbit_rate_param === '1');
 
 	const gameids = urlRegexMatch[2].split('-');
 	const tasks = gameids.map(getReplayGame);
