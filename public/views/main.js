@@ -148,6 +148,14 @@ function getUserColor(username) {
 	return user_colors[username];
 }
 
+let chatFontScrollPending = false;
+
+function scrollChatToBottom() {
+	if (!dom.chat.element) return;
+	dom.chat.element.scrollTop =
+		dom.chat.element.scrollHeight - dom.chat.element.clientHeight;
+}
+
 function onMessage(entry) {
 	if (!dom.chat.element) return;
 
@@ -178,8 +186,19 @@ function onMessage(entry) {
 		dom.chat.element.firstElementChild.remove();
 	}
 
-	dom.chat.element.scrollTop =
-		dom.chat.element.scrollHeight - dom.chat.element.clientHeight;
+	scrollChatToBottom();
+
+	if (
+		!chatFontScrollPending &&
+		document.fonts &&
+		document.fonts.status !== 'loaded'
+	) {
+		chatFontScrollPending = true;
+		document.fonts.ready.then(() => {
+			chatFontScrollPending = false;
+			scrollChatToBottom();
+		});
+	}
 }
 
 function removeMessage(messageId) {
