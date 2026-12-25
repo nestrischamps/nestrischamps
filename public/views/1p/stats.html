@@ -2399,33 +2399,31 @@
 
 				clearCanvas(boardCtx);
 				const drawStart = Math.max(0, pieces.length - MAX_PIECES);
-				drawVerticalGuides(boardCtx, pieces.length, drawStart, PIECE_PITCH, 28);
+				const toDraw = pieces.slice(drawStart);
 
-				// Horizontal reference lines (height 16 danger, height 10 mid)
-				drawDashedHLine(boardCtx, 4 * BOARD_ROW_H, 'rgba(239, 68, 68, 0.25)');
-				drawDashedHLine(boardCtx, 10 * BOARD_ROW_H, '#19202f');
+				// Draw full height columns first, then cut 19 row delimiters with clearRect
+				boardCtx.fillStyle = '#838ea4';
+				for (let i = 0; i < toDraw.length; i++) {
+					const topIdx = Math.max(0, Math.min(20, toDraw[i].board.top_idx));
+					if (topIdx >= 20) continue;
+					boardCtx.fillRect(
+						i * PIECE_PITCH,
+						topIdx * BOARD_ROW_H,
+						2,
+						(20 - topIdx) * BOARD_ROW_H - 1
+					);
+				}
+				for (let row = 1; row < 20; row++) {
+					boardCtx.clearRect(0, row * BOARD_ROW_H - 1, PIECE_PLOT_W, 1);
+				}
 
 				// Floor divider
 				boardCtx.fillStyle = '#334155';
 				boardCtx.fillRect(0, BOARD_FLOOR_Y, PIECE_PLOT_W, 1);
 
-				// Faint ribbon lane backgrounds
-				boardCtx.fillStyle = 'rgba(255, 255, 255, 0.025)';
-				for (const ry of STATE_RIBBON_YS) {
-					boardCtx.fillRect(0, ry, PIECE_PLOT_W, STATE_RIBBON_H);
-				}
-
-				const toDraw = pieces.slice(drawStart);
 				for (let i = 0; i < toDraw.length; i++) {
 					const piece = toDraw[i];
 					const x = i * PIECE_PITCH;
-					const topIdx = Math.max(0, Math.min(20, piece.board.top_idx));
-
-					// Height bar blocks (2px wide at slot * 3)
-					boardCtx.fillStyle = '#838ea4';
-					for (let yIdx = 20; yIdx-- > topIdx;) {
-						boardCtx.fillRect(x, yIdx * BOARD_ROW_H, 2, BOARD_ROW_H - 1);
-					}
 
 					// Vivid 1px vertical clear line
 					if (piece.clear && piece.clear.cleared) {
@@ -2473,6 +2471,18 @@
 						);
 					}
 				}
+
+				// Paint guides and ribbon lanes behind bars so row cutouts leave them intact
+				boardCtx.save();
+				boardCtx.globalCompositeOperation = 'destination-over';
+				drawVerticalGuides(boardCtx, pieces.length, drawStart, PIECE_PITCH, 28);
+				drawDashedHLine(boardCtx, 4 * BOARD_ROW_H, 'rgba(239, 68, 68, 0.25)');
+				drawDashedHLine(boardCtx, 10 * BOARD_ROW_H, '#19202f');
+				boardCtx.fillStyle = 'rgba(255, 255, 255, 0.025)';
+				for (const ry of STATE_RIBBON_YS) {
+					boardCtx.fillRect(0, ry, PIECE_PLOT_W, STATE_RIBBON_H);
+				}
+				boardCtx.restore();
 			}
 
 			// Middle Column: I-Drought gauges

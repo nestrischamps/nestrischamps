@@ -663,7 +663,30 @@ function renderDasNBoardStats(frame) {
 			dom.board_stats.ctx.canvas.width / (pixel_size + 1)
 		),
 		to_draw = frame.pieces.slice(-1 * max_pixels),
-		board_state_v_separator = 20 * (BOARD_HEIGHT_BLOCK_HEIGHT + 1);
+		step_y = BOARD_HEIGHT_BLOCK_HEIGHT + 1,
+		board_state_v_separator = 20 * step_y;
+
+	// Draw full height columns first, then cut 19 row delimiters with clearRect
+	dom.board_stats.ctx.fillStyle = BOARD_COLORS.height;
+	for (let idx = 0; idx < to_draw.length; idx++) {
+		const top_idx = to_draw[idx].board.top_idx;
+		if (top_idx >= 20) continue;
+		dom.board_stats.ctx.fillRect(
+			idx * (pixel_size + 1),
+			top_idx * step_y,
+			pixel_size,
+			(20 - top_idx) * step_y - 1
+		);
+	}
+	for (let row = 1; row < 20; row++) {
+		dom.board_stats.ctx.clearRect(
+			0,
+			row * step_y - 1,
+			dom.board_stats.ctx.canvas.width,
+			1
+		);
+	}
+
 	dom.board_stats.ctx.fillStyle = BOARD_COLORS.floor;
 	dom.board_stats.ctx.fillRect(
 		0,
@@ -711,17 +734,6 @@ function renderDasNBoardStats(frame) {
 				0,
 				1,
 				board_state_v_separator
-			);
-		}
-
-		dom.board_stats.ctx.fillStyle = BOARD_COLORS.height;
-
-		for (let yidx = 20; yidx-- > board_stats.top_idx;) {
-			dom.board_stats.ctx.fillRect(
-				idx * (pixel_size + 1),
-				yidx * (BOARD_HEIGHT_BLOCK_HEIGHT + 1),
-				pixel_size,
-				BOARD_HEIGHT_BLOCK_HEIGHT
 			);
 		}
 
