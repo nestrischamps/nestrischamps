@@ -254,6 +254,27 @@
 				flex-direction: column;
 			}
 
+			/* Without DAS panel (118px + 8px gap = 126px), grow TRT, EFF, and Accuracy by 42px each */
+			#stream_bg.no-das #das_panel {
+				display: none;
+			}
+
+			#stream_bg.no-das #clear_timeline {
+				height: 327px;
+			}
+
+			#stream_bg.no-das .clear-track {
+				height: 162px;
+			}
+
+			#stream_bg.no-das #eval_panel {
+				height: 307px;
+			}
+
+			#stream_bg.no-das #accuracy_track {
+				height: 188px;
+			}
+
 			#piece_stats {
 				height: 176px;
 				padding-top: 6px;
@@ -1462,7 +1483,7 @@
 								width="944"
 								height="108"
 							></canvas>
-							<div class="y-axis">
+							<div class="y-axis" id="acc_axis">
 								<span class="tick" style="top: 6px">100%</span>
 								<span class="tick" style="top: 30px">75%</span>
 								<span class="tick" style="top: 54px">50%</span>
@@ -1749,6 +1770,13 @@
 
 			const MAX_CHAT_MESSAGES = 200;
 
+			const DAS_PARAM = QueryString.get('das');
+			const DAS_MODE =
+				DAS_PARAM === '0' ? 'off' : DAS_PARAM === '1' ? 'on' : 'auto';
+			const PCT_CANVAS_H_WITH_DAS = 108;
+			const PCT_CANVAS_H_NO_DAS = 150;
+			const PCT_AXIS_LEVELS = [1, 0.75, 0.5, 0.25, 0];
+
 			if (QueryString.get('bg') === '0') {
 				document.getElementById('stream_bg').style.backgroundColor =
 					'transparent';
@@ -1756,6 +1784,9 @@
 
 			// DOM refs
 			const streamBg = document.getElementById('stream_bg');
+			const trtAxisEl = document.getElementById('trt_axis');
+			const effAxisEl = document.getElementById('eff_axis');
+			const accAxisEl = document.getElementById('acc_axis');
 			const trtValueEl = document.getElementById('trt_value');
 			const effValueEl = document.getElementById('eff_value');
 			const effRawEl = document.getElementById('eff_raw');
@@ -1941,19 +1972,81 @@
 
 			const HINT_FONT =
 				'600 10px ' + getComputedStyle(document.body).fontFamily;
-			const accGrad = accCtx.createLinearGradient(
-				0,
-				ACC_PAD_Y,
-				0,
-				accCtx.canvas.height - ACC_PAD_Y
-			);
-			accGrad.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
-			accGrad.addColorStop(1, 'rgba(56, 189, 248, 0.01)');
+			let accGrad;
+			let dasVisible = DAS_MODE === 'on';
+
+			function updateAccGrad() {
+				accGrad = accCtx.createLinearGradient(
+					0,
+					ACC_PAD_Y,
+					0,
+					accCtx.canvas.height - ACC_PAD_Y
+				);
+				accGrad.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
+				accGrad.addColorStop(1, 'rgba(56, 189, 248, 0.01)');
+			}
+
+			function updatePctAxisTicks(axisEl, canvasH, padY) {
+				const plotH = canvasH - padY * 2;
+				const ticks = axisEl.querySelectorAll('.tick');
+				PCT_AXIS_LEVELS.forEach((level, idx) => {
+					if (!ticks[idx]) return;
+					ticks[idx].style.top = `${Math.round(padY + (1 - level) * plotH)}px`;
+				});
+			}
+
+			function frameHasDasData(frame) {
+				if (!frame) return false;
+				if (frame.raw?.instant_das != null && frame.raw.instant_das >= 0) {
+					return true;
+				}
+				const lastPiece = peek(frame.pieces || []);
+				return Boolean(
+					lastPiece &&
+					(lastPiece.das.cur >= 0 ||
+						lastPiece.das.great + lastPiece.das.ok + lastPiece.das.bad > 0)
+				);
+			}
 
 			let lastInstantDas;
 			let lastLevelMod = null;
 			let lastEvalRenderKey = null;
 			let lastRenderedRating = null;
+
+			function applyDasVisibility(visible, frame = null) {
+				dasVisible = visible;
+				streamBg.classList.toggle('no-das', !visible);
+
+				const pctH = visible ? PCT_CANVAS_H_WITH_DAS : PCT_CANVAS_H_NO_DAS;
+				const resized = trtCtx.canvas.height !== pctH;
+				if (!resized && accGrad) return;
+
+				if (resized) {
+					trtCtx.canvas.height = pctH;
+					effCtx.canvas.height = pctH;
+					accCtx.canvas.height = pctH;
+				}
+				updateAccGrad();
+				updatePctAxisTicks(trtAxisEl, pctH, CLEAR_PAD_Y);
+				updatePctAxisTicks(effAxisEl, pctH, CLEAR_PAD_Y);
+				updatePctAxisTicks(accAxisEl, pctH, ACC_PAD_Y);
+
+				lastEvalRenderKey = null;
+				lastRenderedRating = null;
+				lastInstantDas = undefined;
+
+				if (frame) {
+					renderClearTracks(frame);
+					renderEvalAndAccuracy(frame);
+				}
+			}
+
+			function syncDasVisibility(frame, { redrawOnChange = true } = {}) {
+				if (DAS_MODE !== 'auto' || dasVisible) return;
+				if (frameHasDasData(frame)) {
+					applyDasVisibility(true, redrawOnChange ? frame : null);
+				}
+			}
 
 			function drawEmptyHint(ctx, text) {
 				ctx.save();
@@ -2357,6 +2450,7 @@
 
 			// Group B Track 2: DAS Charge
 			function renderInstantDas(das) {
+				if (!dasVisible) return;
 				if (das === lastInstantDas) return;
 				lastInstantDas = das;
 				clearCanvas(dasGaugeCtx);
@@ -2376,6 +2470,7 @@
 			}
 
 			function renderDasGraph(frame) {
+				if (!dasVisible) return;
 				const pieces = frame?.pieces || [];
 				const lastPiece = peek(pieces);
 				const hasDasData = Boolean(
@@ -2991,6 +3086,7 @@
 			function showFrame(frame) {
 				window.curFrame = frame;
 				if (!frame) return;
+				syncDasVisibility(frame, { redrawOnChange: false });
 				renderStageForFrame(frame);
 				renderTelemetry(frame);
 				renderInstantDas(frame.raw.instant_das);
@@ -3023,6 +3119,7 @@
 			// Wire live Player callbacks
 			player.onGameReset = resetUI;
 			player.onValidFrame = frame => {
+				syncDasVisibility(frame);
 				renderInstantDas(frame.raw.instant_das);
 			};
 			player.onScore = renderTelemetry;
@@ -3034,6 +3131,7 @@
 				renderDroughtGauges(frame);
 			};
 			player.onPiece = frame => {
+				syncDasVisibility(frame);
 				renderPieceDistribution(frame);
 				renderIConversionTrack(frame);
 				renderDasGraph(frame);
@@ -3127,6 +3225,7 @@
 			window.showFrame = showFrame;
 			window.onMessage = onMessage;
 
+			applyDasVisibility(dasVisible);
 			resetUI();
 
 			// Connect live unless running in replay mode

@@ -42,6 +42,13 @@ Caveat: global args apply to **MOST** layouts, but some layouts may not understa
 
 ## Layout-specific arguments
 
+### stats
+
+| Argument  | Possible values | Default | Notes |
+| --- | --- | --- | --- |
+| `das` | `{not set}`: auto (hide the DAS panel until DAS data arrives, growing TRT, EFF, and Accuracy evenly)<br>`0`: always hide the DAS panel (piece pips still color by DAS if values are present)<br>`1`: always show the DAS panel | `{not set}` | |
+| `srabbit_rate` | `0`: disable StackRabbit move ratings<br>`1`: enable StackRabbit move ratings | `1` | Enabled by default on `stats` for both live play and replays. Passing `srabbit=0` also disables it. |
+
 ### CTWC1080_2matches
 
 | Argument  | Possible values | Default | Notes |
