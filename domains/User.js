@@ -76,13 +76,13 @@ class User extends EventEmitter {
 			if (this.chat_channel) {
 				this._disconnectFromTwitchChat();
 			}
-			if (this.twitch_login && this.private_room?.hasViews()) {
+			if (this.twitch_login && this._needsTwitchChat()) {
 				this._connectToTwitchChat();
 			}
 		} else if (
 			!this.chat_channel &&
 			this.twitch_login &&
-			this.private_room?.hasViews()
+			this._needsTwitchChat()
 		) {
 			this._connectToTwitchChat();
 		}
@@ -95,6 +95,7 @@ class User extends EventEmitter {
 			competition = false,
 			target_user = null,
 			remote_calibration = false,
+			tts = false,
 		}
 	) {
 		this.addConnection(conn);
@@ -102,7 +103,15 @@ class User extends EventEmitter {
 			match,
 			competition,
 			remote_calibration,
+			tts,
 		});
+
+		if (this.producer.wantsTts()) {
+			this.chat_disconnect_to = clearTimeout(this.chat_disconnect_to);
+			this._connectToTwitchChat();
+		} else {
+			this._scheduleTwitchChatDisconnect();
+		}
 
 		if (match) {
 			this.joinMatchRoom(target_user);
@@ -213,12 +222,20 @@ class User extends EventEmitter {
 	}
 
 	onPrivateRoomEmpty() {
-		if (!this.chat_channel) return;
+		this._scheduleTwitchChatDisconnect();
+	}
+
+	_needsTwitchChat() {
+		return !!(this.private_room?.hasViews() || this.producer?.wantsTts());
+	}
+
+	_scheduleTwitchChatDisconnect() {
+		if (!this.chat_channel || this._needsTwitchChat()) return;
 
 		this.chat_disconnect_to = clearTimeout(this.chat_disconnect_to);
 		this.chat_disconnect_to = setTimeout(() => {
 			this.chat_disconnect_to = null;
-			if (!this.private_room.hasViews()) {
+			if (!this._needsTwitchChat()) {
 				this._disconnectFromTwitchChat();
 			}
 		}, CHAT_DISCONNECT_GRACE_MS);
@@ -275,6 +292,7 @@ class User extends EventEmitter {
 		if (this.match_room) {
 			this._scheduleLeaveRoom();
 		}
+		this._scheduleTwitchChatDisconnect();
 	}
 
 	_scheduleLeaveRoom() {

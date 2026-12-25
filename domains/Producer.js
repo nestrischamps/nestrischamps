@@ -60,6 +60,7 @@ class Producer extends EventEmitter {
 
 		this.connection = null;
 		this.is_match_connection = false;
+		this.tts = false;
 		this.game = null;
 		this.capabilities = getDefaultCapabilities();
 
@@ -68,13 +69,19 @@ class Producer extends EventEmitter {
 
 	setConnection(
 		connection,
-		{ match = false, competition = false, remote_calibration = false }
+		{
+			match = false,
+			competition = false,
+			remote_calibration = false,
+			tts = false,
+		}
 	) {
 		this.kick('concurrency_limit');
 
 		this.is_match_connection = !!match;
 		this.is_competition = !!match || !!competition;
 		this.remote_calibration = !!remote_calibration;
+		this.tts = !!tts;
 		this.capabilities = {
 			...getDefaultCapabilities(),
 			remote_calibration: !!remote_calibration,
@@ -87,6 +94,7 @@ class Producer extends EventEmitter {
 
 			if (this.connection === connection) {
 				this.connection = null;
+				this.tts = false;
 				this.capabilities = {
 					...this.capabilities,
 					protocol: null,
@@ -117,6 +125,10 @@ class Producer extends EventEmitter {
 
 	isMatchConnection() {
 		return this.is_match_connection;
+	}
+
+	wantsTts() {
+		return !!this.connection && this.tts;
 	}
 
 	setCompetition(competition) {
