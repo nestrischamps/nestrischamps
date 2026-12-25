@@ -86,10 +86,6 @@
 				min-height: 0;
 			}
 
-			.col-left {
-				gap: 9px;
-			}
-
 			/* Unified vertical alignment spine for every graph track */
 			.track-row {
 				display: grid;
@@ -192,13 +188,13 @@
 
 			/* Group A: Clear-Based Timeline */
 			#clear_timeline {
-				height: 259px;
+				height: 243px;
 				display: flex;
 				flex-direction: column;
 			}
 
 			.clear-track {
-				height: 128px;
+				height: 120px;
 				padding-top: 6px;
 				padding-bottom: 6px;
 			}
@@ -233,9 +229,27 @@
 				border-radius: 1px;
 			}
 
-			/* Group B: Piece-Based Timeline */
-			#piece_timeline {
-				height: 788px;
+			/* Group B: Piece-Based Panels (all share 944px canvas, 3px pitch, 314 pieces) */
+			#pieces_panel {
+				height: 210px;
+				display: flex;
+				flex-direction: column;
+			}
+
+			#das_panel {
+				height: 118px;
+				display: flex;
+				flex-direction: column;
+			}
+
+			#eval_panel {
+				height: 265px;
+				display: flex;
+				flex-direction: column;
+			}
+
+			#board_panel {
+				height: 188px;
 				display: flex;
 				flex-direction: column;
 			}
@@ -479,6 +493,14 @@
 				gap: 6px;
 			}
 
+			.das-inst-val {
+				font-size: 11px;
+				font-weight: 600;
+				line-height: 14px;
+				color: var(--text);
+				white-space: nowrap;
+			}
+
 			#das_gauge_canvas {
 				display: block;
 				background: var(--surface-alt);
@@ -496,6 +518,7 @@
 				gap: 10px;
 				font-size: 10px;
 				color: var(--muted);
+				text-transform: uppercase;
 			}
 
 			.das-counts strong {
@@ -533,6 +556,7 @@
 				gap: 10px;
 				font-size: 10px;
 				color: var(--muted);
+				text-transform: uppercase;
 			}
 
 			.grade-legend span {
@@ -574,9 +598,9 @@
 
 			/* Running Accuracy Track */
 			#accuracy_track {
-				height: 156px;
-				padding-top: 7px;
-				padding-bottom: 7px;
+				height: 146px;
+				padding-top: 6px;
+				padding-bottom: 6px;
 				display: flex;
 				flex-direction: column;
 				gap: 4px;
@@ -598,6 +622,7 @@
 				gap: 10px;
 				font-size: 10px;
 				color: var(--muted);
+				text-transform: uppercase;
 			}
 
 			.state-legend span {
@@ -1100,14 +1125,14 @@
 							class="plot"
 							id="trt_canvas"
 							width="944"
-							height="116"
+							height="108"
 						></canvas>
 						<div class="y-axis" id="trt_axis">
-							<span class="tick" style="top: 8px">100%</span>
-							<span class="tick" style="top: 33px">75%</span>
-							<span class="tick" style="top: 58px">50%</span>
-							<span class="tick" style="top: 83px">25%</span>
-							<span class="tick" style="top: 108px">0%</span>
+							<span class="tick" style="top: 6px">100%</span>
+							<span class="tick" style="top: 30px">75%</span>
+							<span class="tick" style="top: 54px">50%</span>
+							<span class="tick" style="top: 78px">25%</span>
+							<span class="tick" style="top: 102px">0%</span>
 						</div>
 					</div>
 
@@ -1123,20 +1148,20 @@
 							class="plot"
 							id="eff_canvas"
 							width="944"
-							height="116"
+							height="108"
 						></canvas>
 						<div class="y-axis" id="eff_axis">
-							<span class="tick" style="top: 8px">100%</span>
-							<span class="tick" style="top: 33px">75%</span>
-							<span class="tick" style="top: 58px">50%</span>
-							<span class="tick" style="top: 83px">25%</span>
-							<span class="tick" style="top: 108px">0%</span>
+							<span class="tick" style="top: 6px">100%</span>
+							<span class="tick" style="top: 30px">75%</span>
+							<span class="tick" style="top: 54px">50%</span>
+							<span class="tick" style="top: 78px">25%</span>
+							<span class="tick" style="top: 102px">0%</span>
 						</div>
 					</div>
 				</section>
 
-				<!-- Group B: Piece-Based Timeline (all 6 tracks share 944px canvas, 3px pitch, 314 pieces) -->
-				<section class="panel" id="piece_timeline">
+				<!-- Group B: Piece-Based Panels (all 6 tracks share 944px canvas, 3px pitch, 314 pieces) -->
+				<section class="panel" id="pieces_panel">
 					<!-- Track 1: Piece Distribution & Droughts -->
 					<div id="piece_stats">
 						<div class="track-row piece-header-row">
@@ -1270,9 +1295,9 @@
 							<span class="iconv-drt-pct" id="iconv_drt_pct">--</span>
 						</div>
 					</div>
+				</section>
 
-					<div class="track-divider"></div>
-
+				<section class="panel" id="das_panel">
 					<!-- Track 3: DAS Charge -->
 					<div id="das_track">
 						<div class="track-row track-head">
@@ -1282,10 +1307,8 @@
 								style="justify-content: space-between"
 							>
 								<div class="das-gauge-wrap">
-									<span class="track-head-stat"
-										>INSTANT DAS CHARGE
-										<strong id="das_inst_head">--</strong></span
-									>
+									<span class="micro-label">Instant DAS Charge</span>
+									<strong class="das-inst-val" id="das_inst_head">--</strong>
 									<canvas id="das_gauge_canvas" width="80" height="10"></canvas>
 								</div>
 								<div class="das-counts">
@@ -1328,9 +1351,9 @@
 							</div>
 						</div>
 					</div>
+				</section>
 
-					<div class="track-divider"></div>
-
+				<section class="panel" id="eval_panel">
 					<!-- Track 4: StackRabbit Eval Loss -->
 					<div id="eval_track">
 						<div class="track-row track-head">
@@ -1431,20 +1454,20 @@
 								class="plot"
 								id="acc_canvas"
 								width="944"
-								height="116"
+								height="108"
 							></canvas>
 							<div class="y-axis">
-								<span class="tick" style="top: 8px">100%</span>
-								<span class="tick" style="top: 33px">75%</span>
-								<span class="tick" style="top: 58px">50%</span>
-								<span class="tick" style="top: 83px">25%</span>
-								<span class="tick" style="top: 108px">0%</span>
+								<span class="tick" style="top: 6px">100%</span>
+								<span class="tick" style="top: 30px">75%</span>
+								<span class="tick" style="top: 54px">50%</span>
+								<span class="tick" style="top: 78px">25%</span>
+								<span class="tick" style="top: 102px">0%</span>
 							</div>
 						</div>
 					</div>
+				</section>
 
-					<div class="track-divider"></div>
-
+				<section class="panel" id="board_panel">
 					<!-- Track 6: Height & State -->
 					<div id="board_track">
 						<div class="track-row track-head">
@@ -1452,23 +1475,23 @@
 							<div class="state-legend">
 								<span>
 									<i class="dot-swatch" style="background: #9f5dc3"></i>
-									Tetris Ready
+									TETRIS-READY
 								</span>
 								<span>
 									<i class="dot-swatch" style="background: #ef4444"></i>
-									Covered
+									COVERED
 								</span>
 								<span>
 									<i class="dot-swatch" style="background: #53bab2"></i>
-									Clean Slope
+									CLEAN SLOPE
 								</span>
 								<span>
 									<i class="dot-swatch" style="background: #f8f81b"></i>
-									Double Well
+									DOUBLE WELL
 								</span>
 								<span>
 									<i class="dot-swatch" style="background: #ff9f1c"></i>
-									Drought
+									DROUGHT
 								</span>
 							</div>
 							<div></div>
@@ -1687,7 +1710,7 @@
 			const CLEAR_PLOT_W = 944;
 			const CLEAR_PITCH = 4;
 			const MAX_CLEARS = Math.floor(CLEAR_PLOT_W / CLEAR_PITCH); // 236
-			const CLEAR_PAD_Y = 8;
+			const CLEAR_PAD_Y = 6;
 
 			const PIECE_PLOT_W = 944;
 			const PIECE_PITCH = 3;
@@ -1695,7 +1718,7 @@
 
 			const DAS_PAD_Y = 6;
 			const EVAL_PAD_Y = 6;
-			const ACC_PAD_Y = 8;
+			const ACC_PAD_Y = 6;
 
 			const BOARD_ROW_H = 5; // 4px bar + 1px gap
 			const BOARD_AREA_H = 20 * BOARD_ROW_H; // 100px
