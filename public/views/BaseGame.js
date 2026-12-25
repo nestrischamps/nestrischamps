@@ -1118,4 +1118,43 @@ export default class BaseGame {
 
 		return getEfficiencyRatio(eff);
 	}
+
+	getIConversion(frame = null) {
+		if (!this.data) {
+			return { tetrises: 0, i_pieces: 0, burns: 0, stacked: 0, rate: null };
+		}
+
+		const targetFrame = frame || this.getLastFrame();
+		const isGameOver = this.over && (!frame || frame === peek(this.frames));
+
+		return BaseGame.getIConversion(targetFrame, { isGameOver });
+	}
+
+	static getIConversion(frame, { isGameOver = false } = {}) {
+		if (!frame) {
+			return { tetrises: 0, i_pieces: 0, burns: 0, stacked: 0, rate: null };
+		}
+
+		const lastPiece = peek(frame.pieces || []);
+		const iData = lastPiece?.pieces?.I;
+		const totalI = iData?.count ?? 0;
+		const fallingI =
+			!isGameOver && lastPiece?.piece === 'I' && !lastPiece.clear;
+		const placedI = Math.max(0, totalI - (fallingI ? 1 : 0));
+
+		const lastClear = peek(frame.clears || []);
+		const tetrises = lastClear?.clears?.[4]?.count ?? 0;
+
+		let burns = 0;
+		const resolvedI = iData?.indexes ? iData.indexes.slice(0, placedI) : [];
+		for (let i = 0; i < resolvedI.length; i++) {
+			const cleared = resolvedI[i].clear?.cleared || 0;
+			if (cleared > 0 && cleared < 4) burns++;
+		}
+
+		const stacked = Math.max(0, placedI - tetrises - burns);
+		const rate = placedI > 0 ? Math.min(1, tetrises / placedI) : null;
+
+		return { tetrises, i_pieces: placedI, burns, stacked, rate };
+	}
 }

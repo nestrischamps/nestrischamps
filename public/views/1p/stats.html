@@ -662,7 +662,7 @@
 
 			.droughts-card {
 				height: 125px;
-				padding: 8px 10px;
+				padding: 6px 10px;
 				display: flex;
 				flex-direction: column;
 				justify-content: space-between;
@@ -674,10 +674,31 @@
 				justify-content: space-between;
 			}
 
+			.droughts-head-left {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+			}
+
 			.droughts-head .count {
 				font-size: 13px;
 				font-weight: 700;
 				color: var(--accent-drought);
+			}
+
+			.iconv-meta {
+				font-family: var(--font-label);
+				font-size: 9px;
+				color: var(--muted);
+				white-space: nowrap;
+			}
+
+			.iconv-meta strong {
+				font-family: var(--font-mono);
+				font-size: 11px;
+				font-weight: 700;
+				color: var(--text);
+				margin-left: 4px;
 			}
 
 			.drought-row {
@@ -685,7 +706,7 @@
 				grid-template-columns: 44px 286px 36px;
 				column-gap: 6px;
 				align-items: center;
-				height: 22px;
+				height: 18px;
 			}
 
 			.drought-row .label {
@@ -697,13 +718,76 @@
 			.drought-row canvas {
 				display: block;
 				width: 286px;
-				height: 16px;
+				height: 14px;
 				background: var(--surface-alt);
 				border-radius: 2px;
 			}
 
 			.drought-row .value {
-				font-size: 15px;
+				font-size: 14px;
+				font-weight: 700;
+				text-align: right;
+				color: var(--text);
+			}
+
+			.iconv-divider {
+				height: 1px;
+				background: var(--divider);
+				width: 100%;
+			}
+
+			.iconv-row {
+				display: grid;
+				grid-template-columns: 44px 286px 36px;
+				column-gap: 6px;
+				align-items: center;
+				height: 20px;
+			}
+
+			.iconv-row .label {
+				font-family: var(--font-label);
+				font-size: 9px;
+				color: var(--muted);
+			}
+
+			.iconv-bar {
+				position: relative;
+				display: flex;
+				width: 286px;
+				height: 10px;
+				background: var(--surface-alt);
+				border-radius: 2px;
+				overflow: hidden;
+			}
+
+			.iconv-seg {
+				height: 100%;
+			}
+
+			.iconv-seg.tetris {
+				background: #ffffff;
+			}
+
+			.iconv-seg.burn {
+				background: #fb923c;
+			}
+
+			.iconv-seg.stack {
+				background: #4b5568;
+			}
+
+			.iconv-ref {
+				position: absolute;
+				top: 0;
+				bottom: 0;
+				left: 70%;
+				width: 1px;
+				background: rgba(56, 189, 248, 0.55);
+				pointer-events: none;
+			}
+
+			.iconv-row .value {
+				font-size: 13px;
 				font-weight: 700;
 				text-align: right;
 				color: var(--text);
@@ -1356,23 +1440,51 @@
 
 				<div class="panel droughts-card" id="droughts_card">
 					<div class="droughts-head">
-						<span class="micro-label">I-Drought</span>
-						<span class="count" id="drought_count">000</span>
+						<div class="droughts-head-left">
+							<span class="micro-label">I-Drought</span>
+							<span class="count" id="drought_count">000</span>
+						</div>
+						<span class="iconv-meta"
+							>I-Conv<strong id="iconv_ratio">0/0</strong></span
+						>
 					</div>
 					<div class="drought-row current">
 						<span class="label">Cur</span>
-						<canvas id="drt_cur_canvas" width="286" height="16"></canvas>
+						<canvas id="drt_cur_canvas" width="286" height="14"></canvas>
 						<span class="value" id="drt_cur_val">00</span>
 					</div>
 					<div class="drought-row last">
 						<span class="label">Last</span>
-						<canvas id="drt_last_canvas" width="286" height="16"></canvas>
+						<canvas id="drt_last_canvas" width="286" height="14"></canvas>
 						<span class="value" id="drt_last_val">00</span>
 					</div>
 					<div class="drought-row max">
 						<span class="label">Max</span>
-						<canvas id="drt_max_canvas" width="286" height="16"></canvas>
+						<canvas id="drt_max_canvas" width="286" height="14"></canvas>
 						<span class="value" id="drt_max_val">00</span>
+					</div>
+					<div class="iconv-divider"></div>
+					<div class="iconv-row">
+						<span class="label">Conv</span>
+						<div class="iconv-bar">
+							<div
+								class="iconv-seg tetris"
+								id="iconv_seg_tetris"
+								style="width: 0%"
+							></div>
+							<div
+								class="iconv-seg burn"
+								id="iconv_seg_burn"
+								style="width: 0%"
+							></div>
+							<div
+								class="iconv-seg stack"
+								id="iconv_seg_stack"
+								style="width: 0%"
+							></div>
+							<div class="iconv-ref" title="70% neutral RNG baseline"></div>
+						</div>
+						<span class="value" id="iconv_pct">--</span>
 					</div>
 				</div>
 			</div>
@@ -1441,6 +1553,7 @@
 		<script type="module">
 			import QueryString from '/js/QueryString.js';
 			import Connection from '/js/connection.js';
+			import BaseGame from '/views/BaseGame.js';
 			import Player from '/views/Player.js';
 			import manageReplay from '/views/replay.js';
 			import addStackRabbitRecommendation from '/views/addStackRabbitRecommendation.js';
@@ -1598,6 +1711,11 @@
 			const drtCurValEl = document.getElementById('drt_cur_val');
 			const drtLastValEl = document.getElementById('drt_last_val');
 			const drtMaxValEl = document.getElementById('drt_max_val');
+			const iconvRatioEl = document.getElementById('iconv_ratio');
+			const iconvPctEl = document.getElementById('iconv_pct');
+			const iconvSegTetrisEl = document.getElementById('iconv_seg_tetris');
+			const iconvSegBurnEl = document.getElementById('iconv_seg_burn');
+			const iconvSegStackEl = document.getElementById('iconv_seg_stack');
 
 			const videoCardEl = document.getElementById('video_card');
 			const chatMessagesEl = document.getElementById('chat_messages');
@@ -2024,9 +2142,14 @@
 						const evt = indexes[i];
 						if (evt.index < drawStart) continue;
 						const slot = evt.index - drawStart;
+						const x = slot * PIECE_PITCH;
 						const color = DAS_COLORS[DAS_THRESHOLDS[evt.das.cur]] || '#e6ebf5';
 						piecesCtx.fillStyle = color;
-						piecesCtx.fillRect(slot * PIECE_PITCH, yTop + 7, PIECE_PITCH, 6);
+						piecesCtx.fillRect(x, yTop + 7, PIECE_PITCH, 6);
+						if (name === 'I' && evt.clear?.cleared === 4) {
+							piecesCtx.fillStyle = '#ffffff';
+							piecesCtx.fillRect(x, yTop + 4, PIECE_PITCH, 2);
+						}
 					}
 				});
 			}
@@ -2539,6 +2662,35 @@
 				}
 			}
 
+			function renderIConversion(frame) {
+				const conv = player.game
+					? player.game.getIConversion(frame)
+					: BaseGame.getIConversion(frame);
+
+				iconvRatioEl.textContent = `${conv.tetrises}/${conv.i_pieces}`;
+				iconvPctEl.textContent =
+					conv.rate !== null ? getPercent(conv.rate) : '--';
+
+				if (conv.i_pieces > 0) {
+					const tetrisPct = Math.min(
+						100,
+						(conv.tetrises / conv.i_pieces) * 100
+					);
+					const burnPct = Math.min(
+						100 - tetrisPct,
+						(conv.burns / conv.i_pieces) * 100
+					);
+					const stackPct = Math.max(0, 100 - tetrisPct - burnPct);
+					iconvSegTetrisEl.style.width = `${tetrisPct}%`;
+					iconvSegBurnEl.style.width = `${burnPct}%`;
+					iconvSegStackEl.style.width = `${stackPct}%`;
+				} else {
+					iconvSegTetrisEl.style.width = '0%';
+					iconvSegBurnEl.style.width = '0%';
+					iconvSegStackEl.style.width = '0%';
+				}
+			}
+
 			function renderDroughtGauges(frame) {
 				const lastPiece = peek(frame?.pieces || []);
 				const d = lastPiece?.i_droughts || {
@@ -2562,6 +2714,7 @@
 				renderDroughtBar(drtCurCtx, d.cur, curColor);
 				renderDroughtBar(drtLastCtx, d.last, '#ff9f1c');
 				renderDroughtBar(drtMaxCtx, d.max, isMaxPanic ? '#ef4444' : '#ff9f1c');
+				renderIConversion(frame);
 			}
 
 			// Full frame renderer (used for replay seeking and test harnesses)
@@ -2650,6 +2803,8 @@
 			player.onLines = frame => {
 				renderClearTracks(frame);
 				renderTelemetry(frame);
+				renderPieceDistribution(frame);
+				renderDroughtGauges(frame);
 			};
 			player.onPiece = frame => {
 				renderPieceDistribution(frame);

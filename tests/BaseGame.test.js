@@ -633,3 +633,217 @@ describe('Board covered well state', () => {
 		}
 	});
 });
+
+describe('I-piece Tetris conversion', () => {
+	function createClassicGame() {
+		return new BaseGame({ usePieceStats: true, seekableFrames: true });
+	}
+
+	function makeFrame(ctime, level, lines, score, counts, preview, cur_piece) {
+		return {
+			gameid: 1,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			ctime,
+			level,
+			lines,
+			score,
+			preview,
+			cur_piece,
+			field: Array(200).fill(0),
+			...counts,
+		};
+	}
+
+	function stepPiece(game, state, piece, cleared = 0) {
+		state.counts[piece]++;
+		if (cleared > 0) {
+			state.lines += cleared;
+			const bases = [0, 40, 100, 300, 1200];
+			state.score += bases[cleared] * (state.level + 1);
+		}
+		state.ctime += 100;
+		game.setFrame(
+			makeFrame(
+				state.ctime,
+				state.level,
+				state.lines,
+				state.score,
+				state.counts,
+				piece,
+				piece
+			)
+		);
+		state.ctime += 16;
+		game.setFrame(
+			makeFrame(
+				state.ctime,
+				state.level,
+				state.lines,
+				state.score,
+				state.counts,
+				piece,
+				piece
+			)
+		);
+		return game.getLastFrame();
+	}
+
+	it('returns empty conversion stats before game starts', () => {
+		const game = createClassicGame();
+		expect(game.getIConversion()).toEqual({
+			tetrises: 0,
+			i_pieces: 0,
+			burns: 0,
+			stacked: 0,
+			rate: null,
+		});
+		expect(BaseGame.getIConversion(null)).toEqual({
+			tetrises: 0,
+			i_pieces: 0,
+			burns: 0,
+			stacked: 0,
+			rate: null,
+		});
+	});
+
+	it('excludes the currently falling unresolved I-piece until it resolves', () => {
+		const game = createClassicGame();
+		const state = {
+			ctime: 1000,
+			level: 18,
+			lines: 0,
+			score: 0,
+			counts: { T: 0, J: 0, Z: 0, O: 0, S: 0, L: 0, I: 0 },
+		};
+		game.setFrame(makeFrame(state.ctime, 18, 0, 0, state.counts, 'I', 'T'));
+		stepPiece(game, state, 'I'); // spawned, not resolved yet
+		expect(game.getIConversion()).toEqual({
+			tetrises: 0,
+			i_pieces: 0,
+			burns: 0,
+			stacked: 0,
+			rate: null,
+		});
+
+		// Once the next piece spawns, the previous I-piece counts as stacked
+		stepPiece(game, state, 'T');
+		expect(game.getIConversion()).toEqual({
+			tetrises: 0,
+			i_pieces: 1,
+			burns: 0,
+			stacked: 1,
+			rate: 0,
+		});
+	});
+
+	it('counts an I-piece Tetris immediately upon clear event', () => {
+		const game = createClassicGame();
+		const state = {
+			ctime: 1000,
+			level: 18,
+			lines: 0,
+			score: 0,
+			counts: { T: 0, J: 0, Z: 0, O: 0, S: 0, L: 0, I: 0 },
+		};
+		game.setFrame(makeFrame(state.ctime, 18, 0, 0, state.counts, 'I', 'T'));
+		stepPiece(game, state, 'I');
+		// Clear attaches to lastPiece (the active I-piece)
+		state.lines += 4;
+		state.score += 1200 * 19;
+		state.ctime += 16;
+		game.setFrame(
+			makeFrame(
+				state.ctime,
+				18,
+				state.lines,
+				state.score,
+				state.counts,
+				'T',
+				'I'
+			)
+		);
+		state.ctime += 16;
+		game.setFrame(
+			makeFrame(
+				state.ctime,
+				18,
+				state.lines,
+				state.score,
+				state.counts,
+				'T',
+				'I'
+			)
+		);
+		expect(game.getIConversion()).toEqual({
+			tetrises: 1,
+			i_pieces: 1,
+			burns: 0,
+			stacked: 0,
+			rate: 1,
+		});
+	});
+
+	it('tracks tetrises, burns, and stacked I-pieces accurately across seeking and game over', () => {
+		const game = createClassicGame();
+		const state = {
+			ctime: 1000,
+			level: 18,
+			lines: 0,
+			score: 0,
+			counts: { T: 0, J: 0, Z: 0, O: 0, S: 0, L: 0, I: 0 },
+		};
+		game.setFrame(makeFrame(state.ctime, 18, 0, 0, state.counts, 'T', 'T'));
+
+		// I #1 -> Tetris (clear arrives before next piece T)
+		stepPiece(game, state, 'I');
+		const frameDuringFallingI = game.getLastFrame();
+		expect(game.getIConversion(frameDuringFallingI).i_pieces).toBe(0);
+
+		stepPiece(game, state, 'T', 4);
+		// I #2 -> Burn (double)
+		stepPiece(game, state, 'I');
+		stepPiece(game, state, 'O', 2);
+		// I #3 -> Stacked
+		stepPiece(game, state, 'I');
+		stepPiece(game, state, 'L');
+		// I #4 -> Tetris
+		stepPiece(game, state, 'I');
+		const frameBeforeGameOver = stepPiece(game, state, 'J', 4);
+		// I #5 -> currently falling at game over
+		stepPiece(game, state, 'I');
+
+		expect(game.getIConversion(frameBeforeGameOver)).toEqual({
+			tetrises: 2,
+			i_pieces: 4,
+			burns: 1,
+			stacked: 1,
+			rate: 0.5,
+		});
+		expect(BaseGame.getIConversion(frameBeforeGameOver)).toEqual({
+			tetrises: 2,
+			i_pieces: 4,
+			burns: 1,
+			stacked: 1,
+			rate: 0.5,
+		});
+
+		// While game is live, active I #5 is excluded
+		expect(game.getIConversion()).toEqual({
+			tetrises: 2,
+			i_pieces: 4,
+			burns: 1,
+			stacked: 1,
+			rate: 0.5,
+		});
+
+		// After game over, final I #5 counts as stacked
+		game.end();
+		expect(game.getIConversion()).toEqual({
+			tetrises: 2,
+			i_pieces: 5,
+			burns: 1,
+			stacked: 2,
+			rate: 0.4,
+		});
+	});
+});
