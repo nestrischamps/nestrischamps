@@ -119,6 +119,7 @@ CREATE TABLE user_identities (
 CREATE UNIQUE INDEX IDX_user_identity on user_identities (provider, provider_user_id);
 CREATE UNIQUE INDEX IDX_user_identity_login on user_identities (provider, login);
 CREATE INDEX IDX_user_identity_email on user_identities (email);
+CREATE INDEX IDX_user_identity_user_id on user_identities (user_id, provider);
 
 CREATE TABLE user_emails (
     user_id BIGINT NOT NULL,
