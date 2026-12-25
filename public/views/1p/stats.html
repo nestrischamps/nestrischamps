@@ -1673,9 +1673,25 @@
 				ctx.restore();
 			}
 
+			const HINT_FONT =
+				'600 10px ' + getComputedStyle(document.body).fontFamily;
+			const accGrad = accCtx.createLinearGradient(
+				0,
+				ACC_PAD_Y,
+				0,
+				accCtx.canvas.height - ACC_PAD_Y
+			);
+			accGrad.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
+			accGrad.addColorStop(1, 'rgba(56, 189, 248, 0.01)');
+
+			let lastInstantDas;
+			let lastLevelMod = null;
+			let lastEvalRenderKey = null;
+			let lastRenderedRating = null;
+
 			function drawEmptyHint(ctx, text) {
 				ctx.save();
-				ctx.font = '600 10px ' + getComputedStyle(document.body).fontFamily;
+				ctx.font = HINT_FONT;
 				ctx.fillStyle = '#3a4457';
 				ctx.textAlign = 'center';
 				ctx.textBaseline = 'middle';
@@ -1837,6 +1853,8 @@
 			// Level palette sync for piece sprites
 			function renderLevelPalette(level) {
 				const mod = Number.isInteger(level) ? ((level % 10) + 10) % 10 : 0;
+				if (mod === lastLevelMod) return;
+				lastLevelMod = mod;
 				for (let i = 0; i < 10; i++) {
 					pieceStatsEl.classList.toggle(`l${i}`, i === mod);
 				}
@@ -1974,7 +1992,7 @@
 					);
 
 					const droughtColor = name === 'I' ? '#ff9f1c' : '#4b5568';
-					const indexes = data.indexes || [];
+					const indexes = data.indexes ? data.indexes.slice(0) : [];
 
 					const drawDroughtSpan = (startIdx, endIdx) => {
 						if (endIdx - startIdx + 1 < DROUGHT_PANIC_THRESHOLD) return;
@@ -2015,6 +2033,8 @@
 
 			// Group B Track 2: DAS Charge
 			function renderInstantDas(das) {
+				if (das === lastInstantDas) return;
+				lastInstantDas = das;
 				clearCanvas(dasGaugeCtx);
 				if (das === null || das === undefined || das < 0) {
 					dasInstHeadEl.textContent = '--';
@@ -2034,12 +2054,17 @@
 			function renderDasGraph(frame) {
 				const pieces = frame?.pieces || [];
 				const lastPiece = peek(pieces);
-				const hasDasData = pieces.some(p => p.das?.cur >= 0);
+				const hasDasData = Boolean(
+					lastPiece &&
+					(lastPiece.das.cur >= 0 ||
+						lastPiece.das.great + lastPiece.das.ok + lastPiece.das.bad > 0)
+				);
+				const allPieces = hasDasData ? pieces.slice(0) : [];
 
 				if (lastPiece && hasDasData) {
 					let lossCount = 0;
-					for (let i = 0; i < pieces.length; i++) {
-						if (pieces[i].das_loss) lossCount++;
+					for (let i = 0; i < allPieces.length; i++) {
+						if (allPieces[i].das_loss) lossCount++;
 					}
 					dasAvgEl.textContent = lastPiece.das.avg.toFixed(1).padStart(4, '0');
 					dasLossesEl.textContent = lossCount.toString().padStart(2, '0');
@@ -2074,7 +2099,7 @@
 					return;
 				}
 
-				const toDraw = pieces.slice(drawStart);
+				const toDraw = allPieces.slice(drawStart);
 
 				// First pass: DAS loss background strips
 				for (let i = 0; i < toDraw.length; i++) {
@@ -2107,17 +2132,21 @@
 				// Exclude the currently falling piece to avoid spoilers while seeking
 				const ratedEndIdx = Math.max(0, pieces.length - 1);
 				const drawStart = Math.max(0, pieces.length - MAX_PIECES);
+				const rawPieces = pieces.slice(0, ratedEndIdx);
 
-				// Accumulate running accuracy & grade counts across pieces[0..ratedEndIdx-1]
+				// Single pass over plain array to avoid ArrayView Proxy traps
 				let ratedCount = 0;
 				let totalPenalizedLoss = 0;
 				let lastRating = null;
 				const grades = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 };
 				const recentLosses = [];
 				const visibleAccPoints = [];
+				const visibleEvalCircles = [];
+				const bestSlots = [];
+				const capBlunderSlots = [];
 
-				for (let idx = 0; idx < ratedEndIdx; idx++) {
-					const rating = pieces[idx]?.rating;
+				for (let idx = 0; idx < rawPieces.length; idx++) {
+					const rating = rawPieces[idx]?.rating;
 					if (!rating) continue;
 
 					ratedCount++;
@@ -2127,15 +2156,43 @@
 					recentLosses.push(rating.penalizedLoss);
 
 					if (idx >= drawStart) {
+						const slot = idx - drawStart;
 						visibleAccPoints.push({
-							slot: idx - drawStart,
+							slot,
 							grade: rating.grade,
 							accuracy: getAccuracyFromMeanLoss(
 								totalPenalizedLoss / ratedCount
 							),
 						});
+
+						if (rating.grade === 4) {
+							bestSlots.push(slot);
+						} else {
+							const loss = rating.adjustedLoss ?? rating.evalLoss;
+							if (loss >= ACCURACY_LOSS_CAP) {
+								capBlunderSlots.push(slot);
+							} else {
+								visibleEvalCircles.push({
+									slot,
+									grade: rating.grade,
+									loss,
+								});
+							}
+						}
 					}
 				}
+
+				const guideCount =
+					pieces.length > 0 ? Math.floor((pieces.length - 1) / 28) : 0;
+				const renderKey = `${pieces.length > 0 ? 1 : 0}|${drawStart}|${guideCount}|${ratedCount}|${totalPenalizedLoss}|${lastRating ? lastRating.evalLoss : ''}|${lastRating ? lastRating.grade : ''}`;
+				if (
+					renderKey === lastEvalRenderKey &&
+					lastRating === lastRenderedRating
+				) {
+					return;
+				}
+				lastEvalRenderKey = renderKey;
+				lastRenderedRating = lastRating;
 
 				// Update Eval header & left rail KPIs
 				evalRatedCountEl.textContent = `RATED ${ratedCount
@@ -2214,25 +2271,11 @@
 					}
 				} else {
 					// Draw intermediate circles first, then capped blunders & best triangles on top
-					const bestSlots = [];
-					const capBlunderSlots = [];
-
-					for (let idx = drawStart; idx < ratedEndIdx; idx++) {
-						const rating = pieces[idx]?.rating;
-						if (!rating) continue;
-						const slot = idx - drawStart;
-						if (rating.grade === 4) {
-							bestSlots.push(slot);
-							continue;
-						}
-						const loss = rating.adjustedLoss ?? rating.evalLoss;
-						if (loss >= ACCURACY_LOSS_CAP) {
-							capBlunderSlots.push(slot);
-							continue;
-						}
-						const x = pieceXCenter(slot);
-						const y = yForLoss(loss);
-						evalCtx.fillStyle = GRADE_COLORS[rating.grade];
+					for (let i = 0; i < visibleEvalCircles.length; i++) {
+						const pt = visibleEvalCircles[i];
+						const x = pieceXCenter(pt.slot);
+						const y = yForLoss(pt.loss);
+						evalCtx.fillStyle = GRADE_COLORS[pt.grade];
 						evalCtx.beginPath();
 						evalCtx.arc(x, y, 2.5, 0, Math.PI * 2);
 						evalCtx.fill();
@@ -2306,15 +2349,6 @@
 
 				if (visibleAccPoints.length > 0) {
 					// Subtle area fill beneath polyline
-					const grad = accCtx.createLinearGradient(
-						0,
-						ACC_PAD_Y,
-						0,
-						ACC_PAD_Y + accPlotH
-					);
-					grad.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
-					grad.addColorStop(1, 'rgba(56, 189, 248, 0.01)');
-
 					accCtx.save();
 					accCtx.beginPath();
 					accCtx.moveTo(pieceXCenter(visibleAccPoints[0].slot), yForAcc(0));
@@ -2326,7 +2360,7 @@
 					}
 					accCtx.lineTo(pieceXCenter(peek(visibleAccPoints).slot), yForAcc(0));
 					accCtx.closePath();
-					accCtx.fillStyle = grad;
+					accCtx.fillStyle = accGrad;
 					accCtx.fill();
 					accCtx.restore();
 
@@ -2553,6 +2587,11 @@
 			}
 
 			function resetUI() {
+				lastInstantDas = undefined;
+				lastLevelMod = null;
+				lastEvalRenderKey = null;
+				lastRenderedRating = null;
+
 				scoreValueEl.textContent = '0';
 				transitionValueEl.textContent = '------';
 				renderRunways(null, 18, 18);
