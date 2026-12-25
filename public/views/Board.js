@@ -70,10 +70,7 @@ export default class Board {
 				let row;
 
 				if (!top_seen) {
-					row = new Row(
-						field.slice(10 * yidx, 10 * yidx + 10),
-						20 - this.rows.length
-					);
+					row = new Row(field.slice(10 * yidx, 10 * yidx + 10), yidx);
 
 					if (row.isEmpty()) {
 						top_seen = true;
@@ -81,7 +78,7 @@ export default class Board {
 					}
 				} else {
 					// removes falling piece
-					row = new Row([0, 0, 0, 0, 0, 0, 0, 0, 0, 0], this.rows.length);
+					row = new Row([0, 0, 0, 0, 0, 0, 0, 0, 0, 0], yidx);
 				}
 
 				this.rows.unshift(row);
@@ -106,8 +103,8 @@ export default class Board {
 	}
 
 	getTetrisTopRow() {
-		for (let idx = this.rows.length; idx-- > 4;) {
-			// we check against 4 because for each row, we inspect the 3 rows below
+		for (let idx = this.rows.length; idx-- > 3;) {
+			// we check against 3 because for each row, we inspect the 3 rows above
 			const row = this.rows[idx];
 
 			if (!row.hasWell()) continue;
