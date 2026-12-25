@@ -402,11 +402,71 @@
 				font-weight: 700;
 			}
 
+			/* I-Piece Conversion Track */
+			#iconv_track {
+				height: 31px;
+				align-items: center;
+			}
+
+			.iconv-rail,
+			.iconv-gutter {
+				display: flex;
+				flex-direction: column;
+				justify-content: center;
+				gap: 1px;
+			}
+
+			.iconv-rail {
+				padding-right: 10px;
+			}
+
+			.iconv-gutter {
+				padding-left: 6px;
+				text-align: right;
+			}
+
+			.iconv-rail-line {
+				display: flex;
+				align-items: baseline;
+				justify-content: space-between;
+				line-height: 12px;
+			}
+
+			.iconv-mini-val,
+			.iconv-drt-val,
+			.iconv-mini-pct,
+			.iconv-drt-pct {
+				font-size: 10px;
+				font-weight: 700;
+				line-height: 12px;
+				white-space: nowrap;
+			}
+
+			.iconv-mini-val,
+			.iconv-mini-pct {
+				color: var(--text);
+			}
+
+			.iconv-drt-label {
+				font-family: var(--font-label);
+				font-size: 8px;
+				line-height: 12px;
+				letter-spacing: 0.04em;
+				color: var(--accent-drought);
+				text-transform: uppercase;
+				white-space: nowrap;
+			}
+
+			.iconv-drt-val,
+			.iconv-drt-pct {
+				color: var(--accent-drought);
+			}
+
 			/* DAS Track */
 			#das_track {
-				height: 128px;
-				padding-top: 4px;
-				padding-bottom: 4px;
+				height: 116px;
+				padding-top: 3px;
+				padding-bottom: 3px;
 				display: flex;
 				flex-direction: column;
 				gap: 4px;
@@ -447,9 +507,9 @@
 
 			/* StackRabbit Eval Track */
 			#eval_track {
-				height: 136px;
-				padding-top: 5px;
-				padding-bottom: 5px;
+				height: 116px;
+				padding-top: 3px;
+				padding-bottom: 3px;
 				display: flex;
 				flex-direction: column;
 				gap: 4px;
@@ -764,14 +824,6 @@
 				height: 100%;
 			}
 
-			.iconv-seg.tetris {
-				background: #ffffff;
-			}
-
-			.iconv-seg.burn {
-				background: #fb923c;
-			}
-
 			.iconv-seg.stack {
 				background: #4b5568;
 			}
@@ -1067,7 +1119,7 @@
 					</div>
 				</section>
 
-				<!-- Group B: Piece-Based Timeline (all 5 tracks share 944px canvas, 3px pitch, 314 pieces) -->
+				<!-- Group B: Piece-Based Timeline (all 6 tracks share 944px canvas, 3px pitch, 314 pieces) -->
 				<section class="panel" id="piece_timeline">
 					<!-- Track 1: Piece Distribution & Droughts -->
 					<div id="piece_stats">
@@ -1179,7 +1231,33 @@
 
 					<div class="track-divider"></div>
 
-					<!-- Track 2: DAS Charge -->
+					<!-- Track 2: I-Piece Conversion -->
+					<div class="track-row" id="iconv_track">
+						<div class="iconv-rail">
+							<div class="iconv-rail-line">
+								<span class="micro-label">I-Conv</span>
+								<span class="iconv-mini-val" id="iconv_track_ratio">0/0</span>
+							</div>
+							<div class="iconv-rail-line">
+								<span class="iconv-drt-label">DRT</span>
+								<span class="iconv-drt-val" id="iconv_drt_ratio">0/0</span>
+							</div>
+						</div>
+						<canvas
+							class="plot"
+							id="iconv_canvas"
+							width="944"
+							height="25"
+						></canvas>
+						<div class="iconv-gutter">
+							<span class="iconv-mini-pct" id="iconv_track_pct">--</span>
+							<span class="iconv-drt-pct" id="iconv_drt_pct">--</span>
+						</div>
+					</div>
+
+					<div class="track-divider"></div>
+
+					<!-- Track 3: DAS Charge -->
 					<div id="das_track">
 						<div class="track-row track-head">
 							<div class="micro-label">DAS Charge</div>
@@ -1223,19 +1301,19 @@
 								class="plot"
 								id="das_canvas"
 								width="944"
-								height="94"
+								height="84"
 							></canvas>
 							<div class="y-axis">
-								<span class="tick" style="top: 7px">16</span>
-								<span class="tick" style="top: 37px">10</span>
-								<span class="tick" style="top: 87px">0</span>
+								<span class="tick" style="top: 6px">16</span>
+								<span class="tick" style="top: 33px">10</span>
+								<span class="tick" style="top: 78px">0</span>
 							</div>
 						</div>
 					</div>
 
 					<div class="track-divider"></div>
 
-					<!-- Track 3: StackRabbit Eval Loss -->
+					<!-- Track 4: StackRabbit Eval Loss -->
 					<div id="eval_track">
 						<div class="track-row track-head">
 							<div class="micro-label">StackRabbit Eval</div>
@@ -1291,23 +1369,23 @@
 								class="plot"
 								id="eval_canvas"
 								width="944"
-								height="100"
+								height="84"
 							></canvas>
 							<div class="y-axis" id="eval_axis">
-								<span class="tick" style="top: 8px">0</span>
-								<span class="tick" style="top: 22px">-5</span>
-								<span class="tick" style="top: 36px">-10</span>
-								<span class="tick" style="top: 50px">-15</span>
-								<span class="tick" style="top: 64px">-20</span>
-								<span class="tick" style="top: 78px">-25</span>
-								<span class="tick" style="top: 92px">-30</span>
+								<span class="tick" style="top: 6px">0</span>
+								<span class="tick" style="top: 18px">-5</span>
+								<span class="tick" style="top: 30px">-10</span>
+								<span class="tick" style="top: 42px">-15</span>
+								<span class="tick" style="top: 54px">-20</span>
+								<span class="tick" style="top: 66px">-25</span>
+								<span class="tick" style="top: 78px">-30</span>
 							</div>
 						</div>
 					</div>
 
 					<div class="track-divider"></div>
 
-					<!-- Track 4: Running Accuracy -->
+					<!-- Track 5: Running Accuracy -->
 					<div id="accuracy_track">
 						<div class="track-row track-head">
 							<div class="micro-label">Accuracy</div>
@@ -1469,12 +1547,26 @@
 						<div class="iconv-bar">
 							<div
 								class="iconv-seg tetris"
+								data-clear="4"
 								id="iconv_seg_tetris"
 								style="width: 0%"
 							></div>
 							<div
-								class="iconv-seg burn"
-								id="iconv_seg_burn"
+								class="iconv-seg triple"
+								data-clear="3"
+								id="iconv_seg_triple"
+								style="width: 0%"
+							></div>
+							<div
+								class="iconv-seg double"
+								data-clear="2"
+								id="iconv_seg_double"
+								style="width: 0%"
+							></div>
+							<div
+								class="iconv-seg single"
+								data-clear="1"
+								id="iconv_seg_single"
 								style="width: 0%"
 							></div>
 							<div
@@ -1583,8 +1675,8 @@
 			const PIECE_PITCH = 3;
 			const MAX_PIECES = Math.floor(PIECE_PLOT_W / PIECE_PITCH); // 314
 
-			const DAS_PAD_Y = 7;
-			const EVAL_PAD_Y = 8;
+			const DAS_PAD_Y = 6;
+			const EVAL_PAD_Y = 6;
 			const ACC_PAD_Y = 8;
 
 			const BOARD_ROW_H = 5; // 4px bar + 1px gap
@@ -1713,8 +1805,14 @@
 			const drtMaxValEl = document.getElementById('drt_max_val');
 			const iconvRatioEl = document.getElementById('iconv_ratio');
 			const iconvPctEl = document.getElementById('iconv_pct');
+			const iconvTrackRatioEl = document.getElementById('iconv_track_ratio');
+			const iconvTrackPctEl = document.getElementById('iconv_track_pct');
+			const iconvDrtRatioEl = document.getElementById('iconv_drt_ratio');
+			const iconvDrtPctEl = document.getElementById('iconv_drt_pct');
 			const iconvSegTetrisEl = document.getElementById('iconv_seg_tetris');
-			const iconvSegBurnEl = document.getElementById('iconv_seg_burn');
+			const iconvSegTripleEl = document.getElementById('iconv_seg_triple');
+			const iconvSegDoubleEl = document.getElementById('iconv_seg_double');
+			const iconvSegSingleEl = document.getElementById('iconv_seg_single');
 			const iconvSegStackEl = document.getElementById('iconv_seg_stack');
 
 			const videoCardEl = document.getElementById('video_card');
@@ -1726,6 +1824,7 @@
 			const piecesCtx = document
 				.getElementById('pieces_canvas')
 				.getContext('2d');
+			const iconvCtx = document.getElementById('iconv_canvas').getContext('2d');
 			const dasGaugeCtx = document
 				.getElementById('das_gauge_canvas')
 				.getContext('2d');
@@ -1745,7 +1844,9 @@
 
 			// Color-code static swatches from constants.js
 			document
-				.querySelectorAll('#clear_counts .dot-swatch[data-clear]')
+				.querySelectorAll(
+					'#clear_counts .dot-swatch[data-clear], .iconv-seg[data-clear]'
+				)
 				.forEach(el => {
 					const lineData = LINES[el.dataset.clear];
 					if (lineData) el.style.backgroundColor = lineData.color;
@@ -2146,12 +2247,65 @@
 						const color = DAS_COLORS[DAS_THRESHOLDS[evt.das.cur]] || '#e6ebf5';
 						piecesCtx.fillStyle = color;
 						piecesCtx.fillRect(x, yTop + 7, PIECE_PITCH, 6);
-						if (name === 'I' && evt.clear?.cleared === 4) {
-							piecesCtx.fillStyle = '#ffffff';
-							piecesCtx.fillRect(x, yTop + 4, PIECE_PITCH, 2);
-						}
 					}
 				});
+			}
+
+			// Group B Track 2: I-Piece Conversion
+			function renderIConversionTrack(frame) {
+				const pieces = frame?.pieces || [];
+				const lastPiece = peek(pieces);
+				const total = pieces.length;
+				const drawStart = Math.max(0, total - MAX_PIECES);
+
+				clearCanvas(iconvCtx);
+				drawVerticalGuides(iconvCtx, total, drawStart, PIECE_PITCH, 28);
+				drawDashedHLine(iconvCtx, 12, '#181f2d');
+
+				const iData = lastPiece?.pieces?.I;
+				if (!iData?.indexes) return;
+
+				const isGameOver = Boolean(
+					player.game?.over && frame === player.game.getLastFrame()
+				);
+				const fallingI =
+					!isGameOver && lastPiece?.piece === 'I' && !lastPiece.clear;
+				const placedI = Math.max(0, (iData.count ?? 0) - (fallingI ? 1 : 0));
+				const resolvedI = iData.indexes.slice(0, placedI);
+				const cy = iconvCtx.canvas.height / 2;
+
+				let prevIIdx = -1;
+				for (let i = 0; i < resolvedI.length; i++) {
+					const evt = resolvedI[i];
+					const endedDrought =
+						evt.index - prevIIdx - 1 >= DROUGHT_PANIC_THRESHOLD;
+					prevIIdx = evt.index;
+
+					if (evt.index < drawStart) continue;
+
+					const cx = pieceXCenter(evt.index - drawStart);
+					const cleared = evt.clear?.cleared || 0;
+
+					if (endedDrought) {
+						iconvCtx.fillStyle = 'rgba(255, 159, 28, 0.20)';
+						iconvCtx.fillRect(cx - 2.5, 0, 5, iconvCtx.canvas.height);
+						iconvCtx.strokeStyle = '#ff9f1c';
+						iconvCtx.lineWidth = 1.4;
+						iconvCtx.beginPath();
+						iconvCtx.arc(cx, cy, 5.2, 0, Math.PI * 2);
+						iconvCtx.stroke();
+					}
+
+					if (cleared > 0) {
+						iconvCtx.fillStyle = LINES[cleared]?.color || '#64748b';
+						iconvCtx.beginPath();
+						iconvCtx.arc(cx, cy, 2.5, 0, Math.PI * 2);
+						iconvCtx.fill();
+						iconvCtx.strokeStyle = '#080a0f';
+						iconvCtx.lineWidth = 0.75;
+						iconvCtx.stroke();
+					}
+				}
 			}
 
 			// Group B Track 2: DAS Charge
@@ -2667,26 +2821,50 @@
 					? player.game.getIConversion(frame)
 					: BaseGame.getIConversion(frame);
 
-				iconvRatioEl.textContent = `${conv.tetrises}/${conv.i_pieces}`;
-				iconvPctEl.textContent =
-					conv.rate !== null ? getPercent(conv.rate) : '--';
+				const ratioStr = `${conv.tetrises}/${conv.i_pieces}`;
+				const pctStr = conv.rate !== null ? getPercent(conv.rate) : '--';
+				const drtRatioStr = `${conv.drought_tetrises}/${conv.drought_i_pieces}`;
+				const drtPctStr =
+					conv.drought_rate !== null ? getPercent(conv.drought_rate) : '--';
+
+				iconvRatioEl.textContent = ratioStr;
+				iconvPctEl.textContent = pctStr;
+				iconvTrackRatioEl.textContent = ratioStr;
+				iconvTrackPctEl.textContent = pctStr;
+				iconvDrtRatioEl.textContent = drtRatioStr;
+				iconvDrtPctEl.textContent = drtPctStr;
 
 				if (conv.i_pieces > 0) {
 					const tetrisPct = Math.min(
 						100,
 						(conv.tetrises / conv.i_pieces) * 100
 					);
-					const burnPct = Math.min(
+					const triplePct = Math.min(
 						100 - tetrisPct,
-						(conv.burns / conv.i_pieces) * 100
+						(conv.triples / conv.i_pieces) * 100
 					);
-					const stackPct = Math.max(0, 100 - tetrisPct - burnPct);
+					const doublePct = Math.min(
+						100 - tetrisPct - triplePct,
+						(conv.doubles / conv.i_pieces) * 100
+					);
+					const singlePct = Math.min(
+						100 - tetrisPct - triplePct - doublePct,
+						(conv.singles / conv.i_pieces) * 100
+					);
+					const stackPct = Math.max(
+						0,
+						100 - tetrisPct - triplePct - doublePct - singlePct
+					);
 					iconvSegTetrisEl.style.width = `${tetrisPct}%`;
-					iconvSegBurnEl.style.width = `${burnPct}%`;
+					iconvSegTripleEl.style.width = `${triplePct}%`;
+					iconvSegDoubleEl.style.width = `${doublePct}%`;
+					iconvSegSingleEl.style.width = `${singlePct}%`;
 					iconvSegStackEl.style.width = `${stackPct}%`;
 				} else {
 					iconvSegTetrisEl.style.width = '0%';
-					iconvSegBurnEl.style.width = '0%';
+					iconvSegTripleEl.style.width = '0%';
+					iconvSegDoubleEl.style.width = '0%';
+					iconvSegSingleEl.style.width = '0%';
 					iconvSegStackEl.style.width = '0%';
 				}
 			}
@@ -2755,6 +2933,7 @@
 				renderInstantDas(-1);
 				renderClearTracks(null);
 				renderPieceDistribution(null);
+				renderIConversionTrack(null);
 				renderDasGraph(null);
 				renderEvalAndAccuracy(null);
 				renderBoardStats(null);
@@ -2770,6 +2949,7 @@
 				renderInstantDas(frame.raw.instant_das);
 				renderClearTracks(frame);
 				renderPieceDistribution(frame);
+				renderIConversionTrack(frame);
 				renderDasGraph(frame);
 				renderEvalAndAccuracy(frame);
 				renderBoardStats(frame);
@@ -2803,11 +2983,12 @@
 			player.onLines = frame => {
 				renderClearTracks(frame);
 				renderTelemetry(frame);
-				renderPieceDistribution(frame);
+				renderIConversionTrack(frame);
 				renderDroughtGauges(frame);
 			};
 			player.onPiece = frame => {
 				renderPieceDistribution(frame);
+				renderIConversionTrack(frame);
 				renderDasGraph(frame);
 				renderEvalAndAccuracy(frame);
 				renderBoardStats(frame);
