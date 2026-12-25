@@ -23,7 +23,7 @@ const botRate = lang.startsWith('en') ? 1.15 : 1; // speed up is not the same in
 export class MatchCommentatorBot {
 	constructor(players) {
 		if (players.length > 2) {
-			console.warning(`commentator bot is only supports 2-player matches`);
+			console.warn(`commentator bot is only supports 2-player matches`);
 			return;
 		}
 
