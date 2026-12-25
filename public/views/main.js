@@ -9,6 +9,7 @@ import renderBlock from '/views/renderBlock.js';
 import BaseGame from '/views/BaseGame.js';
 import manageReplay from '/views/replay.js';
 import addStackRabbitRecommendation from '/views/addStackRabbitRecommendation.js';
+import { assignUserVoice, speak } from '/views/tts.js';
 
 import {
 	PIECES,
@@ -986,41 +987,22 @@ function renderNextPiece(level, next_piece) {
 	});
 }
 
-const VOICES_DELAY = 100;
-let acquire_voices_tries = 10;
-let voice = null;
-
-function getVoices() {
-	if (!window.speechSynthesis) return;
-
-	const all_voices = window.speechSynthesis.getVoices();
-
-	if (all_voices.length <= 0) {
-		if (acquire_voices_tries--) {
-			setTimeout(getVoices, VOICES_DELAY);
-		} else {
-			console.log('Unable to get voices');
-		}
-
-		return;
-	}
-
-	// Samantha commentates!
-	voice = all_voices.find(v => v.name.toLowerCase() === 'samantha');
-}
-
 function commentate(message) {
-	if (!voice) return;
+	if (QueryString.get('commentate') !== '1') return;
 
-	const utterance = new SpeechSynthesisUtterance(message);
-	utterance.voice = voice;
-	utterance.rate = 1.05;
-
-	window.speechSynthesis.speak(utterance);
+	speak(
+		{
+			username: '_commentator',
+			display_name: 'Commentator',
+			rate: 1.05,
+			message,
+		},
+		{ now: true }
+	);
 }
 
 if (QueryString.get('commentate') === '1') {
-	getVoices();
+	assignUserVoice('_commentator', { voiceNameRe: /^samantha/i });
 }
 
 export function setOnTetris(func) {
