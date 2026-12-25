@@ -728,8 +728,10 @@ function renderDasNBoardStats(frame) {
 		const state_bars_y_baseline =
 			board_state_v_separator + 1 + BOARD_HEIGHT_STAT_BARS_GAP;
 
-		if (board_stats.tetris_ready) {
-			dom.board_stats.ctx.fillStyle = BOARD_COLORS.tetris_ready;
+		if (board_stats.tetris_ready || board_stats.covered) {
+			dom.board_stats.ctx.fillStyle = board_stats.tetris_ready
+				? BOARD_COLORS.tetris_ready
+				: BOARD_COLORS.covered;
 			dom.board_stats.ctx.fillRect(
 				idx * (pixel_size + 1) - 1,
 				state_bars_y_baseline,

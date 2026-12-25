@@ -553,3 +553,83 @@ describe('getEfficiencyRatio', () => {
 		expect(getPercent(getEfficiencyRatio(1500 / 7))).toBe('67%');
 	});
 });
+
+describe('Board covered well state', () => {
+	function makeFieldWithWell(wellCol, bottomRow, depth, coverRows = []) {
+		const field = Array(200).fill(0);
+		for (let r = bottomRow; r > bottomRow - depth; r--) {
+			for (let c = 0; c < 10; c++) {
+				if (c !== wellCol) field[r * 10 + c] = 1;
+			}
+		}
+		if (bottomRow < 19) {
+			for (let c = 0; c < 10; c++) {
+				field[(bottomRow + 1) * 10 + c] = 1;
+			}
+		}
+		for (const r of coverRows) {
+			field[r * 10 + wellCol] = 1;
+		}
+		return field;
+	}
+
+	it('reports open 4-deep well as tetris_ready and not covered', () => {
+		const field = makeFieldWithWell(9, 19, 4);
+		for (const isPureStack of [false, true]) {
+			const board = new Board(field, { isPureStack });
+			expect(board.stats.tetris_ready).toBe(true);
+			expect(board.stats.covered).toBe(false);
+		}
+	});
+
+	it('detects a 4-deep well covered by an overhang block', () => {
+		const field = makeFieldWithWell(9, 19, 4, [15]);
+		for (const isPureStack of [false, true]) {
+			const board = new Board(field, { isPureStack });
+			expect(board.stats.tetris_ready).toBe(false);
+			expect(board.stats.covered).toBe(true);
+		}
+	});
+
+	it('detects a 5-deep covered well sitting on a filled floor row', () => {
+		const field = makeFieldWithWell(9, 18, 5, [13]);
+		for (const isPureStack of [false, true]) {
+			const board = new Board(field, { isPureStack });
+			expect(board.stats.tetris_ready).toBe(false);
+			expect(board.stats.covered).toBe(true);
+		}
+	});
+
+	it('prefers tetris_ready when an open 4-deep well sits above a covered well', () => {
+		const field = makeFieldWithWell(9, 19, 4, [15]);
+		for (let r = 11; r <= 14; r++) {
+			for (let c = 0; c < 9; c++) field[r * 10 + c] = 1;
+		}
+		for (const isPureStack of [false, true]) {
+			const board = new Board(field, { isPureStack });
+			expect(board.stats.tetris_ready).toBe(true);
+			expect(board.stats.covered).toBe(false);
+		}
+	});
+
+	it('does not flag a 3-deep covered well', () => {
+		const field = makeFieldWithWell(9, 19, 3, [16]);
+		for (const isPureStack of [false, true]) {
+			const board = new Board(field, { isPureStack });
+			expect(board.stats.tetris_ready).toBe(false);
+			expect(board.stats.covered).toBe(false);
+		}
+	});
+
+	it('does not flag 4 well rows with no floor block below', () => {
+		const field = makeFieldWithWell(9, 18, 4, [14]);
+		// Leave row 19 open in two columns so it acts as a gap rather than a 5th well row
+		field[19 * 10 + 9] = 0;
+		field[19 * 10 + 8] = 0;
+		for (const isPureStack of [false, true]) {
+			const board = new Board(field, { isPureStack });
+			expect(board.stats.tetris_ready).toBe(false);
+			expect(board.stats.covered).toBe(false);
+		}
+	});
+});

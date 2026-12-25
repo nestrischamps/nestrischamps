@@ -99,6 +99,7 @@ export default class Board {
 		this.stats = {
 			top_idx,
 			tetris_ready: !!this.tetris_top_row,
+			covered: this.hasCoveredWell(),
 			clean_slope: this.hasPerfectSlope(),
 			double_well: this.hasDoubleWell(),
 		};
@@ -126,6 +127,38 @@ export default class Board {
 		}
 
 		return null;
+	}
+
+	hasCoveredWell() {
+		if (this.tetris_top_row) return false;
+
+		for (let idx = this.rows.length; idx-- > 4;) {
+			const row = this.rows[idx];
+
+			if (!row.hasWell()) continue;
+
+			const col = row.well;
+
+			// blocked below (or on the bottom floor of the board)
+			if (idx < this.rows.length - 1 && !this.rows[idx + 1].cells[col]) {
+				continue;
+			}
+
+			// well is 4 rows deep
+			if (
+				col !== this.rows[idx - 1].well ||
+				col !== this.rows[idx - 2].well ||
+				col !== this.rows[idx - 3].well
+			) {
+				continue;
+			}
+
+			if (this.columns[col].top_fill_idx < idx - 3) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	hasPerfectSlope() {

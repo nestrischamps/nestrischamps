@@ -564,6 +564,13 @@
 				color: #fff;
 			}
 
+			.state-pill.tetris_ready.covered {
+				background: #ef4444;
+				color: #fff;
+				border-color: transparent;
+				font-weight: 700;
+			}
+
 			.state-pill.clean_slope.active {
 				background: #53bab2;
 			}
@@ -1268,6 +1275,10 @@
 									Tetris Ready
 								</span>
 								<span>
+									<i class="dot-swatch" style="background: #ef4444"></i>
+									Covered
+								</span>
+								<span>
 									<i class="dot-swatch" style="background: #53bab2"></i>
 									Clean Slope
 								</span>
@@ -1305,7 +1316,7 @@
 								<span class="tick" style="top: 52px">10</span>
 								<span class="tick" style="top: 98px">0</span>
 								<span class="tick state-tag" style="top: 112px; color: #9f5dc3"
-									>TR</span
+									>TR<span style="color: #ef4444">/CV</span></span
 								>
 								<span class="tick state-tag" style="top: 122px; color: #53bab2"
 									>CS</span
@@ -2361,10 +2372,11 @@
 						Math.min(20, 20 - lastPiece.board.top_idx)
 					);
 					stackHeightEl.textContent = height.toString().padStart(2, '0');
-					pillEls.tetris_ready.classList.toggle(
-						'active',
-						Boolean(lastPiece.board.tetris_ready)
-					);
+					const isReady = Boolean(lastPiece.board.tetris_ready);
+					const isCovered = !isReady && Boolean(lastPiece.board.covered);
+					pillEls.tetris_ready.classList.toggle('active', isReady);
+					pillEls.tetris_ready.classList.toggle('covered', isCovered);
+					pillEls.tetris_ready.textContent = isCovered ? 'CV' : 'TR';
 					pillEls.clean_slope.classList.toggle(
 						'active',
 						Boolean(lastPiece.board.clean_slope)
@@ -2379,7 +2391,10 @@
 					);
 				} else {
 					stackHeightEl.textContent = '00';
-					Object.values(pillEls).forEach(el => el.classList.remove('active'));
+					pillEls.tetris_ready.textContent = 'TR';
+					Object.values(pillEls).forEach(el =>
+						el.classList.remove('active', 'covered')
+					);
 				}
 
 				clearCanvas(boardCtx);
@@ -2419,8 +2434,10 @@
 					}
 
 					// Continuous 3px-wide state ribbon segments
-					if (piece.board.tetris_ready) {
-						boardCtx.fillStyle = BOARD_COLORS.tetris_ready;
+					if (piece.board.tetris_ready || piece.board.covered) {
+						boardCtx.fillStyle = piece.board.tetris_ready
+							? BOARD_COLORS.tetris_ready
+							: BOARD_COLORS.covered;
 						boardCtx.fillRect(
 							x,
 							STATE_RIBBON_YS[0],
