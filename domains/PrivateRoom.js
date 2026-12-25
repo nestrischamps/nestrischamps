@@ -9,7 +9,9 @@ class PrivateRoom extends Room {
 	}
 
 	addView(connection) {
-		super.addView(connection);
+		if (!super.addView(connection)) {
+			return false;
+		}
 
 		// send some standard info
 		connection.send(['setId', 0, this.owner.id]);
@@ -25,6 +27,9 @@ class PrivateRoom extends Room {
 			this.last_view_meta = connection.meta;
 			this.owner.makePlayer();
 		}
+
+		this.owner.onPrivateRoomViewAdded?.();
+		return true;
 	}
 
 	removeView(connection) {

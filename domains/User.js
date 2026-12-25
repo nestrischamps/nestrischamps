@@ -3,11 +3,9 @@ import PrivateRoom from './PrivateRoom.js';
 import MatchRoom from './MatchRoom.js';
 import Producer from './Producer.js';
 
-// Twitch stuff
-import { RefreshingAuthProvider } from '@twurple/auth';
+// Twitch chat (anonymous read-only)
 import { ChatClient } from '@twurple/chat';
-
-const TWITCH_CHAT_ENABLED = /^(1|true)$/i.test(process.env.TWITCH_CHAT_ENABLED);
+import config from '../modules/config.js';
 
 const USER_SESSION_TIMEOUT = 30 * 60 * 1000; // 30 minutes before we destroy user! TODO: Make tunable
 const LEAVE_ROOM_TIMEOUT = 30 * 1000; // allow 30s to reconnect
@@ -17,18 +15,6 @@ function is_spam(msg) {
 
 	return /become famous/i.test(msg) && /buy/i.test(msg);
 }
-
-// Singleton Auth Provider for Twitch chats
-class TwitchRefreshEmitter extends EventEmitter {}
-const twitchRefreshEmitter = new TwitchRefreshEmitter();
-const authProvider = new RefreshingAuthProvider({
-	clientId: process.env.TWITCH_CLIENT_ID,
-	clientSecret: process.env.TWITCH_CLIENT_SECRET,
-});
-
-authProvider.onRefresh((userId, args) => {
-	twitchRefreshEmitter.emit(userId, args);
-});
 
 class User extends EventEmitter {
 	constructor(user_object) {
@@ -55,7 +41,6 @@ class User extends EventEmitter {
 		this._handleProducerMessage = this._handleProducerMessage.bind(this);
 		this._handleProducerClose = this._handleProducerClose.bind(this);
 		this._handleMatchRoomClose = this._handleMatchRoomClose.bind(this);
-		this._onTwitchTokenRefreshed = this._onTwitchTokenRefreshed.bind(this);
 
 		this.producer.on('message', this._handleProducerMessage);
 		this.producer.on('close', this._handleProducerClose);
@@ -87,7 +72,24 @@ class User extends EventEmitter {
 		this.rival = user_object.rival || this.rival || '';
 		this.rival_reason = user_object.rival_reason || this.rival_reason || '';
 		this.interests = user_object.interests || this.interests || '';
+
+		const prev_twitch_login = this.twitch_login;
 		this.twitch_login = user_object.twitch_login || null;
+
+		if (this.twitch_login !== prev_twitch_login) {
+			if (this.chat_client) {
+				this._disconnectFromTwitchChat();
+			}
+			if (this.twitch_login && this.private_room?.hasViews()) {
+				this._connectToTwitchChat();
+			}
+		} else if (
+			!this.chat_client &&
+			this.twitch_login &&
+			this.private_room?.hasViews()
+		) {
+			this._connectToTwitchChat();
+		}
 	}
 
 	setProducerConnection(
@@ -174,10 +176,6 @@ class User extends EventEmitter {
 	setTwitchToken(token) {
 		// in memory only, not in DB
 		this.twitch_token = token;
-
-		if (this.connections.length) {
-			this._connectToTwitchChat();
-		}
 	}
 
 	hasTwitchToken() {
@@ -211,6 +209,9 @@ class User extends EventEmitter {
 		});
 
 		this.checkScheduleDestroy();
+	}
+
+	onPrivateRoomViewAdded() {
 		this._connectToTwitchChat();
 	}
 
@@ -289,102 +290,141 @@ class User extends EventEmitter {
 
 		this.closeRooms('expired');
 		this.emit('expired');
-
-		if (this.chat_client) {
-			this.chat_client.quit();
-			delete this.chat_client;
-			twitchRefreshEmitter.removeListener(
-				this.id,
-				this._onTwitchTokenRefreshed
-			);
-		}
+		this._disconnectFromTwitchChat();
 	}
 
-	_onTwitchTokenRefreshed({ accessToken, refreshToken, expiresIn }) {
-		// How to update the session object(s) directly?
-		this.twitch_token.access_token = accessToken;
-		this.twitch_token.refresh_token = refreshToken;
-		this.twitch_token.expires_in = expiresIn;
-	}
-
-	_connectToTwitchChat() {
-		if (!TWITCH_CHAT_ENABLED) return;
-
-		if (this.chat_client || !this.twitch_token?.id) {
-			return;
-		}
-
-		const twurpleToken = {
-			accessToken: this.twitch_token.access_token,
-			refreshToken: this.twitch_token.refresh_token,
-			expiresIn: 0,
-			obtainmentTimestamp: 0,
-		};
-
-		twitchRefreshEmitter.addListener(
-			this.twitch_token.id,
-			this._onTwitchTokenRefreshed
-		);
-		authProvider.addUser(this.twitch_token.id, twurpleToken, [
-			`chat:${this.twitch_token.id}`,
-		]);
-
-		this.chat_client = new ChatClient({
-			authProvider,
-			authIntents: [`chat:${this.twitch_token.id}`],
-			channels: [this.twitch_token.login],
-			readOnly: true,
+	_createChatClient(channel) {
+		return new ChatClient({
+			channels: [channel],
 			logger: {
 				minLevel: 'info',
 			},
 		});
+	}
 
-		this.chat_client.onMessage((channel, user, message) => {
+	_disconnectFromTwitchChat() {
+		if (!this.chat_client) return;
+
+		this.chat_client.quit();
+		this.chat_client = null;
+	}
+
+	_connectToTwitchChat() {
+		if (!config.get('auth.twitch.chat_enabled')) return;
+
+		if (this.chat_client || !this.twitch_login) {
+			return;
+		}
+
+		const channel = this.twitch_login;
+		const client = this._createChatClient(channel);
+		this.chat_client = client;
+
+		const sendChatMessage = payload => {
+			this.private_room.sendToViews(['message', payload]);
+		};
+
+		client.onConnect(() => {
+			console.log(`TWITCH: chat_client connected for ${channel}`);
+		});
+
+		client.onDisconnect((manually, reason) => {
+			if (!manually) {
+				console.warn(
+					`TWITCH: chat_client disconnected for ${channel}:`,
+					reason?.message || reason
+				);
+			}
+		});
+
+		client.onJoinFailure((ch, reason) => {
+			console.warn(`TWITCH: failed to join ${ch}: ${reason}`);
+		});
+
+		client.onMessage((_channel, user, message, msg) => {
 			if (is_spam(message)) {
-				// TODO: find API to do ban user automatically
 				return;
 			}
 
-			this.send([
-				'message',
-				{
-					user: user,
-					username: user,
-					display_name: user,
-					message: message || '',
-				},
-			]);
+			sendChatMessage({
+				id: msg?.id || null,
+				user,
+				username: user,
+				display_name: msg?.userInfo?.displayName || user,
+				color: msg?.userInfo?.color || null,
+				message: message || '',
+			});
 		});
 
-		this.chat_client.onSub((channel, user) => {
-			this.send([
-				'message',
-				{
-					user: this.twitch_token.login,
-					username: this.twitch_token.login,
-					display_name: this.display_name,
-					message: `Thanks to ${user} for subscribing to the channel!`,
-				},
-			]);
+		client.onAction((_channel, user, message, msg) => {
+			if (is_spam(message)) {
+				return;
+			}
+
+			sendChatMessage({
+				id: msg?.id || null,
+				user,
+				username: user,
+				display_name: msg?.userInfo?.displayName || user,
+				color: msg?.userInfo?.color || null,
+				message: message || '',
+				action: true,
+			});
 		});
 
-		this.chat_client.onRaid((channel, user, raidInfo) => {
-			this.send([
-				'message',
-				{
-					user: user,
-					username: user,
-					display_name: raidInfo.displayName,
-					message: `Woohoo! ${raidInfo.displayName} is raiding with a party of ${raidInfo.viewerCount}. Thanks for the raid ${raidInfo.displayName}!`,
-				},
-			]);
+		client.onSub((_channel, user, subInfo) => {
+			sendChatMessage({
+				user: channel,
+				username: channel,
+				display_name: this.display_name || channel,
+				message: `Thanks to ${subInfo?.displayName || user} for subscribing to the channel!`,
+			});
 		});
 
-		this.chat_client.connect();
+		client.onResub((_channel, user, subInfo) => {
+			sendChatMessage({
+				user: channel,
+				username: channel,
+				display_name: this.display_name || channel,
+				message: `Thanks to ${subInfo?.displayName || user} for resubscribing (${subInfo?.months || 1} months)!`,
+			});
+		});
 
-		console.log(
-			`TWITCH: chat_client connected for ${this.twitch_token.login} - ${this.twitch_token.id}`
-		);
+		client.onCommunitySub((_channel, user, subInfo) => {
+			sendChatMessage({
+				user: channel,
+				username: channel,
+				display_name: this.display_name || channel,
+				message: `${subInfo?.gifterDisplayName || user} gifted ${subInfo?.count || 1} subs to the community!`,
+			});
+		});
+
+		client.onRaid((_channel, user, raidInfo) => {
+			sendChatMessage({
+				user,
+				username: user,
+				display_name: raidInfo.displayName,
+				message: `Woohoo! ${raidInfo.displayName} is raiding with a party of ${raidInfo.viewerCount}. Thanks for the raid ${raidInfo.displayName}!`,
+			});
+		});
+
+		client.onMessageRemove((_channel, messageId) => {
+			this.private_room.sendToViews(['removeMessage', messageId]);
+		});
+
+		client.onTimeout((_channel, user) => {
+			this.private_room.sendToViews(['removeUserMessages', user]);
+		});
+
+		client.onBan((_channel, user) => {
+			this.private_room.sendToViews(['removeUserMessages', user]);
+		});
+
+		client.onChatClear(() => {
+			this.private_room.sendToViews(['clearChat']);
+		});
+
+		client.connect();
 	}
 }
 
