@@ -1,7 +1,7 @@
 # RFC: Live Move Accuracy Metric for Classic NES Tetris
 
 - Status: Draft (open for community feedback)
-- Reference engine: [StackRabbit](https://github.com/GregoryCannon/StackRabbit) (evaluated against [timotheeg/StackRabbit@bef31fa](https://github.com/timotheeg/StackRabbit/tree/bef31fa94f6bfa3c91eea9d37f153e34854b2073))
+- Reference engine: [StackRabbit](https://github.com/GregoryCannon/StackRabbit) (evaluated against `master@a1dba35` plus [StackRabbit#47](https://github.com/GregoryCannon/StackRabbit/pull/47) for `skipNnb` and `playerSiblingBreadth`)
 
 ## Summary
 
@@ -9,7 +9,7 @@ This RFC defines a live move accuracy metric (`0%` to `100%`) for Classic NES Te
 
 - Every placed piece is compared against StackRabbit's best reachable move for that player's movement profile (DAS, tap Hz, or roll Hz).
 - Each move's error is capped and averaged across the game, then turned into a `0%` to `100%` score using a smooth exponential decay curve.
-- Recommended engine settings are fixed (`aggressionLevel = 'safe'`, `playoutLength = 1`, `pruningBreadth = 12`) so scores stay comparable across matches.
+- Recommended engine settings are fixed (`aggressionLevel = 'safe'`, `200x5` playouts, `pruningBreadth = 6`, `playerSiblingBreadth = 6`, `skipNnb = true` when next-box preview is visible) so scores stay comparable across matches.
 - Implementation details specific to NestrisChamps are separated into the [Addendum](#addendum-nestrischamps-implementation).
 
 ## 1. Motivation
@@ -40,8 +40,9 @@ If you play Tetris but do not follow engine internals, here is what each StackRa
 - Board evaluation: StackRabbit assigns a numeric score to any board state. Higher scores mean cleaner, more Tetris-ready stacks with fewer dependencies. Lower scores mean holes, overhangs, or high-stack danger.
 - `evalLoss`: the gap between StackRabbit's best move and the move the player actually made. `evalLoss = 0` means the player matched StackRabbit's #1 choice. `evalLoss = 20` means the player gave up 20 board-value points.
 - `AfterAdjustment` vs `NoAdjustment`: when a next-box preview is visible, StackRabbit scores how well your move sets up the known next piece (`AfterAdjustment`). In No-Next-Box (NNB) games, there is no next piece to adjust for, so it uses `NoAdjustment`.
-- Playout depth (`playoutLength`): how many future pieces ahead StackRabbit simulates after placing the current and next pieces. `playoutLength = 1` tests all 7 possible pieces exhaustively. `playoutLength = 2` tests all 49 two-piece sequences.
-- Pruning breadth (`pruningBreadth`): StackRabbit first does a fast scan of every legal drop on the board. To stay fast, it keeps only the top `N` candidate moves (default `12`) for the deeper playout simulation. The player's actual move is always included so it can be scored.
+- Playout depth (`playoutLength`) and count (`playoutCount`): how many future pieces ahead StackRabbit simulates after placing the current and next pieces, and how many sequences it plays out. `playoutLength <= 3` runs all `7^playoutLength` sequences exhaustively (`7x1`, `49x2`, `343x3`). For `playoutLength > 3`, StackRabbit pulls from a fixed static table (`canonical_sequences`), so `200x5` runs 200 deterministic 5-piece sequences with no RNG.
+- Pruning breadth (`pruningBreadth`, `b`): StackRabbit first does a fast scan of every legal drop on the board. To stay fast, it keeps only the top `b` candidate pairs (proposed: `6`, down from the default `12`) for the deeper playout simulation to find the best move.
+- Player-sibling breadth (`playerSiblingBreadth`, `K`): how many next-piece continuations starting from the player's actual first-piece placement get deep playouts, ranked by static eval (proposed: `6`, instead of playing out all 20 to 35 legal follow-ups).
 - Aggression level (`safe`, `aggro`, `hyper`): how willing StackRabbit is to stack high for Tetrises instead of burning early.
 - Movement profile (DAS or Hz): the assumed shifting speed (for example 10 Hz charged DAS, 12 Hz tap, or 20 Hz roll). It decides which board placements are physically reachable for that player.
 
@@ -259,24 +260,40 @@ Note on board-score scaling: Sequences A, B, and C assume healthy boards (`best 
 
 ### Canonical engine profile
 
-For `playoutLength <= 3`, StackRabbit runs exhaustive playouts (`7^playoutLength` sequences with no randomness). A fixed configuration produces deterministic results for a given StackRabbit commit.
+All playout depths in StackRabbit are deterministic for a given commit:
 
-Recommended settings for this RFC:
+- `playoutLength <= 3` runs exhaustive sequences (`7^playoutLength`).
+- `playoutLength > 3` reads from the static `canonical_sequences` table with no randomness.
+
+Recommended settings for this RFC (using the two optional `RATE_MOVE` fields proposed in [StackRabbit#47](https://github.com/GregoryCannon/StackRabbit/pull/47)):
 
 | Setting | Recommended value | Rationale |
 | --- | --- | --- |
 | `aggressionLevel` | `'safe'` | Keeps one fixed benchmark across all broadcasts. Exposing `aggro` or `hyper` shifts the target move and breaks comparability. |
-| `playoutLength` | `1` | Exhaustive 7-piece lookahead (~4 ms avg in browser WASM). Keeps live multi-player overlays and sped-up replays fast. |
-| `pruningBreadth` | `12` | StackRabbit's default. Sends the top 12 candidate moves plus the player's actual move through playouts. |
+| `playoutLength` | `5` | Captures longer-term stacking structure that `7x1` and `49x2` miss. |
+| `playoutCount` | `200` | Matches `400x5` grades closely while staying inside a live WASM budget. |
+| `pruningBreadth` (`b`) | `6` | Cuts top-candidate playouts in half with minimal drift, since the player's move is evaluated separately. |
+| `playerSiblingBreadth` (`K`) | `6` | Caps next-piece continuations after the player's placement to the top 6 by static eval instead of all 20 to 35 legal drops. |
+| `skipNnb` | `true` (when preview is visible) | Skips unused No-Next-Box playouts when `nextPiece` is known. Must be `false` for NNB games (`preview === null`). |
 
-Browser WASM benchmark timings (15 sample moves from real gameplay, game `692278`):
+Why unmodified `rateMove` was too slow at depth 5:
 
-- `7x1` (`playoutLength = 1`): `~4 ms` avg (`12 ms` max). Effortless for 4-player live layouts.
-- `49x2` (`playoutLength = 2`): `~41 ms` avg (`64 ms` max). Comfortable for live 2-to-4 player layouts.
-- `343x3` (`playoutLength = 3`): `~404 ms` avg (`637 ms` max). Near or slower than 1 player's piece rate at level 19/29 (~330 to 500 ms per piece).
-- `400x5` (`playoutLength = 5`, 400 sampled playouts): `~843 ms` avg (`1.3 s` max). Gives stronger judgment in complex positions (and repeated calls returned identical numbers in WASM), but runs ~2x slower than real time per worker in browser overlays.
+- Unmodified `rateMove` ran ~5 to 7x slower than `getMove` at the same depth.
+- It ran NNB playouts even when `nextPiece` was known and only `AfterAdjustment` scores were used.
+- Its `isPlayerSibling` loop ran full playouts on every legal second-piece placement after the player's move (typically 20 to 35), ignoring `pruningBreadth`.
 
-Any change to `playoutLength`, `pruningBreadth`, `aggressionLevel`, or the StackRabbit commit should be treated as a new metric version (just like Stockfish upgrades on Lichess or CAPS v1 to CAPS2 on Chess.com).
+V8 WASM benchmark timings (100 sampled moves across games `692278` and `692297`, `-O3`, Core Ultra 9 275HX, 12 Hz, compared against unmodified `400x5 b=12`):
+
+| Config | avg ms | max ms | pts avg diff (cap 30) | Exact grade | Within 1 grade |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `400x5 b=12` (unmodified) | 724.2 | 1167.2 | 0.00 | 100% | 100% |
+| `400x5 b=6 skipNnb=1 K=6` | 139.1 | 217.0 | 0.17 | 95% | 98% |
+| `200x5 b=6 skipNnb=1 K=6` | 70.3 | 110.2 | 0.42 | 93% | 98% |
+| `150x5 b=6 skipNnb=1 K=6` | 52.9 | 82.6 | 0.46 | 91% | 98% |
+| `49x2 b=12` (unmodified) | 34.3 | 56.7 | 1.22 | 79% | 94% |
+| `7x1 b=12` (unmodified) | 3.1 | 5.5 | 1.46 | 76% | 92% |
+
+Any change to `playoutLength`, `playoutCount`, `pruningBreadth`, `playerSiblingBreadth`, `aggressionLevel`, or the StackRabbit commit (including future self-distilled eval weights) should be treated as a new metric version (just like Stockfish upgrades on Lichess or CAPS v1 to CAPS2 on Chess.com).
 
 ### Player movement profile input
 
@@ -330,7 +347,7 @@ Feedback on any of these questions is welcome directly on this PR:
    - Option A: judge against what is reachable from the spawned `dasCharge`.
    - Option B: always judge against charged DAS.
    - Tradeoff: losing DAS during a tuck is normal DAS play, while losing DAS from a mistimed tap is an execution mistake. Board state alone cannot cleanly separate them.
-4. Search depth inside a live browser WASM budget (~50 to 100 ms per move): should we stay with `49x2`, or trade `playoutCount` / `pruningBreadth` for deeper sampled lookahead (for example `50x4` or `40x5` with smaller breadth)? And is sampled playout (depth `> 3`) guaranteed deterministic across builds and platforms?
+4. Depth-5 profile budget (`200x5` vs `150x5` vs self-distillation): is `200x5 b=6 K=6` (~70 ms avg in V8 WASM on a fast desktop) the right canonical profile for live multi-player broadcasts, or should slower/OBS-loaded rigs target `150x5` (~53 ms)? This should also be revisited once StackRabbit's self-distilled eval weights land.
 5. Cumulative vs rolling window vs exponential moving average (EMA):
    - Cumulative `meanLoss` (proposed): weights every piece in the game equally, matching full-game TRT and Efficiency.
    - Fixed rolling window (for example last 20 to 30 pieces): highlights recent form, though values jump slightly as old mistakes exit the window.
@@ -343,7 +360,14 @@ Feedback on any of these questions is welcome directly on this PR:
 
 How NestrisChamps specifically computes, transports, and renders this metric:
 
-- Reference implementation: [nestrischamps#275](https://github.com/nestrischamps/nestrischamps/pull/275) added the StackRabbit accuracy pipeline in `BaseGame` and wired it into `jdish` (1p) and `accuracy` (4p). [nestrischamps#278](https://github.com/nestrischamps/nestrischamps/pull/278) switched aggregation to mean capped eval loss. [nestrischamps#284](https://github.com/nestrischamps/nestrischamps/pull/284) added the 1080p `stats` layout with live eval loss and running accuracy timelines.
+- Reference implementation:
+  - [nestrischamps#275](https://github.com/nestrischamps/nestrischamps/pull/275) added the StackRabbit accuracy pipeline in `BaseGame` and wired it into `jdish` (1p) and `accuracy` (4p).
+  - [nestrischamps#278](https://github.com/nestrischamps/nestrischamps/pull/278) switched aggregation to mean capped eval loss.
+  - [nestrischamps#284](https://github.com/nestrischamps/nestrischamps/pull/284) and [nestrischamps#286](https://github.com/nestrischamps/nestrischamps/pull/286) added and refined the 1080p `stats` layout with live eval loss and running accuracy timelines.
+  - [nestrischamps#285](https://github.com/nestrischamps/nestrischamps/pull/285) added board-score scaling (`1x` to `4x`) and aligned move grades to `1 / 5 / 10 / 20` adjusted loss.
+  - [nestrischamps#287](https://github.com/nestrischamps/nestrischamps/pull/287) added timeline optimizations and panel layout updates in `stats`.
+  - [nestrischamps#288](https://github.com/nestrischamps/nestrischamps/pull/288) upgraded live and replay move rating to `200x5 b=6 K=6` with `skipNnb`, built from [StackRabbit#47](https://github.com/GregoryCannon/StackRabbit/pull/47).
+- Default move-rating profile (`public/views/StackRabbit.js`): `DEFAULT_RATE_MOVE_PROFILE` sets `playoutLength: 5`, `playoutCount: 200`, `pruningBreadth: 6`, and `playerSiblingBreadth: 6`. Both `Player.js` and `replay.js` pass `skipNnb: nextPiece !== null`, while ghost-piece recommendations (`getMove`) remain at `49x2` (`playoutLength: 2`).
 - Code constant mapping (`public/views/accuracy.js`):
   - `BOARD_SCALE_DIVISOR` -> `ACCURACY_BOARD_SCALE_DIVISOR` (`100`)
   - `BOARD_SCALE_MAX` -> `ACCURACY_BOARD_SCALE_MAX` (`4`)
