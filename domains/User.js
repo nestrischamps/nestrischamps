@@ -87,6 +87,7 @@ class User extends EventEmitter {
 		this.rival = user_object.rival || this.rival || '';
 		this.rival_reason = user_object.rival_reason || this.rival_reason || '';
 		this.interests = user_object.interests || this.interests || '';
+		this.twitch_login = user_object.twitch_login || null;
 	}
 
 	setProducerConnection(

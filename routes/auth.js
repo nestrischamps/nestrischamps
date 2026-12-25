@@ -491,6 +491,10 @@ router.get(
 				identity.id
 			);
 
+			if (removed?.provider === 'twitch') {
+				await UserDAO.getUserById(req.session.user.id, true);
+			}
+
 			const new_token = { ...req.session.token };
 
 			delete new_token[removed.provider]; // we clear the identity tokens from the session
