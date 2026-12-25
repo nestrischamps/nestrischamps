@@ -49,22 +49,47 @@ class UserDAO {
 
 		// TODO: wrap all the queries here in a transaction
 
-		const identity = await dbPool.query(
-			`INSERT INTO user_identities
-			(provider, provider_user_id, login, email)
-			VALUES
-			($1, $2, $3, $4)
-			ON CONFLICT(provider, provider_user_id)
-			DO UPDATE SET login=EXCLUDED.login, last_login_at=NOW()
-			RETURNING user_id
-			`,
-			[
-				options.provider,
-				user_data.id,
-				user_data.login || null,
-				(user_data.email || '').toLowerCase() || null,
-			]
-		);
+		// Clear any stale cached login held by another account so recycled handles never trip IDX_user_identity_login.
+		const db_client = await dbPool.connect();
+		let identity;
+
+		try {
+			await db_client.query('BEGIN');
+
+			if (user_data.login) {
+				await db_client.query(
+					`UPDATE user_identities
+					SET login=NULL
+					WHERE provider=$1 AND login=$2 AND provider_user_id<>$3
+					`,
+					[options.provider, user_data.login, user_data.id]
+				);
+			}
+
+			identity = await db_client.query(
+				`INSERT INTO user_identities
+				(provider, provider_user_id, login, email)
+				VALUES
+				($1, $2, $3, $4)
+				ON CONFLICT(provider, provider_user_id)
+				DO UPDATE SET login=EXCLUDED.login, last_login_at=NOW()
+				RETURNING user_id
+				`,
+				[
+					options.provider,
+					user_data.id,
+					user_data.login || null,
+					(user_data.email || '').toLowerCase() || null,
+				]
+			);
+
+			await db_client.query('COMMIT');
+		} catch (err) {
+			await db_client.query('ROLLBACK');
+			throw err;
+		} finally {
+			db_client.release();
+		}
 
 		let user_id = identity.rows?.[0]?.user_id;
 
