@@ -1,4 +1,4 @@
-const WASM_RABBIT_VERSION = 'bef31fa';
+const WASM_RABBIT_VERSION = 'c837ca6';
 
 var Module = {
 	initialized: false,
@@ -31,7 +31,11 @@ const SR_PIECES_INDEXES = {
 
 const DELIM = '|';
 
-function getStackRabbitArgString(args, includeSecondBoard = false) {
+function getStackRabbitArgString(
+	args,
+	includeSecondBoard = false,
+	includeRateOptions = false
+) {
 	// Make playouts exhaustive for small lengths
 	const playoutCount =
 		args.playoutLength <= 3
@@ -57,6 +61,14 @@ function getStackRabbitArgString(args, includeSecondBoard = false) {
 		args.aggressionLevel ?? 'safe',
 		args.dasCharge ?? -1,
 	];
+
+	if (
+		includeRateOptions &&
+		(args.skipNnb !== undefined || args.playerSiblingBreadth !== undefined)
+	) {
+		fieldsToJoin.push(args.skipNnb ? 1 : 0);
+		fieldsToJoin.push(args.playerSiblingBreadth ?? -1);
+	}
 
 	return fieldsToJoin.join(DELIM) + DELIM; // The C++ parsing requires an extra delimiter at the end.
 }
@@ -90,7 +102,9 @@ const API = {
 		if (!args.secondBoard) {
 			throw new Error('rateMove requires secondBoard');
 		}
-		return parseResult(Module.rateMove(getStackRabbitArgString(args, true)));
+		return parseResult(
+			Module.rateMove(getStackRabbitArgString(args, true, true))
+		);
 	},
 };
 
