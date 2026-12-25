@@ -86,6 +86,22 @@
 				min-height: 0;
 			}
 
+			#stream_bg.left {
+				grid-template-columns: 310px 402px 1164px;
+			}
+
+			#stream_bg.left .col-right {
+				order: 1;
+			}
+
+			#stream_bg.left .col-mid {
+				order: 2;
+			}
+
+			#stream_bg.left .col-left {
+				order: 3;
+			}
+
 			/* Unified vertical alignment spine for every graph track */
 			.track-row {
 				display: grid;
@@ -1777,13 +1793,16 @@
 			const PCT_CANVAS_H_NO_DAS = 150;
 			const PCT_AXIS_LEVELS = [1, 0.75, 0.5, 0.25, 0];
 
-			if (QueryString.get('bg') === '0') {
-				document.getElementById('stream_bg').style.backgroundColor =
-					'transparent';
-			}
-
 			// DOM refs
 			const streamBg = document.getElementById('stream_bg');
+
+			if (QueryString.get('bg') === '0') {
+				streamBg.style.backgroundColor = 'transparent';
+			}
+
+			if (QueryString.get('left') === '1') {
+				streamBg.classList.add('left');
+			}
 			const trtAxisEl = document.getElementById('trt_axis');
 			const effAxisEl = document.getElementById('eff_axis');
 			const accAxisEl = document.getElementById('acc_axis');
