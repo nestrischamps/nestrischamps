@@ -18,6 +18,13 @@ export const STACKRABBIT_INPUT_TIMELINES = {
 
 export const STACKRABBIT_AGGRESSION_LEVELS = ['safe', 'aggro', 'hyper'];
 
+export const DEFAULT_RATE_MOVE_PROFILE = Object.freeze({
+	playoutLength: 5,
+	playoutCount: 200,
+	pruningBreadth: 6,
+	playerSiblingBreadth: 6,
+});
+
 export function isValidInputSpeed(value) {
 	return (
 		typeof value === 'string' &&
@@ -67,6 +74,10 @@ export function buildMoveParams({
 	secondField = null,
 	inputSpeed = '12',
 	playoutLength = 2,
+	playoutCount,
+	pruningBreadth,
+	skipNnb,
+	playerSiblingBreadth,
 	aggressionLevel = 'safe',
 	dasCharge = -1,
 }) {
@@ -85,6 +96,18 @@ export function buildMoveParams({
 
 	if (secondField) {
 		params.secondBoard = encodeBoard(secondField);
+	}
+	if (playoutCount !== undefined) {
+		params.playoutCount = playoutCount;
+	}
+	if (pruningBreadth !== undefined) {
+		params.pruningBreadth = pruningBreadth;
+	}
+	if (skipNnb !== undefined) {
+		params.skipNnb = skipNnb;
+	}
+	if (playerSiblingBreadth !== undefined) {
+		params.playerSiblingBreadth = playerSiblingBreadth;
 	}
 
 	return params;
