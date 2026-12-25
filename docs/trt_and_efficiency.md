@@ -41,6 +41,8 @@ All three players cleared 4 out of 7 lines in tetrises, so all three have the ex
 
 Efficiency separates these three sequences cleanly. A player who burns cleanly with doubles and triples preserves scoring pace much better than a player forced into singles.
 
+Notice Player A: `TRT` and `EFF%` are both `57%`. When a player clears only tetrises and singles, `TRT` and `EFF%` are strictly identical. They only diverge once doubles or triples are scored.
+
 For commentators and viewers, the takeaway is simple:
 
 - `TRT` grows only on tetrises; every burn reduces it equally.
@@ -101,6 +103,22 @@ EFF_ratio = clamp((EFF_raw - 40) / (300 - 40), 0, 1)
 Display percentage is `Math.round(EFF_ratio * 100)` formatted with [`getPercent`](../public/views/utils.js) (`00%` through `99%`, and `100` for `100%`).
 
 Note that before any line is cleared (`L = 0`), `EFF_raw = 0`, which clamps below the `40` floor to `0%` (`00%` on screen).
+
+### How `EFF%` relates to `TRT`
+
+Let `L_1`, `L_2`, `L_3`, and `L_4` be the lines cleared via singles, doubles, triples, and tetrises (`L = L_1 + L_2 + L_3 + L_4`). Subtracting the 40-point-per-line single baseline gives:
+
+```text
+EFF_raw   = 40 + (10 * L_2 + 60 * L_3 + 260 * L_4) / L
+EFF_ratio = (EFF_raw - 40) / 260
+          = TRT + (1 / 26) * (L_2 / L) + (3 / 13) * (L_3 / L)
+```
+
+For any game with at least one line clear (`L > 0`):
+
+- When a player clears only tetrises and singles (`L_2 = 0` and `L_3 = 0`), `EFF_ratio` and `TRT` are strictly identical.
+- `EFF%` is always greater than or equal to `TRT`.
+- Any gap between `EFF%` and `TRT` comes entirely from doubles (`1/26`, about `3.8%` of a tetris line above a single) and triples (`3/13`, about `23.1%` of a tetris line above a single). Comparing the two curves side-by-side shows how much burning used doubles and triples rather than singles.
 
 ## Raw vs percentage in NestrisChamps
 
