@@ -2,6 +2,17 @@ import User from '../domains/User.js';
 import dbPool from '../modules/db.js';
 import { ulid } from 'ulid';
 
+const USER_SELECT_WITH_TWITCH_LOGIN = `
+	SELECT u.*, (
+		SELECT ui.login
+		FROM user_identities ui
+		WHERE ui.user_id = u.id AND ui.provider = 'twitch'
+		ORDER BY ui.last_login_at DESC
+		LIMIT 1
+	) AS twitch_login
+	FROM users u
+`;
+
 class UserDAO {
 	constructor() {
 		this.users_by_id = new Map();
@@ -38,22 +49,47 @@ class UserDAO {
 
 		// TODO: wrap all the queries here in a transaction
 
-		const identity = await dbPool.query(
-			`INSERT INTO user_identities
-			(provider, provider_user_id, login, email)
-			VALUES
-			($1, $2, $3, $4)
-			ON CONFLICT(provider, provider_user_id)
-			DO UPDATE SET last_login_at=NOW()
-			RETURNING user_id
-			`,
-			[
-				options.provider,
-				user_data.id,
-				user_data.login || null,
-				(user_data.email || '').toLowerCase() || null,
-			]
-		);
+		// Clear any stale cached login held by another account so recycled handles never trip IDX_user_identity_login.
+		const db_client = await dbPool.connect();
+		let identity;
+
+		try {
+			await db_client.query('BEGIN');
+
+			if (user_data.login) {
+				await db_client.query(
+					`UPDATE user_identities
+					SET login=NULL
+					WHERE provider=$1 AND login=$2 AND provider_user_id<>$3
+					`,
+					[options.provider, user_data.login, user_data.id]
+				);
+			}
+
+			identity = await db_client.query(
+				`INSERT INTO user_identities
+				(provider, provider_user_id, login, email)
+				VALUES
+				($1, $2, $3, $4)
+				ON CONFLICT(provider, provider_user_id)
+				DO UPDATE SET login=EXCLUDED.login, last_login_at=NOW()
+				RETURNING user_id
+				`,
+				[
+					options.provider,
+					user_data.id,
+					user_data.login || null,
+					(user_data.email || '').toLowerCase() || null,
+				]
+			);
+
+			await db_client.query('COMMIT');
+		} catch (err) {
+			await db_client.query('ROLLBACK');
+			throw err;
+		} finally {
+			db_client.release();
+		}
 
 		let user_id = identity.rows?.[0]?.user_id;
 
@@ -243,9 +279,9 @@ class UserDAO {
 		} while (false); // eslint-disable-line no-constant-condition
 
 		// we force fetch to:
-		// 1) get the correct data shape
+		// 1) get the correct data shape (including any newly linked twitch_login)
 		// 2) ensure we get the latest secret
-		return this.getUserById(user_id);
+		return this.getUserById(user_id, true);
 	}
 
 	async deleteUser(user) {
@@ -283,9 +319,10 @@ class UserDAO {
 		let user = this.users_by_id.get(id);
 
 		if (!user || force_fetch) {
-			const result = await dbPool.query('SELECT * FROM users WHERE id=$1', [
-				id,
-			]);
+			const result = await dbPool.query(
+				`${USER_SELECT_WITH_TWITCH_LOGIN} WHERE u.id=$1`,
+				[id]
+			);
 
 			if (result.rows.length) {
 				// we have the latest data, but another process may have
@@ -308,9 +345,10 @@ class UserDAO {
 		let user = this.users_by_login.get(login);
 
 		if (!user || force_fetch) {
-			const result = await dbPool.query('SELECT * FROM users WHERE login=$1', [
-				login,
-			]);
+			const result = await dbPool.query(
+				`${USER_SELECT_WITH_TWITCH_LOGIN} WHERE u.login=$1`,
+				[login]
+			);
 
 			if (result.rows.length) {
 				// async double-check for sanity
@@ -331,9 +369,10 @@ class UserDAO {
 		let user = this.users_by_secret.get(secret);
 
 		if (!user) {
-			const result = await dbPool.query('SELECT * FROM users WHERE secret=$1', [
-				secret,
-			]);
+			const result = await dbPool.query(
+				`${USER_SELECT_WITH_TWITCH_LOGIN} WHERE u.secret=$1`,
+				[secret]
+			);
 
 			if (result.rows.length) {
 				// async double-check for sanity

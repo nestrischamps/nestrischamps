@@ -9,7 +9,9 @@ class PrivateRoom extends Room {
 	}
 
 	addView(connection) {
-		super.addView(connection);
+		if (!super.addView(connection)) {
+			return false;
+		}
 
 		// send some standard info
 		connection.send(['setId', 0, this.owner.id]);
@@ -25,16 +27,25 @@ class PrivateRoom extends Room {
 			this.last_view_meta = connection.meta;
 			this.owner.makePlayer();
 		}
+
+		this.owner.onPrivateRoomViewAdded?.();
+		return true;
 	}
 
 	removeView(connection) {
-		super.removeView(connection);
+		const removed = super.removeView(connection);
 
 		if (connection.id === this.last_view_peer_id) {
 			this.last_view_peer_id = null;
 			this.last_view_meta = null;
 			this.owner.makePlayer();
 		}
+
+		if (removed && !this.hasViews()) {
+			this.owner.onPrivateRoomEmpty?.();
+		}
+
+		return removed;
 	}
 }
 
