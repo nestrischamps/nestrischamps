@@ -192,15 +192,15 @@
 
 			/* Group A: Clear-Based Timeline */
 			#clear_timeline {
-				height: 227px;
+				height: 259px;
 				display: flex;
 				flex-direction: column;
 			}
 
 			.clear-track {
-				height: 112px;
-				padding-top: 9px;
-				padding-bottom: 9px;
+				height: 128px;
+				padding-top: 6px;
+				padding-bottom: 6px;
 			}
 
 			.rail-kpi {
@@ -235,7 +235,7 @@
 
 			/* Group B: Piece-Based Timeline */
 			#piece_timeline {
-				height: 820px;
+				height: 788px;
 				display: flex;
 				flex-direction: column;
 			}
@@ -256,6 +256,7 @@
 			.piece-header-meta {
 				display: flex;
 				align-items: center;
+				justify-content: center;
 				gap: 12px;
 				font-size: 11px;
 				color: var(--muted);
@@ -485,17 +486,28 @@
 				border-radius: 2px;
 			}
 
+			#das_track .track-head-left {
+				gap: 24px;
+			}
+
 			.das-counts {
 				display: flex;
 				align-items: center;
 				gap: 10px;
-				font-size: 11px;
+				font-size: 10px;
+				color: var(--muted);
+			}
+
+			.das-counts strong {
+				color: var(--text);
+				font-weight: 600;
 			}
 
 			.das-counts .badge {
 				display: inline-flex;
 				align-items: center;
 				gap: 4px;
+				white-space: nowrap;
 			}
 
 			.dot-swatch {
@@ -562,9 +574,9 @@
 
 			/* Running Accuracy Track */
 			#accuracy_track {
-				height: 188px;
-				padding-top: 5px;
-				padding-bottom: 5px;
+				height: 156px;
+				padding-top: 7px;
+				padding-bottom: 7px;
 				display: flex;
 				flex-direction: column;
 				gap: 4px;
@@ -1088,12 +1100,14 @@
 							class="plot"
 							id="trt_canvas"
 							width="944"
-							height="94"
+							height="116"
 						></canvas>
 						<div class="y-axis" id="trt_axis">
 							<span class="tick" style="top: 8px">100%</span>
-							<span class="tick" style="top: 47px">50%</span>
-							<span class="tick" style="top: 86px">0%</span>
+							<span class="tick" style="top: 33px">75%</span>
+							<span class="tick" style="top: 58px">50%</span>
+							<span class="tick" style="top: 83px">25%</span>
+							<span class="tick" style="top: 108px">0%</span>
 						</div>
 					</div>
 
@@ -1109,12 +1123,14 @@
 							class="plot"
 							id="eff_canvas"
 							width="944"
-							height="94"
+							height="116"
 						></canvas>
 						<div class="y-axis" id="eff_axis">
 							<span class="tick" style="top: 8px">100%</span>
-							<span class="tick" style="top: 47px">50%</span>
-							<span class="tick" style="top: 86px">0%</span>
+							<span class="tick" style="top: 33px">75%</span>
+							<span class="tick" style="top: 58px">50%</span>
+							<span class="tick" style="top: 83px">25%</span>
+							<span class="tick" style="top: 108px">0%</span>
 						</div>
 					</div>
 				</section>
@@ -1267,22 +1283,24 @@
 							>
 								<div class="das-gauge-wrap">
 									<span class="track-head-stat"
-										>INST <strong id="das_inst_head">--</strong></span
+										>INSTANT DAS CHARGE
+										<strong id="das_inst_head">--</strong></span
 									>
 									<canvas id="das_gauge_canvas" width="80" height="10"></canvas>
 								</div>
 								<div class="das-counts">
+									<span class="micro-label">DAS Performance</span>
 									<span class="badge">
-										<span class="dot-swatch" id="swatch_das_bad"></span>
-										<strong id="das_bad">000</strong>
+										<span class="dot-swatch" id="swatch_das_great"></span>
+										GREAT <strong id="das_great">000</strong>
 									</span>
 									<span class="badge">
 										<span class="dot-swatch" id="swatch_das_ok"></span>
-										<strong id="das_ok">000</strong>
+										OK <strong id="das_ok">000</strong>
 									</span>
 									<span class="badge">
-										<span class="dot-swatch" id="swatch_das_great"></span>
-										<strong id="das_great">000</strong>
+										<span class="dot-swatch" id="swatch_das_bad"></span>
+										BAD <strong id="das_bad">000</strong>
 									</span>
 								</div>
 							</div>
@@ -1413,21 +1431,21 @@
 								class="plot"
 								id="acc_canvas"
 								width="944"
-								height="152"
+								height="116"
 							></canvas>
 							<div class="y-axis">
 								<span class="tick" style="top: 8px">100%</span>
-								<span class="tick" style="top: 42px">75%</span>
-								<span class="tick" style="top: 76px">50%</span>
-								<span class="tick" style="top: 110px">25%</span>
-								<span class="tick" style="top: 144px">0%</span>
+								<span class="tick" style="top: 33px">75%</span>
+								<span class="tick" style="top: 58px">50%</span>
+								<span class="tick" style="top: 83px">25%</span>
+								<span class="tick" style="top: 108px">0%</span>
 							</div>
 						</div>
 					</div>
 
 					<div class="track-divider"></div>
 
-					<!-- Track 5: Height & State -->
+					<!-- Track 6: Height & State -->
 					<div id="board_track">
 						<div class="track-row track-head">
 							<div class="micro-label">Height &amp; State</div>
