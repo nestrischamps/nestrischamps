@@ -632,6 +632,34 @@ describe('Board covered well state', () => {
 			expect(board.stats.covered).toBe(false);
 		}
 	});
+
+	it('assigns matching 0..19 row indices in both pure-stack and heuristic modes', () => {
+		const field = makeFieldWithWell(9, 19, 4);
+		// Add a falling piece in row 1 above empty rows so the heuristic strips it
+		field[1 * 10 + 4] = 1;
+		field[1 * 10 + 5] = 1;
+		for (const isPureStack of [false, true]) {
+			const board = new Board(field, { isPureStack });
+			expect(board.rows.map(row => row.idx)).toEqual(
+				Array.from({ length: 20 }, (_, i) => i)
+			);
+		}
+	});
+
+	it('detects an open 4-deep well spanning the top 4 rows (rows 0..3)', () => {
+		const field = makeFieldWithWell(9, 3, 4);
+		// Fill rows below the well floor so no empty gap causes the heuristic to strip the stack
+		for (let r = 5; r < 20; r++) {
+			for (let c = 0; c < 10; c++) field[r * 10 + c] = 1;
+		}
+		for (const isPureStack of [false, true]) {
+			const board = new Board(field, { isPureStack });
+			expect(board.tetris_top_row).toBe(board.rows[0]);
+			expect(board.stats.tetris_ready).toBe(true);
+			expect(board.stats.covered).toBe(false);
+			expect(board.stats.double_well).toBe(false);
+		}
+	});
 });
 
 describe('I-piece Tetris conversion', () => {
