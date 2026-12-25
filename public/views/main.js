@@ -60,8 +60,13 @@ const frame_buffer = new FrameBuffer(buffer_time, onFrame);
 
 const use_piece_stats = QueryString.get('use_piece_stats') === '1';
 
+const MAX_CHAT_MESSAGES = 200;
+
 const API = {
 	message: onMessage,
+	removeMessage,
+	removeUserMessages,
+	clearChat,
 	player_data: renderPastGamesAndPBs,
 	frame: (idx, data) => frame_buffer.setFrame(data),
 	scoreRecorded: getStats,
@@ -144,8 +149,13 @@ function getUserColor(username) {
 }
 
 function onMessage(entry) {
+	if (!dom.chat.element) return;
+
 	const p = document.createElement('p');
 	p.classList.add('message');
+	if (entry.id) p.dataset.messageId = entry.id;
+	if (entry.username) p.dataset.username = entry.username.toLowerCase();
+	if (entry.action) p.classList.add('action');
 
 	const name = document.createElement('span');
 	name.classList.add('name');
@@ -164,8 +174,38 @@ function onMessage(entry) {
 
 	dom.chat.element.appendChild(p);
 
+	while (dom.chat.element.children.length > MAX_CHAT_MESSAGES) {
+		dom.chat.element.firstElementChild.remove();
+	}
+
 	dom.chat.element.scrollTop =
 		dom.chat.element.scrollHeight - dom.chat.element.clientHeight;
+}
+
+function removeMessage(messageId) {
+	if (!dom.chat.element || !messageId) return;
+
+	for (const el of Array.from(dom.chat.element.children)) {
+		if (el.dataset.messageId === messageId) {
+			el.remove();
+		}
+	}
+}
+
+function removeUserMessages(username) {
+	if (!dom.chat.element || !username) return;
+
+	const target = username.toLowerCase();
+	for (const el of Array.from(dom.chat.element.children)) {
+		if (el.dataset.username === target) {
+			el.remove();
+		}
+	}
+}
+
+function clearChat() {
+	if (!dom.chat.element) return;
+	dom.chat.element.textContent = '';
 }
 
 let game = null;

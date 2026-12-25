@@ -472,6 +472,8 @@ i {
 	width: 100%;
 	height: 183px;
 	overflow: hidden;
+	overflow-wrap: anywhere;
+	word-break: break-word;
 	text-align: left;
 }
 
@@ -482,4 +484,8 @@ i {
 
 #chat .content .text {
 	font-family: 'Press Start', monospace;
+}
+
+#chat .content p.action .text {
+	font-style: italic;
 }

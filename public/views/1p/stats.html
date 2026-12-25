@@ -1072,7 +1072,13 @@
 				margin: 0;
 				font-size: 12px;
 				line-height: 16px;
+				flex-shrink: 0;
+				overflow-wrap: anywhere;
 				word-break: break-word;
+			}
+
+			#chat_messages p.action .text {
+				font-style: italic;
 			}
 
 			#chat_messages .name {
@@ -1741,7 +1747,7 @@
 				0: 'BLUNDER',
 			};
 
-			const MAX_CHAT_MESSAGES = 100;
+			const MAX_CHAT_MESSAGES = 200;
 
 			if (QueryString.get('bg') === '0') {
 				document.getElementById('stream_bg').style.backgroundColor =
@@ -3055,6 +3061,9 @@
 			function onMessage(entry) {
 				const p = document.createElement('p');
 				p.className = 'message';
+				if (entry.id) p.dataset.messageId = entry.id;
+				if (entry.username) p.dataset.username = entry.username.toLowerCase();
+				p.classList.toggle('action', Boolean(entry.action));
 
 				const name = document.createElement('span');
 				name.className = 'name';
@@ -3074,11 +3083,39 @@
 				}
 			}
 
+			function removeMessage(messageId) {
+				if (!messageId) return;
+
+				for (const el of Array.from(chatMessagesEl.children)) {
+					if (el.dataset.messageId === messageId) {
+						el.remove();
+					}
+				}
+			}
+
+			function removeUserMessages(username) {
+				if (!username) return;
+
+				const target = username.toLowerCase();
+				for (const el of Array.from(chatMessagesEl.children)) {
+					if (el.dataset.username === target) {
+						el.remove();
+					}
+				}
+			}
+
+			function clearChat() {
+				chatMessagesEl.textContent = '';
+			}
+
 			const API = {
 				frame(_idx, data) {
 					player.setFrame(data);
 				},
 				message: onMessage,
+				removeMessage,
+				removeUserMessages,
+				clearChat,
 				setVdoNinjaURL(_idx, url) {
 					player.setVdoNinjaURL(url);
 				},
