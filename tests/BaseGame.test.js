@@ -930,3 +930,360 @@ describe('I-piece Tetris conversion', () => {
 		});
 	});
 });
+
+describe('OCR pre-spawn ARE board detection', () => {
+	function makeHighStack(topRow, wellCol = 9) {
+		const field = Array(200).fill(0);
+		for (let r = topRow; r < 20; r++) {
+			for (let c = 0; c < 10; c++) {
+				if (c !== wellCol) field[r * 10 + c] = 1;
+			}
+		}
+		return field;
+	}
+
+	function withPiece(field, coords) {
+		const copy = field.slice();
+		for (const [r, c] of coords) {
+			copy[r * 10 + c] = 2;
+		}
+		return copy;
+	}
+
+	it('captures exact height and strips spawned piece on high stacks via block_diff === 4', () => {
+		const g = new BaseGame();
+		const stackRow1 = makeHighStack(1); // height 19
+		stackRow1[1 * 10 + 4] = 0; // leave notch in row 1 so T adds 4 new cells
+		const stackRow1WithT = withPiece(stackRow1, [
+			[0, 3],
+			[0, 4],
+			[0, 5],
+			[1, 4],
+		]);
+
+		// Start with initial piece already on board (pending_piece resolves on frame 2)
+		g.setFrame({
+			gameid: 1,
+			ctime: 1000,
+			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+			level: 18,
+			lines: 0,
+			score: 0,
+			preview: 'T',
+			cur_piece: 'O',
+			field: stackRow1,
+		});
+		g.setFrame({
+			gameid: 1,
+			ctime: 1016,
+			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+			level: 18,
+			lines: 0,
+			score: 0,
+			preview: 'T',
+			cur_piece: 'O',
+			field: stackRow1,
+		});
+		expect(g.pieces).toHaveLength(1);
+
+		// Spawn T touching row 1 with zero empty row gap (block_diff === 4)
+		g.setFrame({
+			gameid: 1,
+			ctime: 1033,
+			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+			level: 18,
+			lines: 0,
+			score: 0,
+			preview: 'O',
+			cur_piece: 'T',
+			field: stackRow1WithT,
+		});
+
+		expect(g.pieces).toHaveLength(2);
+		expect(g.pieces[1].board.top_idx).toBe(1);
+		expect(g.pieces[1].field[0 * 10 + 4]).toBe(0);
+		expect(g.pieces[1].field[1 * 10 + 4]).toBe(0);
+		expect(g.pieces[1].field[1 * 10 + 3]).toBe(1);
+
+		// Height 20 (locked blocks already in row 0) where a spawned piece adds 4 cells in rows 0-1
+		const stackRow0 = makeHighStack(0);
+		stackRow0[0 * 10 + 4] = 0;
+		stackRow0[0 * 10 + 5] = 0;
+		const stackRow0Plus4 = withPiece(stackRow0, [
+			[0, 4],
+			[0, 5],
+			[0, 9],
+			[1, 9],
+		]);
+		const g2 = new BaseGame();
+		g2.setFrame({
+			gameid: 2,
+			ctime: 1000,
+			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+			level: 18,
+			lines: 0,
+			score: 0,
+			preview: 'O',
+			cur_piece: 'L',
+			field: stackRow0,
+		});
+		g2.setFrame({
+			gameid: 2,
+			ctime: 1016,
+			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+			level: 18,
+			lines: 0,
+			score: 0,
+			preview: 'O',
+			cur_piece: 'L',
+			field: stackRow0,
+		});
+		expect(g2.pieces).toHaveLength(1);
+		g2.setFrame({
+			gameid: 2,
+			ctime: 1033,
+			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+			level: 18,
+			lines: 0,
+			score: 0,
+			preview: 'L',
+			cur_piece: 'O',
+			field: stackRow0Plus4,
+		});
+		expect(g2.pieces).toHaveLength(2);
+		expect(g2.pieces[1].board.top_idx).toBe(0);
+		expect(g2.pieces[1].field[0 * 10 + 4]).toBe(0);
+		expect(g2.pieces[1].field[0 * 10 + 9]).toBe(0);
+		expect(g2.pieces[1].field[0 * 10 + 3]).toBe(1);
+	});
+
+	it('captures pure pre-spawn ARE board in usePieceStats mode (normal and 1-frame skew)', () => {
+		const stack = makeHighStack(2); // height 18
+		const stackWithT = withPiece(stack, [
+			[0, 3],
+			[0, 4],
+			[0, 5],
+			[1, 4],
+		]);
+		const baseCounts = { T: 0, J: 0, Z: 0, O: 0, S: 0, L: 0, I: 0 };
+
+		// Normal timing: piece counter increments on the same frame the piece appears
+		const g = new BaseGame({ usePieceStats: true });
+		g.setFrame({
+			gameid: 1,
+			ctime: 1000,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			level: 18,
+			lines: 0,
+			score: 0,
+			preview: 'T',
+			cur_piece: 'T',
+			field: stack,
+			...baseCounts,
+		});
+		g.setFrame({
+			gameid: 1,
+			ctime: 1016,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			level: 18,
+			lines: 0,
+			score: 0,
+			preview: 'O',
+			cur_piece: 'T',
+			field: stackWithT,
+			...baseCounts,
+			T: 1,
+		});
+		g.setFrame({
+			gameid: 1,
+			ctime: 1033,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			level: 18,
+			lines: 0,
+			score: 0,
+			preview: 'O',
+			cur_piece: 'T',
+			field: stackWithT,
+			...baseCounts,
+			T: 1,
+		});
+		expect(g.pieces).toHaveLength(1);
+		expect(g.pieces[0].board.top_idx).toBe(2);
+		expect(g.pieces[0].field[1 * 10 + 4]).toBe(0);
+		expect(
+			g.pieces[0].board.stats?.tetris_ready ?? g.pieces[0].board.tetris_ready
+		).toBe(true);
+
+		// 1-frame skew: piece counter increments on frame t while board is still pure ARE
+		const gSkew = new BaseGame({ usePieceStats: true });
+		gSkew.setFrame({
+			gameid: 2,
+			ctime: 1000,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			level: 18,
+			lines: 0,
+			score: 0,
+			preview: 'T',
+			cur_piece: 'T',
+			field: stack,
+			...baseCounts,
+		});
+		gSkew.setFrame({
+			gameid: 2,
+			ctime: 1016,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			level: 18,
+			lines: 0,
+			score: 0,
+			preview: 'O',
+			cur_piece: 'T',
+			field: stack,
+			...baseCounts,
+			T: 1,
+		});
+		gSkew.setFrame({
+			gameid: 2,
+			ctime: 1033,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			level: 18,
+			lines: 0,
+			score: 0,
+			preview: 'O',
+			cur_piece: 'T',
+			field: stackWithT,
+			...baseCounts,
+			T: 1,
+		});
+		expect(gSkew.pieces).toHaveLength(1);
+		expect(gSkew.pieces[0].board.top_idx).toBe(2);
+		expect(gSkew.pieces[0].field[1 * 10 + 4]).toBe(0);
+	});
+
+	it('falls back to Board heuristic when ARE was completely dropped (removed > 0)', () => {
+		const baseStack = makeHighStack(15); // height 5
+		const prevWithMidAir = withPiece(baseStack, [
+			[10, 2],
+			[10, 3],
+			[10, 4],
+			[11, 3],
+		]);
+		const spawnAfterDrop = withPiece(
+			withPiece(baseStack, [
+				[14, 2],
+				[14, 3],
+				[14, 4],
+				[15, 3],
+			]),
+			[
+				[0, 3],
+				[0, 4],
+				[0, 5],
+				[1, 4],
+			]
+		);
+		// Make room at [15, 3] so previous piece really removes mid-air cells and adds locked cells
+		const baseCounts = { T: 0, J: 0, Z: 0, O: 0, S: 0, L: 0, I: 0 };
+
+		const g = new BaseGame({ usePieceStats: true });
+		g.setFrame({
+			gameid: 1,
+			ctime: 1000,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			level: 18,
+			lines: 0,
+			score: 0,
+			preview: 'T',
+			cur_piece: 'T',
+			field: prevWithMidAir,
+			...baseCounts,
+		});
+		g.setFrame({
+			gameid: 1,
+			ctime: 1016,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			level: 18,
+			lines: 0,
+			score: 0,
+			preview: 'O',
+			cur_piece: 'T',
+			field: spawnAfterDrop,
+			...baseCounts,
+			T: 1,
+		});
+		g.setFrame({
+			gameid: 1,
+			ctime: 1033,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			level: 18,
+			lines: 0,
+			score: 0,
+			preview: 'O',
+			cur_piece: 'T',
+			field: spawnAfterDrop,
+			...baseCounts,
+			T: 1,
+		});
+
+		expect(g.pieces).toHaveLength(1);
+		// Heuristic strips spawned piece in rows 0-1 and does NOT keep stale mid-air blocks at row 10
+		expect(g.pieces[0].board.top_idx).toBe(14);
+		expect(g.pieces[0].field[10 * 10 + 3]).toBe(0);
+		expect(g.pieces[0].field[0 * 10 + 4]).toBe(0);
+	});
+
+	it('captures exact collapsed post-clear stack before the next piece spawns', () => {
+		const postClearStack = makeHighStack(3); // height 17 after clear collapse
+		const postClearWithI = withPiece(postClearStack, [
+			[0, 3],
+			[0, 4],
+			[0, 5],
+			[0, 6],
+		]);
+		const baseCounts = { T: 0, J: 0, Z: 0, O: 0, S: 0, L: 0, I: 0 };
+
+		const g = new BaseGame({ usePieceStats: true });
+		g.setFrame({
+			gameid: 1,
+			ctime: 1000,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			level: 18,
+			lines: 4,
+			score: 22800,
+			preview: 'I',
+			cur_piece: 'T',
+			field: postClearStack,
+			...baseCounts,
+		});
+		// Next piece spawns after clear collapse with I sitting on row 0 (still empty row 1..2 here)
+		g.setFrame({
+			gameid: 1,
+			ctime: 1016,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			level: 18,
+			lines: 4,
+			score: 22800,
+			preview: 'T',
+			cur_piece: 'I',
+			field: postClearWithI,
+			...baseCounts,
+			I: 1,
+		});
+		g.setFrame({
+			gameid: 1,
+			ctime: 1033,
+			game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+			level: 18,
+			lines: 4,
+			score: 22800,
+			preview: 'T',
+			cur_piece: 'I',
+			field: postClearWithI,
+			...baseCounts,
+			I: 1,
+		});
+
+		expect(g.pieces).toHaveLength(1);
+		expect(g.pieces[0].board.top_idx).toBe(3);
+		expect(g.pieces[0].field[0 * 10 + 4]).toBe(0);
+	});
+});

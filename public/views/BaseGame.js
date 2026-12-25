@@ -52,6 +52,29 @@ function createEmptyIConversion() {
 	};
 }
 
+function isValidPreSpawnField(prevField, spawnField) {
+	if (
+		!prevField ||
+		!spawnField ||
+		prevField.length !== 200 ||
+		spawnField.length !== 200
+	) {
+		return false;
+	}
+
+	let added = 0;
+	let removed = 0;
+
+	for (let i = 0; i < 200; i++) {
+		const had = Boolean(prevField[i]);
+		const has = Boolean(spawnField[i]);
+		if (!had && has) added++;
+		else if (had && !has) removed++;
+	}
+
+	return removed === 0 && added >= 1 && added <= 4;
+}
+
 function get(obj, path) {
 	try {
 		return path.split('.').reduce((acc, prop) => acc[prop], obj);
@@ -351,6 +374,8 @@ export default class BaseGame {
 		}
 
 		this.pending_score = false;
+		this.pending_pure_field = null;
+		this.pending_pre_spawn_candidate = null;
 		this.clear_animation_remaining_frames = 0;
 		this.full_rows = [];
 		this.last_negative_diff = null;
@@ -743,12 +768,31 @@ export default class BaseGame {
 			if (!(this.is_classic_rom && this.options.usePieceStats) && !data.preview)
 				return;
 
+			let pure_field = this.pending_pure_field;
+			if (
+				!pure_field &&
+				this.pending_pre_spawn_candidate &&
+				isValidPreSpawnField(this.pending_pre_spawn_candidate, data.field)
+			) {
+				pure_field = this.pending_pre_spawn_candidate;
+			}
+			this.pending_pure_field = null;
+			this.pending_pre_spawn_candidate = null;
 			this.pending_piece = false;
-			return this._doPiece(data);
+			return this._doPiece(data, pure_field);
 		}
 
 		if (this.is_classic_rom && this.options.usePieceStats) {
 			if (this._getNumPieces(data) != this.pieces.length) {
+				const prev_field = peek(this.frames)?.raw?.field;
+				if (isValidPreSpawnField(prev_field, data.field)) {
+					this.pending_pure_field = prev_field;
+					this.pending_pre_spawn_candidate = null;
+				} else {
+					this.pending_pure_field = null;
+					// Handle 1-frame skew where piece stats increment before the spawned piece renders
+					this.pending_pre_spawn_candidate = data.field;
+				}
 				this.data.field = data.field;
 				this.pending_piece = true;
 			}
@@ -793,11 +837,15 @@ export default class BaseGame {
 		}
 
 		if (block_diff === 4) {
+			const prev_field = peek(this.frames)?.raw?.field;
+			const pure_field = isValidPreSpawnField(prev_field, data.field)
+				? prev_field
+				: null;
 			this.data.field = data.field;
 			this.data.num_blocks = cur_num_blocks;
 			this.full_rows.length = 0;
 			this.last_negative_diff = null;
-			return this._doPiece(data);
+			return this._doPiece(data, pure_field);
 		}
 
 		if (block_diff > 0 || !ALL_POSSIBLE_NEGATIVE_DIFFS.includes(block_diff)) {
@@ -859,7 +907,7 @@ export default class BaseGame {
 		this.full_rows.length = 0;
 	}
 
-	_doPiece(data) {
+	_doPiece(data, pureField = null) {
 		const events = {
 			drought_start: false,
 			drought_end: false,
@@ -945,7 +993,7 @@ export default class BaseGame {
 
 		// record piece event before calculating deviation, so the array fully represents the sequence
 		// we will update piece event with the deviation reactively
-		this._recordPieceEvent(cur_piece, data);
+		this._recordPieceEvent(cur_piece, data, pureField);
 
 		const len = this.pieces.length;
 
@@ -1001,9 +1049,10 @@ export default class BaseGame {
 		return events;
 	}
 
-	_recordPieceEvent(piece, data) {
-		const board = data.memory?.field
-			? new Board(data.memory.field, { isPureStack: true })
+	_recordPieceEvent(piece, data, pureField = null) {
+		const pureStackField = data.memory?.field || pureField;
+		const board = pureStackField
+			? new Board(pureStackField, { isPureStack: true })
 			: new Board(data.field);
 		const evt = {
 			piece,
