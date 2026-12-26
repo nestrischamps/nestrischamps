@@ -461,16 +461,44 @@ export function embedCurrentPiece(field, x, y, orientationId, colorOffset = 0) {
 
 // Mutates `field` in place to apply symmetric center-out line-clear animation
 export function applyClearAnimation(field, clearX, completedRows) {
-	if (!completedRows) return;
+	if (!completedRows || clearX == null || clearX < 0) return;
+	const maxOffset = Math.min(clearX, 4);
 	completedRows.forEach(rowIdx => {
 		if (!rowIdx) return;
 
 		const rowOffset = rowIdx * 10;
-		for (let offsetX = clearX + 1; offsetX--;) {
+		for (let offsetX = maxOffset + 1; offsetX--;) {
 			field[rowOffset + 4 - offsetX] = 0; // clear left
 			field[rowOffset + 5 + offsetX] = 0; // clear right
 		}
 	});
+}
+
+// Collapse cleared rows out of `field` without mutating it, preserving cell values
+export function collapseClearedRows(field, completedRows) {
+	const cleared = new Set();
+	if (completedRows) {
+		for (let i = 0; i < completedRows.length; i++) {
+			const rowIdx = completedRows[i];
+			if (rowIdx > 0 && rowIdx < 20) {
+				cleared.add(rowIdx);
+			}
+		}
+	}
+	if (cleared.size === 0) return null;
+
+	const collapsed = new Array(200).fill(0);
+	let dstRow = 19;
+	for (let srcRow = 19; srcRow >= 0; srcRow--) {
+		if (cleared.has(srcRow)) continue;
+		const srcOff = srcRow * 10;
+		const dstOff = dstRow * 10;
+		for (let col = 0; col < 10; col++) {
+			collapsed[dstOff + col] = field[srcOff + col];
+		}
+		dstRow--;
+	}
+	return collapsed;
 }
 
 // Pack up to 4 completed row indices (1..19) into 5-bit baseRow + 3-bit extraMask
@@ -589,19 +617,146 @@ export function isSameV5Frame(a, b) {
 }
 
 /**
+ * Shared play-state field projector for V5 memory frames: renders active piece,
+ * holds locked stack across CHECK_ROWS/CLEAR_ANIMATION, and holds the collapsed
+ * post-clear stack while v5_slice streams shifted rows across playStates 5..8.
+ */
+export class MemoryFieldProjector {
+	constructor({ dimLocked = false } = {}) {
+		this.dimLocked = Boolean(dimLocked);
+		this.reset();
+	}
+
+	reset() {
+		this.previousLockField = null;
+		this.postClearField = null;
+	}
+
+	project(mem) {
+		const baseField = this.dimLocked
+			? Array.from(mem.field, cell => (cell ? cell + 3 : 0))
+			: Array.from(mem.field);
+
+		if (mem.gameModeState === GAME_MODE_STATE.GAME_OVER) {
+			this.postClearField = null;
+			return baseField;
+		}
+
+		switch (mem.playState) {
+			case PLAY_STATE.ACTIVE:
+			case PLAY_STATE.CURTAIN: {
+				this.postClearField = null;
+				embedCurrentPiece(
+					baseField,
+					mem.tetriminoX,
+					mem.tetriminoY,
+					mem.tetriminoOrientation
+				);
+				return baseField;
+			}
+
+			case PLAY_STATE.LOCK: {
+				this.postClearField = null;
+				const displayField = baseField.slice();
+				embedCurrentPiece(
+					displayField,
+					mem.tetriminoX,
+					mem.tetriminoY,
+					mem.tetriminoOrientation
+				);
+				if (this.dimLocked) {
+					const locked = baseField.slice();
+					embedCurrentPiece(
+						locked,
+						mem.tetriminoX,
+						mem.tetriminoY,
+						mem.tetriminoOrientation,
+						3
+					);
+					this.previousLockField = locked;
+				} else {
+					this.previousLockField = displayField.slice();
+				}
+				return displayField;
+			}
+
+			case PLAY_STATE.SPAWN: {
+				const field = this.postClearField
+					? this.postClearField.slice()
+					: baseField;
+				embedCurrentPiece(
+					field,
+					mem.tetriminoX,
+					mem.tetriminoY,
+					mem.tetriminoOrientation
+				);
+				return field;
+			}
+
+			case PLAY_STATE.CHECK_ROWS: {
+				this.postClearField = null;
+				return this.previousLockField
+					? this.previousLockField.slice()
+					: baseField;
+			}
+
+			case PLAY_STATE.CLEAR_ANIMATION: {
+				if (this.previousLockField) {
+					if (!this.postClearField) {
+						this.postClearField = collapseClearedRows(
+							this.previousLockField,
+							mem.completedRows
+						);
+					}
+					const field = this.previousLockField.slice();
+					applyClearAnimation(field, mem.completedRowXClear, mem.completedRows);
+					return field;
+				}
+				this.postClearField = null;
+				applyClearAnimation(
+					baseField,
+					mem.completedRowXClear,
+					mem.completedRows
+				);
+				return baseField;
+			}
+
+			case PLAY_STATE.UPDATE_SCORE:
+			case PLAY_STATE.B_TYPE_CHECK:
+			case PLAY_STATE.GARBAGE: {
+				return this.postClearField ? this.postClearField.slice() : baseField;
+			}
+
+			default:
+				this.postClearField = null;
+				return baseField;
+		}
+	}
+}
+
+/**
  * Stateful per-player projector that enriches decoded V5 memory frames into
  * legacy-compatible NTC frame objects (rendered clear animation, spawn DAS,
  * running piece counts) while preserving the raw `frame.memory` payload.
  */
 export class MemoryFrameProjector {
 	constructor() {
+		this.fieldProjector = new MemoryFieldProjector();
 		this.reset();
+	}
+
+	get previousPieceLockField() {
+		return this.fieldProjector.previousLockField;
+	}
+
+	get postClearField() {
+		return this.fieldProjector.postClearField;
 	}
 
 	reset() {
 		this.gameid = null;
 		this.lastCtime = null;
-		this.previousPieceLockField = null;
+		this.fieldProjector.reset();
 		this.pieceSpawnDas = 16;
 		this.prevPlayState = null;
 		this.pieceCounts = {
@@ -613,45 +768,6 @@ export class MemoryFrameProjector {
 			L: 0,
 			I: 0,
 		};
-	}
-
-	_projectField(mem) {
-		if (mem.gameModeState === GAME_MODE_STATE.GAME_OVER) {
-			return Array.from(mem.field);
-		}
-		switch (mem.playState) {
-			case PLAY_STATE.ACTIVE:
-			case PLAY_STATE.LOCK:
-			case PLAY_STATE.SPAWN:
-			case PLAY_STATE.CURTAIN: {
-				const field = Array.from(mem.field);
-				embedCurrentPiece(
-					field,
-					mem.tetriminoX,
-					mem.tetriminoY,
-					mem.tetriminoOrientation
-				);
-				return field;
-			}
-
-			case PLAY_STATE.CHECK_ROWS: {
-				return this.previousPieceLockField
-					? this.previousPieceLockField.slice()
-					: Array.from(mem.field);
-			}
-
-			case PLAY_STATE.CLEAR_ANIMATION: {
-				if (this.previousPieceLockField) {
-					const field = this.previousPieceLockField.slice();
-					applyClearAnimation(field, mem.completedRowXClear, mem.completedRows);
-					return field;
-				}
-				return Array.from(mem.field);
-			}
-
-			default:
-				return Array.from(mem.field);
-		}
 	}
 
 	project(frame) {
@@ -675,11 +791,9 @@ export class MemoryFrameProjector {
 			this.lastCtime = frame.ctime;
 		}
 
-		const field = this._projectField(mem);
+		const field = this.fieldProjector.project(mem);
 
-		if (mem.playState === PLAY_STATE.LOCK) {
-			this.previousPieceLockField = field;
-		} else if (mem.playState === PLAY_STATE.SPAWN) {
+		if (mem.playState === PLAY_STATE.SPAWN) {
 			this.pieceSpawnDas = mem.autoRepeatX ?? this.pieceSpawnDas;
 		}
 
@@ -726,13 +840,22 @@ export class MemoryFrameProjector {
  */
 export class InvisibleV5Projector {
 	constructor() {
+		this.fieldProjector = new MemoryFieldProjector({ dimLocked: true });
 		this.reset();
+	}
+
+	get previousLockField() {
+		return this.fieldProjector.previousLockField;
+	}
+
+	get postClearField() {
+		return this.fieldProjector.postClearField;
 	}
 
 	reset() {
 		this.gameid = null;
 		this.lastCtime = null;
-		this.previousLockField = null;
+		this.fieldProjector.reset();
 	}
 
 	projectField(frame) {
@@ -752,63 +875,6 @@ export class InvisibleV5Projector {
 			this.lastCtime = frame.ctime;
 		}
 
-		const dimmedField = Array.from(mem.field, cell => (cell ? cell + 3 : 0));
-
-		if (mem.gameModeState === GAME_MODE_STATE.GAME_OVER) {
-			return dimmedField;
-		}
-
-		switch (mem.playState) {
-			case PLAY_STATE.ACTIVE:
-			case PLAY_STATE.SPAWN:
-			case PLAY_STATE.CURTAIN: {
-				const field = dimmedField.slice();
-				embedCurrentPiece(
-					field,
-					mem.tetriminoX,
-					mem.tetriminoY,
-					mem.tetriminoOrientation
-				);
-				return field;
-			}
-
-			case PLAY_STATE.LOCK: {
-				const locked = dimmedField.slice();
-				embedCurrentPiece(
-					locked,
-					mem.tetriminoX,
-					mem.tetriminoY,
-					mem.tetriminoOrientation,
-					3
-				);
-				this.previousLockField = locked;
-
-				const displayField = dimmedField.slice();
-				embedCurrentPiece(
-					displayField,
-					mem.tetriminoX,
-					mem.tetriminoY,
-					mem.tetriminoOrientation
-				);
-				return displayField;
-			}
-
-			case PLAY_STATE.CHECK_ROWS: {
-				return this.previousLockField
-					? this.previousLockField.slice()
-					: dimmedField;
-			}
-
-			case PLAY_STATE.CLEAR_ANIMATION: {
-				const field = this.previousLockField
-					? this.previousLockField.slice()
-					: dimmedField;
-				applyClearAnimation(field, mem.completedRowXClear, mem.completedRows);
-				return field;
-			}
-
-			default:
-				return dimmedField;
-		}
+		return this.fieldProjector.project(mem);
 	}
 }

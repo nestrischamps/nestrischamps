@@ -16,6 +16,8 @@ import {
 	mapPlayfieldTiles,
 	encodeCompletedRows,
 	decodeCompletedRows,
+	applyClearAnimation,
+	collapseClearedRows,
 	isSameV5Frame,
 	isGymMemoryState,
 	projectMemoryFieldStateless,
@@ -1722,5 +1724,284 @@ describe('V5 Memory Frames & MemoryFrameProjector', () => {
 			memory: { is_ready: true },
 		});
 		expect(readyCalls).toEqual([true, false, true]);
+	});
+});
+
+describe('V5 post-clear row collapse', () => {
+	function makeV5Pojo(overrides = {}) {
+		return {
+			version: 5,
+			subtype: 0,
+			player_num: overrides.player_num ?? 0,
+			gameid: overrides.gameid ?? 1,
+			ctime: overrides.ctime ?? 1000,
+			memory: {
+				is_pal: false,
+				is_invisible: false,
+				no_next_piece: false,
+				is_ready: false,
+				gameMode: GAME_MODE.PLAY,
+				gameModeState: GAME_MODE_STATE.PLAYING,
+				playState: PLAY_STATE.ACTIVE,
+				frameCounter: 1,
+				score: 0,
+				lines: 0,
+				level: 18,
+				autoRepeatX: 16,
+				nextPieceOrientation: 10,
+				tetriminoOrientation: 2,
+				tetriminoX: 5,
+				tetriminoY: 4,
+				completedRowXClear: 0,
+				completedRows: [0, 0, 0, 0],
+				heldButtons: 0,
+				field: Array(200).fill(0),
+				...overrides.memory,
+			},
+		};
+	}
+
+	function makeBoard() {
+		const field = Array(200).fill(0);
+		// Row 16: single block above clear
+		field[16 * 10 + 2] = 2;
+		// Row 17: full (cleared)
+		field.fill(1, 17 * 10, 18 * 10);
+		// Row 18: partial survivor between cleared rows
+		field[18 * 10 + 4] = 3;
+		// Row 19: full (cleared)
+		field.fill(2, 19 * 10, 20 * 10);
+		return field;
+	}
+
+	function makeCollapsedBoard(offset = 0) {
+		const expected = Array(200).fill(0);
+		expected[18 * 10 + 2] = 2 + offset;
+		expected[19 * 10 + 4] = 3 + offset;
+		return expected;
+	}
+
+	it('collapses single and non-contiguous cleared rows and preserves cell values', () => {
+		const field = makeBoard();
+		const collapsed = collapseClearedRows(field, [17, 19, 0, 0]);
+		expect(collapsed).toEqual(makeCollapsedBoard());
+		// Does not mutate input field
+		expect(field[17 * 10]).toBe(1);
+
+		// Preserves dimmed invisible block values (4..6)
+		const dimmed = field.map(cell => (cell ? cell + 3 : 0));
+		expect(collapseClearedRows(dimmed, [17, 19, 0, 0])).toEqual(
+			makeCollapsedBoard(3)
+		);
+
+		// Returns null for empty / sentinel completedRows
+		expect(collapseClearedRows(field, [0, 0, 0, 0])).toBeNull();
+		expect(collapseClearedRows(field, null)).toBeNull();
+	});
+
+	it('clamps applyClearAnimation clearX to avoid clearing adjacent rows', () => {
+		const field = Array(200).fill(1);
+		applyClearAnimation(field, 5, [18, 0, 0, 0]);
+		expect(field.slice(18 * 10, 19 * 10)).toEqual(Array(10).fill(0));
+		expect(field.slice(17 * 10, 18 * 10)).toEqual(Array(10).fill(1));
+		expect(field.slice(19 * 10, 20 * 10)).toEqual(Array(10).fill(1));
+
+		const untouched = Array(200).fill(1);
+		applyClearAnimation(untouched, -1, [18, 0, 0, 0]);
+		expect(untouched.slice(18 * 10, 19 * 10)).toEqual(Array(10).fill(1));
+	});
+
+	it('holds collapsed board across playStates 5..8 in MemoryFrameProjector, InvisibleV5Projector, and EDGameTracker', () => {
+		const preClear = makeBoard();
+		const halfDropped = Array(200).fill(0);
+		halfDropped[16 * 10 + 2] = 2;
+		halfDropped[18 * 10 + 2] = 2;
+		halfDropped[19 * 10 + 4] = 3;
+		const collapsed = makeCollapsedBoard();
+		const collapsedDimmed = makeCollapsedBoard(3);
+		const completedRows = [17, 19, 0, 0];
+
+		const memSeq = [
+			{
+				playState: PLAY_STATE.LOCK,
+				tetriminoOrientation: 0x13,
+				tetriminoX: 255,
+				tetriminoY: 255,
+				field: preClear,
+			},
+			{
+				playState: PLAY_STATE.CHECK_ROWS,
+				tetriminoOrientation: 0x13,
+				tetriminoX: 255,
+				tetriminoY: 255,
+				field: preClear,
+			},
+			...[0, 1, 2, 3, 4].map(completedRowXClear => ({
+				playState: PLAY_STATE.CLEAR_ANIMATION,
+				tetriminoOrientation: 0x13,
+				tetriminoX: 255,
+				tetriminoY: 255,
+				completedRowXClear,
+				completedRows,
+				field: preClear,
+			})),
+			{
+				playState: PLAY_STATE.B_TYPE_CHECK,
+				tetriminoOrientation: 0x13,
+				tetriminoX: 255,
+				tetriminoY: 255,
+				completedRowXClear: 4,
+				completedRows,
+				field: preClear,
+			},
+			{
+				playState: PLAY_STATE.GARBAGE,
+				tetriminoOrientation: 0x13,
+				tetriminoX: 255,
+				tetriminoY: 255,
+				completedRowXClear: 4,
+				completedRows,
+				field: preClear,
+			},
+			{
+				playState: PLAY_STATE.SPAWN,
+				tetriminoOrientation: 0x13,
+				tetriminoX: 255,
+				tetriminoY: 255,
+				completedRowXClear: 4,
+				completedRows,
+				field: preClear,
+			},
+			{
+				playState: PLAY_STATE.SPAWN,
+				tetriminoOrientation: 0x13,
+				tetriminoX: 255,
+				tetriminoY: 255,
+				completedRowXClear: 4,
+				completedRows,
+				field: halfDropped,
+			},
+			{
+				playState: PLAY_STATE.ACTIVE,
+				tetriminoOrientation: 10, // O (color 1)
+				tetriminoX: 5,
+				tetriminoY: 0,
+				completedRowXClear: 5,
+				completedRows,
+				field: collapsed,
+			},
+		];
+
+		const projector = new MemoryFrameProjector();
+		const invisibleProjector = new InvisibleV5Projector();
+		const tracker = new EDGameTracker();
+
+		const projOut = [];
+		const invOut = [];
+		const trackOut = [];
+		tracker.addEventListener('frame', e => {
+			if (e.detail) trackOut.push(e.detail);
+		});
+
+		memSeq.forEach((overrides, idx) => {
+			const frame = makeV5Pojo({
+				gameid: 1,
+				ctime: 1000 + idx * 16,
+				memory: {
+					frameCounter: idx + 1,
+					...overrides,
+				},
+			});
+			projOut.push(projector.project(frame));
+			invOut.push(invisibleProjector.projectField(frame));
+			tracker.processFrame(
+				makeMemState({
+					frameCounter: idx + 1,
+					...overrides,
+					field: Uint8Array.from(overrides.field),
+				})
+			);
+		});
+
+		// clrX=4 (index 6) leaves both cleared rows completely empty
+		expect(projOut[6].field.slice(17 * 10, 18 * 10)).toEqual(Array(10).fill(0));
+		expect(projOut[6].field.slice(19 * 10, 20 * 10)).toEqual(Array(10).fill(0));
+		expect(invOut[6].slice(17 * 10, 18 * 10)).toEqual(Array(10).fill(0));
+		expect(trackOut[6].field.slice(17 * 10, 18 * 10)).toEqual(
+			Array(10).fill(0)
+		);
+
+		// B_TYPE_CHECK (7), GARBAGE (8), SPAWN stale (9), SPAWN half-dropped (10)
+		for (const idx of [7, 8, 9, 10]) {
+			expect(projOut[idx].field).toEqual(collapsed);
+			expect(invOut[idx]).toEqual(collapsedDimmed);
+			expect(trackOut[idx].field).toEqual(collapsed);
+		}
+
+		// ACTIVE (11) clears postClearField and embeds active piece on mem.field
+		expect(projector.postClearField).toBeNull();
+		expect(invisibleProjector.postClearField).toBeNull();
+		expect(tracker.postClearField).toBeNull();
+		expect(projOut[11].field[0 * 10 + 4]).toBe(1);
+		expect(projOut[11].field[18 * 10 + 2]).toBe(2);
+		expect(invOut[11][0 * 10 + 4]).toBe(1);
+		expect(invOut[11][18 * 10 + 2]).toBe(5);
+		expect(trackOut[11].field[0 * 10 + 4]).toBe(1);
+		expect(trackOut[11].field[18 * 10 + 2]).toBe(2);
+	});
+
+	it('leaves non-clear locks unaffected with postClearField remaining null', () => {
+		const stack = Array(200).fill(0);
+		stack[19 * 10 + 0] = 1;
+
+		const projector = new MemoryFrameProjector();
+		const invisibleProjector = new InvisibleV5Projector();
+		const tracker = new EDGameTracker();
+		const trackOut = [];
+		tracker.addEventListener('frame', e => {
+			if (e.detail) trackOut.push(e.detail);
+		});
+
+		const seq = [
+			PLAY_STATE.LOCK,
+			PLAY_STATE.CHECK_ROWS,
+			PLAY_STATE.UPDATE_SCORE,
+			PLAY_STATE.B_TYPE_CHECK,
+			PLAY_STATE.GARBAGE,
+			PLAY_STATE.SPAWN,
+			PLAY_STATE.ACTIVE,
+		];
+
+		seq.forEach((playState, idx) => {
+			const frame = makeV5Pojo({
+				gameid: 1,
+				ctime: 1000 + idx * 16,
+				memory: {
+					playState,
+					tetriminoOrientation: 0x13,
+					tetriminoX: 255,
+					tetriminoY: 255,
+					field: stack,
+				},
+			});
+			const p = projector.project(frame);
+			const inv = invisibleProjector.projectField(frame);
+			tracker.processFrame(
+				makeMemState({
+					playState,
+					tetriminoOrientation: 0x13,
+					tetriminoX: 255,
+					tetriminoY: 255,
+					frameCounter: idx + 1,
+					field: Uint8Array.from(stack),
+				})
+			);
+			expect(projector.postClearField).toBeNull();
+			expect(invisibleProjector.postClearField).toBeNull();
+			expect(tracker.postClearField).toBeNull();
+			expect(p.field[19 * 10 + 0]).toBe(1);
+			expect(inv[19 * 10 + 0]).toBe(4);
+			expect(trackOut[idx].field[19 * 10 + 0]).toBe(1);
+		});
 	});
 });

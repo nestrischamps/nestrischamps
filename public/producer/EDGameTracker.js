@@ -6,8 +6,7 @@ import {
 	PIECE_ORIENTATION_TO_PIECE,
 	decodeEDPacket,
 	isGymMemoryState,
-	embedCurrentPiece,
-	applyClearAnimation,
+	MemoryFieldProjector,
 } from '../js/MemoryFrame.js';
 
 export default class EDGameTracker extends EventTarget {
@@ -18,7 +17,7 @@ export default class EDGameTracker extends EventTarget {
 		this.startTime = Date.now();
 		this.pieceSpawnDas = 16;
 		this.previousFrameFieldData = null;
-		this.previousPieceLockField = null;
+		this.fieldProjector = new MemoryFieldProjector();
 
 		this.maxFrameTimeDiff = 0;
 		this.totalFrameDropped = 0;
@@ -27,66 +26,17 @@ export default class EDGameTracker extends EventTarget {
 		this.processFrame = this.processFrame.bind(this);
 	}
 
+	get previousPieceLockField() {
+		return this.fieldProjector.previousLockField;
+	}
+
+	get postClearField() {
+		return this.fieldProjector.postClearField;
+	}
+
 	// return copy of the field array with current piece embedded and clear animation played
 	_updateField(memState) {
-		// playState:
-		// 1 - process piece movements
-		// 2 - lock tetrimino
-		// 3 - check for rows
-		// 4 - line clear animation
-		// 5 - calculate score
-		// 6 - b type goal check
-		// 7 - process garbage
-		// 8 - spawn next tetrimino
-
-		// always make a copy
-		let newField;
-
-		if (memState.gameModeState === GAME_MODE_STATE.GAME_OVER) {
-			return Array.from(memState.field);
-		}
-
-		switch (memState.playState) {
-			case PLAY_STATE.ACTIVE:
-			case PLAY_STATE.LOCK:
-			case PLAY_STATE.SPAWN:
-			case PLAY_STATE.CURTAIN: {
-				newField = Array.from(memState.field);
-				embedCurrentPiece(
-					newField,
-					memState.tetriminoX,
-					memState.tetriminoY,
-					memState.tetriminoOrientation
-				);
-				break;
-			}
-
-			case PLAY_STATE.CHECK_ROWS: {
-				return this.previousPieceLockField
-					? this.previousPieceLockField.slice()
-					: Array.from(memState.field);
-			}
-
-			case PLAY_STATE.CLEAR_ANIMATION: {
-				if (this.previousPieceLockField) {
-					newField = this.previousPieceLockField.slice();
-					applyClearAnimation(
-						newField,
-						memState.completedRowXClear,
-						memState.completedRows
-					);
-				} else {
-					newField = Array.from(memState.field);
-				}
-				break;
-			}
-
-			default: {
-				newField = Array.from(memState.field);
-			}
-		}
-
-		return newField;
+		return this.fieldProjector.project(memState);
 	}
 
 	_emitNullFrame(frameCounter) {
@@ -199,19 +149,17 @@ export default class EDGameTracker extends EventTarget {
 				}
 				// new game starts!
 				this.gameid += 1;
-				this.previousPieceLockField = null;
+				this.fieldProjector.reset();
 			} else if (this.gameid === 0) {
 				// Connected mid-game (or unpaused after connecting while paused): adopt the in-progress game
 				this.gameid += 1;
-				this.previousPieceLockField = null;
+				this.fieldProjector.reset();
 			}
 		}
 
 		const ntcField = this._updateField(mem);
 
-		if (mem.playState === PLAY_STATE.LOCK) {
-			this.previousPieceLockField = ntcField;
-		} else if (mem.playState === PLAY_STATE.SPAWN) {
+		if (mem.playState === PLAY_STATE.SPAWN) {
 			// piece spawn, record das value
 			this.pieceSpawnDas = mem.autoRepeatX;
 		}
