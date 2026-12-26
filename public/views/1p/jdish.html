@@ -338,16 +338,13 @@
 							/^\/view\/[a-z0-9_-]+\/([a-zA-Z0-9]+)$/
 						))
 					) {
-						fetch(
-							`${location.protocol}//${location.host}/stats/get_stats/${m[1]}`,
-							{
-								cache: 'no-cache',
-								headers: {
-									'Cache-Control': 'no-cache',
-								},
-								// mode: 'no-cors'
-							}
-						)
+						fetch(`/stats/get_stats/${m[1]}`, {
+							cache: 'no-cache',
+							headers: {
+								'Cache-Control': 'no-cache',
+							},
+							// mode: 'no-cors'
+						})
 							.then(response => response.json())
 							.catch(err => 0)
 							.then(data => {

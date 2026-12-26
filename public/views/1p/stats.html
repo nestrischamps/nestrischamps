@@ -2497,15 +2497,12 @@
 				);
 				if (!m) return;
 
-				fetch(
-					`${location.protocol}//${location.host}/stats/get_stats/${m[1]}`,
-					{
-						cache: 'no-cache',
-						headers: {
-							'Cache-Control': 'no-cache',
-						},
-					}
-				)
+				fetch(`/stats/get_stats/${m[1]}`, {
+					cache: 'no-cache',
+					headers: {
+						'Cache-Control': 'no-cache',
+					},
+				})
 					.then(response => (response.ok ? response.json() : null))
 					.then(data => {
 						if (!data) return;
