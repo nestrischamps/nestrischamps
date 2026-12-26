@@ -1405,7 +1405,106 @@ describe('OCR pre-spawn ARE board detection', () => {
 		const lastFrame = g.getLastFrame();
 		expect(tetrisCount).toBe(1);
 		expect(g.pieces).toHaveLength(2);
+		expect(g.pieces[0].piece).toBe('I');
 		expect(g.pieces[1].piece).toBe('O');
+		expect(g.clears).toHaveLength(1);
+		expect(g.pieces[0].clear?.cleared).toBe(4);
+		expect(g.pieces[1].clear).toBeUndefined();
+		expect(g.getIConversion()).toMatchObject({
+			tetrises: 1,
+			i_pieces: 1,
+			rate: 1,
+		});
 		expect(lastFrame.in_clear_animation).toBe(false);
+
+		// Follow-up ACTIVE frame keeps clear attribution on the clearing I-piece
+		send({
+			playState: PLAY_STATE.ACTIVE,
+			score: 22800,
+			lines: 4,
+			tetriminoOrientation: 10, // O
+			tetriminoX: 5,
+			tetriminoY: 1,
+			nextPieceOrientation: 2, // T
+			completedRowXClear: 5,
+			completedRows,
+			field: collapsed,
+		});
+		expect(g.clears).toHaveLength(1);
+		expect(g.pieces[0].clear?.cleared).toBe(4);
+		expect(g.pieces[1].clear).toBeUndefined();
+	});
+
+	it('attributes OCR line clear to clearing piece when next piece spawns on the same frame', () => {
+		const g = new BaseGame({ usePieceStats: false, seekableFrames: true });
+
+		const emptyField = Array(200).fill(0);
+		const fieldWithI = emptyField.slice();
+		fieldWithI[190] = fieldWithI[191] = fieldWithI[192] = fieldWithI[193] = 1;
+		const fieldWithO = fieldWithI.slice();
+		fieldWithO[184] = fieldWithO[185] = fieldWithO[194] = fieldWithO[195] = 2;
+
+		g.setFrame({
+			gameid: 1,
+			ctime: 1000,
+			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+			level: 18,
+			lines: 0,
+			score: 0,
+			cur_piece: 'I',
+			preview: 'O',
+			field: emptyField,
+		});
+		// Spawn I (pieces[0])
+		g.setFrame({
+			gameid: 1,
+			ctime: 1016,
+			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+			level: 18,
+			lines: 0,
+			score: 0,
+			cur_piece: 'I',
+			preview: 'O',
+			field: fieldWithI,
+		});
+		// Next frame latches preview 'O' via pending_prior_preview
+		g.setFrame({
+			gameid: 1,
+			ctime: 1033,
+			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+			level: 18,
+			lines: 0,
+			score: 0,
+			cur_piece: 'I',
+			preview: 'O',
+			field: fieldWithI,
+		});
+		// Clear score/lines update and next piece O spawn arrive on the same frame
+		const clearAndSpawnFrame = {
+			gameid: 1,
+			ctime: 1050,
+			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+			level: 18,
+			lines: 4,
+			score: 22800,
+			cur_piece: 'O',
+			preview: 'T',
+			field: fieldWithO,
+		};
+		g.setFrame(clearAndSpawnFrame);
+		// Follow-up frame resolves pending_score
+		g.setFrame({ ...clearAndSpawnFrame, ctime: 1066 });
+
+		expect(g.clears).toHaveLength(1);
+		expect(g.pieces).toHaveLength(2);
+		expect(g.pieces[0].piece).toBe('I');
+		expect(g.pieces[0].clear?.cleared).toBe(4);
+		expect(g.pieces[1].piece).toBe('O');
+		expect(g.pieces[1].clear).toBeUndefined();
+		expect(g.getIConversion()).toMatchObject({
+			tetrises: 1,
+			i_pieces: 1,
+			rate: 1,
+		});
 	});
 });
