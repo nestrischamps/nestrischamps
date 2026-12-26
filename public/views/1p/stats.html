@@ -1127,6 +1127,139 @@
 				color: #cfd6e6;
 			}
 
+			.pbs-card {
+				flex-shrink: 0;
+				height: 125px;
+				display: flex;
+				flex-direction: column;
+				transition: border-color 0.2s ease;
+			}
+
+			.pbs-card[hidden] {
+				display: none;
+			}
+
+			.pbs-card.has-session-pb {
+				border-color: rgba(52, 211, 153, 0.45);
+			}
+
+			.pbs-card.has-overall-pb {
+				border-color: rgba(255, 212, 59, 0.55);
+			}
+
+			.pbs-header {
+				height: 26px;
+				padding: 0 10px;
+				border-bottom: 1px solid var(--divider);
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				flex-shrink: 0;
+			}
+
+			.pb-row {
+				flex: 1;
+				padding: 0 10px;
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				border-top: 1px solid var(--divider);
+				transition:
+					background-color 0.2s ease,
+					box-shadow 0.2s ease;
+			}
+
+			.pbs-header + .pb-row {
+				border-top: 0;
+			}
+
+			.pb-label-group {
+				display: flex;
+				align-items: center;
+				gap: 6px;
+			}
+
+			.pb-label {
+				font-family: var(--font-label);
+				font-size: 9px;
+				line-height: 12px;
+				color: var(--muted);
+				text-transform: uppercase;
+				white-space: nowrap;
+			}
+
+			.pb-badge {
+				display: none;
+				font-family: var(--font-label);
+				font-size: 8px;
+				font-weight: 700;
+				line-height: 12px;
+				padding: 1px 5px;
+				border-radius: 2px;
+				letter-spacing: 0.04em;
+				color: #080a0f;
+			}
+
+			.pb-val {
+				font-size: 20px;
+				font-weight: 700;
+				line-height: 24px;
+				text-align: right;
+				color: #94a3b8;
+				white-space: nowrap;
+			}
+
+			.pb-row.is-new-pb .pb-badge {
+				display: inline-block;
+				animation: pb_badge_pulse 1.4s ease-in-out infinite;
+			}
+
+			.pb-row.session.is-new-pb {
+				background: rgba(52, 211, 153, 0.09);
+				box-shadow: inset 3px 0 0 var(--accent-emerald);
+			}
+
+			.pb-row.session.is-new-pb .pb-label {
+				color: var(--accent-emerald);
+			}
+
+			.pb-row.session.is-new-pb .pb-badge {
+				background: var(--accent-emerald);
+			}
+
+			.pb-row.session.is-new-pb .pb-val {
+				color: #fff;
+				text-shadow: 0 0 10px rgba(52, 211, 153, 0.35);
+			}
+
+			.pb-row.overall.is-new-pb {
+				background: rgba(255, 212, 59, 0.11);
+				box-shadow: inset 3px 0 0 var(--accent-gold);
+			}
+
+			.pb-row.overall.is-new-pb .pb-label {
+				color: var(--accent-gold);
+			}
+
+			.pb-row.overall.is-new-pb .pb-badge {
+				background: var(--accent-gold);
+			}
+
+			.pb-row.overall.is-new-pb .pb-val {
+				color: var(--accent-gold);
+				text-shadow: 0 0 12px rgba(255, 212, 59, 0.4);
+			}
+
+			@keyframes pb_badge_pulse {
+				0%,
+				100% {
+					opacity: 1;
+				}
+				50% {
+					opacity: 0.6;
+				}
+			}
+
 			.flash-overlay {
 				position: absolute;
 				inset: 0;
@@ -1717,6 +1850,26 @@
 					</div>
 					<div id="chat_messages"></div>
 				</div>
+
+				<div class="panel pbs-card" id="pbs_card">
+					<div class="pbs-header">
+						<span class="micro-label">Personal Bests</span>
+					</div>
+					<div class="pb-row session" id="pb_session_row">
+						<div class="pb-label-group">
+							<span class="pb-label">Session</span>
+							<span class="pb-badge">NEW</span>
+						</div>
+						<span class="pb-val" id="pb_session_value">------</span>
+					</div>
+					<div class="pb-row overall" id="pb_overall_row">
+						<div class="pb-label-group">
+							<span class="pb-label">Overall</span>
+							<span class="pb-badge">NEW</span>
+						</div>
+						<span class="pb-val" id="pb_overall_value">------</span>
+					</div>
+				</div>
 			</div>
 		</div>
 
@@ -1914,6 +2067,21 @@
 
 			const videoCardEl = document.getElementById('video_card');
 			const chatMessagesEl = document.getElementById('chat_messages');
+			const pbsCardEl = document.getElementById('pbs_card');
+			const pbSessionRowEl = document.getElementById('pb_session_row');
+			const pbSessionValEl = document.getElementById('pb_session_value');
+			const pbOverallRowEl = document.getElementById('pb_overall_row');
+			const pbOverallValEl = document.getElementById('pb_overall_value');
+
+			let isReplayMode = false;
+			let hasLoadedPBs = false;
+			let serverSessionPB = 0;
+			let serverOverallPB = 0;
+			let gameStartSessionPB = 0;
+			let gameStartOverallPB = 0;
+			let currentGameScore = 0;
+			let isNewSessionPB = false;
+			let isNewOverallPB = false;
 
 			// Canvas contexts
 			const trtCtx = document.getElementById('trt_canvas').getContext('2d');
@@ -2276,6 +2444,91 @@
 				runwaysCardEl.hidden = visibleCount === 0;
 			}
 
+			// Personal Bests (Session PB + Overall PB)
+			function renderPBs(score = currentGameScore) {
+				if (isReplayMode) return;
+				currentGameScore = Math.max(0, Number(score) || 0);
+
+				if (!hasLoadedPBs) {
+					pbSessionValEl.textContent = '------';
+					pbOverallValEl.textContent = '------';
+					pbSessionRowEl.classList.remove('is-new-pb');
+					pbOverallRowEl.classList.remove('is-new-pb');
+					pbsCardEl.classList.remove('has-session-pb', 'has-overall-pb');
+					return;
+				}
+
+				isNewSessionPB =
+					currentGameScore > 0 && currentGameScore > gameStartSessionPB;
+				isNewOverallPB =
+					currentGameScore > 0 && currentGameScore > gameStartOverallPB;
+
+				const displaySession = isNewSessionPB
+					? currentGameScore
+					: gameStartSessionPB;
+				const displayOverall = isNewOverallPB
+					? currentGameScore
+					: gameStartOverallPB;
+
+				pbSessionValEl.textContent = readableScoreFomatter(displaySession);
+				pbOverallValEl.textContent = readableScoreFomatter(displayOverall);
+				pbSessionRowEl.classList.toggle('is-new-pb', isNewSessionPB);
+				pbOverallRowEl.classList.toggle('is-new-pb', isNewOverallPB);
+				pbsCardEl.classList.toggle('has-session-pb', isNewSessionPB);
+				pbsCardEl.classList.toggle('has-overall-pb', isNewOverallPB);
+			}
+
+			function applyPBData(sessionScore, overallScore) {
+				serverSessionPB = Math.max(0, Number(sessionScore) || 0);
+				serverOverallPB = Math.max(0, Number(overallScore) || 0);
+				hasLoadedPBs = true;
+				if (!isNewSessionPB) {
+					gameStartSessionPB = serverSessionPB;
+				}
+				if (!isNewOverallPB) {
+					gameStartOverallPB = serverOverallPB;
+				}
+				renderPBs(currentGameScore);
+			}
+
+			function fetchPBs() {
+				if (isReplayMode) return;
+				const m = location.pathname.match(
+					/^\/view\/[a-z0-9_-]+\/([a-zA-Z0-9]+)$/
+				);
+				if (!m) return;
+
+				fetch(
+					`${location.protocol}//${location.host}/stats/get_stats/${m[1]}`,
+					{
+						cache: 'no-cache',
+						headers: {
+							'Cache-Control': 'no-cache',
+						},
+					}
+				)
+					.then(response => (response.ok ? response.json() : null))
+					.then(data => {
+						if (!data) return;
+						applyPBData(
+							data?.high_scores?.session?.[0]?.score || 0,
+							data?.high_scores?.overall?.[0]?.score || 0
+						);
+					})
+					.catch(err => {
+						console.error(err);
+					});
+			}
+
+			function resetGamePBs() {
+				currentGameScore = 0;
+				isNewSessionPB = false;
+				isNewOverallPB = false;
+				gameStartSessionPB = serverSessionPB;
+				gameStartOverallPB = serverOverallPB;
+				renderPBs(0);
+			}
+
 			// Telemetry (Score, Transition, Runways/Projections, Level, Lines, Burn)
 			function renderTelemetry(frame) {
 				if (!frame) return;
@@ -2296,6 +2549,7 @@
 						pointEvt.score.transition !== null
 							? readableScoreFomatter(pointEvt.score.transition)
 							: '------';
+					renderPBs(pointEvt.score.current);
 				}
 
 				renderRunways(pointEvt, startLevel, level);
@@ -3100,6 +3354,7 @@
 				renderBoardStats(null);
 				renderDroughtGauges(null);
 				renderLevelPalette(0);
+				resetGamePBs();
 			}
 
 			function showFrame(frame) {
@@ -3236,19 +3491,27 @@
 				setVdoNinjaURL(_idx, url) {
 					player.setVdoNinjaURL(url);
 				},
-				scoreRecorded() {},
+				scoreRecorded: fetchPBs,
 				player_data() {},
 			};
 
 			window._player = player;
 			window.showFrame = showFrame;
 			window.onMessage = onMessage;
+			window.setPBs = ({ session = 0, overall = 0 } = {}) =>
+				applyPBData(session, overall);
+
+			// Connect live unless running in replay mode
+			isReplayMode = Boolean(
+				manageReplay(showFrame, { defaultSrabbitRate: true })
+			);
+			pbsCardEl.hidden = isReplayMode;
 
 			applyDasVisibility(dasVisible);
 			resetUI();
 
-			// Connect live unless running in replay mode
-			if (!manageReplay(showFrame, { defaultSrabbitRate: true })) {
+			if (!isReplayMode) {
+				fetchPBs();
 				const connection = new Connection(null, view_meta);
 				let peer = null;
 
