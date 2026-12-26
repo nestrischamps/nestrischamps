@@ -374,6 +374,7 @@ export default class BaseGame {
 		}
 
 		this.pending_score = false;
+		this.pending_score_piece = null;
 		this.pending_pure_field = null;
 		this.pending_pre_spawn_candidate = null;
 		this.clear_animation_remaining_frames = 0;
@@ -538,27 +539,39 @@ export default class BaseGame {
 	_checkScore(data) {
 		if (this.pending_score) {
 			this.pending_score = false;
-			return this._doScore(data);
+			const clearPiece = this.pending_score_piece;
+			this.pending_score_piece = null;
+			return this._doScore(data, clearPiece);
 		}
 
+		let score_changed;
+
 		if (data.score === 999999) {
-			this.pending_score = data.lines != this.data.lines;
+			score_changed = data.lines != this.data.lines;
 		} else if (data.score >= 1600000) {
 			// if data.score reads over 1.6M, score OCR is 7-digits. We can do a simple score comparison to detect changes
-			this.pending_score = data.score != this.data.score.current;
+			score_changed = data.score != this.data.score.current;
 		} else {
 			// Assume 1.6M rollovers must be accounted for
 			const high_score = this.data.score.current / 1600000;
 
 			if (high_score >= 1) {
-				this.pending_score = data.score != this.data.score.current % 1600000;
+				score_changed = data.score != this.data.score.current % 1600000;
 			} else {
-				this.pending_score = data.score != this.data.score.current;
+				score_changed = data.score != this.data.score.current;
 			}
+		}
+
+		if (score_changed) {
+			if (data.memory) {
+				return this._doScore(data);
+			}
+			this.pending_score = true;
+			this.pending_score_piece = peek(this.pieces) || null;
 		}
 	}
 
-	_doScore(data) {
+	_doScore(data, clearPiece = peek(this.pieces)) {
 		const events = {
 			transition: false,
 			transition_warning: false,
@@ -676,7 +689,7 @@ export default class BaseGame {
 					getRunway(this.data.start_level, RUNWAY.TRANSITION, data.lines);
 			}
 
-			this._recordLineClearEvent(cleared);
+			this._recordLineClearEvent(cleared, clearPiece);
 		}
 
 		// update point percentages for all point types
@@ -736,7 +749,7 @@ export default class BaseGame {
 		this.array_views.points = new ArrayView(this.points);
 	}
 
-	_recordLineClearEvent(cleared) {
+	_recordLineClearEvent(cleared, clearPiece = peek(this.pieces)) {
 		const evt = {
 			...this.data.running_stats,
 			cleared,
@@ -748,11 +761,10 @@ export default class BaseGame {
 		this.clears.push(evt);
 		this.array_views.clears = new ArrayView(this.clears);
 
-		// record the fact that the last piece caused a clear event
+		// record the fact that the clearing piece caused a clear event
 		// warning: this assume order; score/clear events MUST ALWAYS BE processed before checking pieces
-		const lastPiece = peek(this.pieces);
-		if (lastPiece) {
-			lastPiece.clear = evt;
+		if (clearPiece) {
+			clearPiece.clear = evt;
 		}
 	}
 
