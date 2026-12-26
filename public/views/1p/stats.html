@@ -1071,65 +1071,8 @@
 				border: 0;
 			}
 
-			.chat-card {
-				flex: 1;
-				min-height: 0;
-				display: flex;
-				flex-direction: column;
-			}
-
-			.chat-header {
-				height: 28px;
-				padding: 0 10px;
-				border-bottom: 1px solid var(--divider);
-				display: flex;
-				align-items: center;
-				justify-content: space-between;
-			}
-
-			.brand-tag {
-				font-family: var(--font-label);
-				font-size: 8px;
-				letter-spacing: 0.08em;
-				color: var(--dim);
-			}
-
-			#chat_messages {
-				flex: 1;
-				min-height: 0;
-				padding: 8px 10px;
-				overflow: hidden;
-				display: flex;
-				flex-direction: column;
-				justify-content: flex-end;
-				gap: 6px;
-			}
-
-			#chat_messages p.message {
-				margin: 0;
-				font-size: 12px;
-				line-height: 16px;
-				flex-shrink: 0;
-				overflow-wrap: anywhere;
-				word-break: break-word;
-			}
-
-			#chat_messages p.action .text {
-				font-style: italic;
-			}
-
-			#chat_messages .name {
-				font-weight: 700;
-				margin-right: 6px;
-			}
-
-			#chat_messages .text {
-				color: #cfd6e6;
-			}
-
 			.pbs-card {
 				flex-shrink: 0;
-				height: 125px;
 				display: flex;
 				flex-direction: column;
 				transition: border-color 0.2s ease;
@@ -1148,7 +1091,7 @@
 			}
 
 			.pbs-header {
-				height: 26px;
+				height: 22px;
 				padding: 0 10px;
 				border-bottom: 1px solid var(--divider);
 				display: flex;
@@ -1158,7 +1101,7 @@
 			}
 
 			.pb-row {
-				flex: 1;
+				height: 32px;
 				padding: 0 10px;
 				display: flex;
 				align-items: center;
@@ -1201,9 +1144,9 @@
 			}
 
 			.pb-val {
-				font-size: 20px;
+				font-size: 18px;
 				font-weight: 700;
-				line-height: 24px;
+				line-height: 22px;
 				text-align: right;
 				color: #94a3b8;
 				white-space: nowrap;
@@ -1258,6 +1201,62 @@
 				50% {
 					opacity: 0.6;
 				}
+			}
+
+			.chat-card {
+				flex: 1;
+				min-height: 0;
+				display: flex;
+				flex-direction: column;
+			}
+
+			.chat-header {
+				height: 28px;
+				padding: 0 10px;
+				border-bottom: 1px solid var(--divider);
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+			}
+
+			.brand-tag {
+				font-family: var(--font-label);
+				font-size: 8px;
+				letter-spacing: 0.08em;
+				color: var(--dim);
+			}
+
+			#chat_messages {
+				flex: 1;
+				min-height: 0;
+				padding: 8px 10px;
+				overflow: hidden;
+				display: flex;
+				flex-direction: column;
+				justify-content: flex-end;
+				gap: 6px;
+			}
+
+			#chat_messages p.message {
+				margin: 0;
+				font-size: 12px;
+				line-height: 16px;
+				flex-shrink: 0;
+				overflow-wrap: anywhere;
+				word-break: break-word;
+			}
+
+			#chat_messages p.action .text {
+				font-style: italic;
+			}
+
+			#chat_messages .name {
+				font-weight: 700;
+				margin-right: 6px;
+			}
+
+			#chat_messages .text {
+				color: #cfd6e6;
 			}
 
 			.flash-overlay {
@@ -1843,24 +1842,9 @@
 					<video class="player_vid" id="player_vid" muted playsinline></video>
 				</div>
 
-				<div class="panel chat-card">
-					<div class="chat-header">
-						<span class="micro-label">Chat</span>
-						<span class="brand-tag">NESTRISCHAMPS</span>
-					</div>
-					<div id="chat_messages"></div>
-				</div>
-
 				<div class="panel pbs-card" id="pbs_card">
 					<div class="pbs-header">
 						<span class="micro-label">Personal Bests</span>
-					</div>
-					<div class="pb-row session" id="pb_session_row">
-						<div class="pb-label-group">
-							<span class="pb-label">Session</span>
-							<span class="pb-badge">NEW</span>
-						</div>
-						<span class="pb-val" id="pb_session_value">------</span>
 					</div>
 					<div class="pb-row overall" id="pb_overall_row">
 						<div class="pb-label-group">
@@ -1869,6 +1853,21 @@
 						</div>
 						<span class="pb-val" id="pb_overall_value">------</span>
 					</div>
+					<div class="pb-row session" id="pb_session_row">
+						<div class="pb-label-group">
+							<span class="pb-label">Session</span>
+							<span class="pb-badge">NEW</span>
+						</div>
+						<span class="pb-val" id="pb_session_value">------</span>
+					</div>
+				</div>
+
+				<div class="panel chat-card">
+					<div class="chat-header">
+						<span class="micro-label">Chat</span>
+						<span class="brand-tag">NESTRISCHAMPS</span>
+					</div>
+					<div id="chat_messages"></div>
 				</div>
 			</div>
 		</div>
