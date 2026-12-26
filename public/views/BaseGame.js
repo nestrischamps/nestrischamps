@@ -803,6 +803,15 @@ export default class BaseGame {
 		// Code below detect pieces by detecting block changes in the field
 		// Works for Das Trainer where there is no piece stats
 
+		// V5 drops directly to the collapsed stack, using fewer distinct frames than OCR
+		if (
+			data.memory?.playState === PLAY_STATE.ACTIVE &&
+			this.clear_animation_remaining_frames > 0
+		) {
+			this.clear_animation_remaining_frames = 0;
+			this.animation_data = null;
+		}
+
 		if (this._isSameField(data)) return;
 		if (this.clear_animation_remaining_frames-- > 0) {
 			// this is not the same field but it still an animation frame that we must ignore

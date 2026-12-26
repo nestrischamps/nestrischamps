@@ -8,6 +8,7 @@ import {
 	isGymMemoryState,
 	embedCurrentPiece,
 	applyClearAnimation,
+	collapseClearedRows,
 } from '../js/MemoryFrame.js';
 
 export default class EDGameTracker extends EventTarget {
@@ -19,6 +20,7 @@ export default class EDGameTracker extends EventTarget {
 		this.pieceSpawnDas = 16;
 		this.previousFrameFieldData = null;
 		this.previousPieceLockField = null;
+		this.postClearField = null;
 
 		this.maxFrameTimeDiff = 0;
 		this.totalFrameDropped = 0;
@@ -43,14 +45,15 @@ export default class EDGameTracker extends EventTarget {
 		let newField;
 
 		if (memState.gameModeState === GAME_MODE_STATE.GAME_OVER) {
+			this.postClearField = null;
 			return Array.from(memState.field);
 		}
 
 		switch (memState.playState) {
 			case PLAY_STATE.ACTIVE:
 			case PLAY_STATE.LOCK:
-			case PLAY_STATE.SPAWN:
 			case PLAY_STATE.CURTAIN: {
+				this.postClearField = null;
 				newField = Array.from(memState.field);
 				embedCurrentPiece(
 					newField,
@@ -61,7 +64,21 @@ export default class EDGameTracker extends EventTarget {
 				break;
 			}
 
+			case PLAY_STATE.SPAWN: {
+				newField = this.postClearField
+					? this.postClearField.slice()
+					: Array.from(memState.field);
+				embedCurrentPiece(
+					newField,
+					memState.tetriminoX,
+					memState.tetriminoY,
+					memState.tetriminoOrientation
+				);
+				break;
+			}
+
 			case PLAY_STATE.CHECK_ROWS: {
+				this.postClearField = null;
 				return this.previousPieceLockField
 					? this.previousPieceLockField.slice()
 					: Array.from(memState.field);
@@ -69,6 +86,12 @@ export default class EDGameTracker extends EventTarget {
 
 			case PLAY_STATE.CLEAR_ANIMATION: {
 				if (this.previousPieceLockField) {
+					// v5_slice streams the shifted stack across playStates 5..8, so hold the
+					// collapsed board until ACTIVE instead of flashing stale pre-drop rows
+					this.postClearField = collapseClearedRows(
+						this.previousPieceLockField,
+						memState.completedRows
+					);
 					newField = this.previousPieceLockField.slice();
 					applyClearAnimation(
 						newField,
@@ -76,12 +99,22 @@ export default class EDGameTracker extends EventTarget {
 						memState.completedRows
 					);
 				} else {
+					this.postClearField = null;
 					newField = Array.from(memState.field);
 				}
 				break;
 			}
 
+			case PLAY_STATE.UPDATE_SCORE:
+			case PLAY_STATE.B_TYPE_CHECK:
+			case PLAY_STATE.GARBAGE: {
+				return this.postClearField
+					? this.postClearField.slice()
+					: Array.from(memState.field);
+			}
+
 			default: {
+				this.postClearField = null;
 				newField = Array.from(memState.field);
 			}
 		}
@@ -200,10 +233,12 @@ export default class EDGameTracker extends EventTarget {
 				// new game starts!
 				this.gameid += 1;
 				this.previousPieceLockField = null;
+				this.postClearField = null;
 			} else if (this.gameid === 0) {
 				// Connected mid-game (or unpaused after connecting while paused): adopt the in-progress game
 				this.gameid += 1;
 				this.previousPieceLockField = null;
+				this.postClearField = null;
 			}
 		}
 

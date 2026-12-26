@@ -1,7 +1,12 @@
 import BaseGame from '../public/views/BaseGame.js';
 import Board from '../public/views/Board.js';
 import BinaryFrame from '../public/js/BinaryFrame.js';
-import { GAME_MODE_STATE, PLAY_STATE } from '../public/js/MemoryFrame.js';
+import {
+	GAME_MODE,
+	GAME_MODE_STATE,
+	PLAY_STATE,
+	MemoryFrameProjector,
+} from '../public/js/MemoryFrame.js';
 import {
 	getEfficiencyRatio,
 	getRunway,
@@ -1285,5 +1290,122 @@ describe('OCR pre-spawn ARE board detection', () => {
 		expect(g.pieces).toHaveLength(1);
 		expect(g.pieces[0].board.top_idx).toBe(3);
 		expect(g.pieces[0].field[0 * 10 + 4]).toBe(0);
+	});
+
+	it('detects next piece on the first ACTIVE frame after a projected V5 Tetris clear', () => {
+		const g = new BaseGame({ seekableFrames: true });
+		let tetrisCount = 0;
+		g.onTetris = () => {
+			tetrisCount++;
+		};
+
+		const projector = new MemoryFrameProjector();
+		const stackBeforeI = Array(200).fill(0);
+		for (let r = 16; r < 20; r++) {
+			stackBeforeI.fill(1, r * 10, (r + 1) * 10 - 1);
+		}
+		const preClear = Array(200).fill(0);
+		for (let r = 16; r < 20; r++) {
+			preClear.fill(1, r * 10, (r + 1) * 10);
+		}
+		const collapsed = Array(200).fill(0);
+		const completedRows = [16, 17, 18, 19];
+
+		let ctime = 1000;
+		const send = memoryOverrides => {
+			ctime += 16;
+			const raw = {
+				version: 5,
+				game_type: BinaryFrame.GAME_TYPE.CLASSIC,
+				gameid: 1,
+				ctime,
+				memory: {
+					is_pal: false,
+					is_invisible: false,
+					no_next_piece: false,
+					is_ready: false,
+					gameMode: GAME_MODE.PLAY,
+					gameModeState: GAME_MODE_STATE.PLAYING,
+					playState: PLAY_STATE.ACTIVE,
+					frameCounter: Math.floor(ctime / 16),
+					score: 0,
+					lines: 0,
+					level: 18,
+					autoRepeatX: 16,
+					nextPieceOrientation: 10, // O
+					tetriminoOrientation: 0x13,
+					tetriminoX: 255,
+					tetriminoY: 255,
+					completedRowXClear: 0,
+					completedRows: [0, 0, 0, 0],
+					heldButtons: 0,
+					field: preClear,
+					...memoryOverrides,
+				},
+			};
+			g.setFrame(projector.project(raw));
+		};
+
+		// First active piece (I) over 36-block well, then lock into 40-block preClear
+		send({
+			playState: PLAY_STATE.ACTIVE,
+			tetriminoOrientation: 17, // I vertical
+			tetriminoX: 9,
+			tetriminoY: 2,
+			field: stackBeforeI,
+		});
+		send({
+			playState: PLAY_STATE.LOCK,
+			tetriminoOrientation: 17,
+			tetriminoX: 9,
+			tetriminoY: 18,
+			field: stackBeforeI,
+		});
+		send({ playState: PLAY_STATE.CHECK_ROWS, field: preClear });
+		for (const completedRowXClear of [0, 1, 2, 3, 4]) {
+			send({
+				playState: PLAY_STATE.CLEAR_ANIMATION,
+				completedRowXClear,
+				completedRows,
+				field: preClear,
+			});
+		}
+		send({
+			playState: PLAY_STATE.B_TYPE_CHECK,
+			completedRowXClear: 4,
+			completedRows,
+			field: preClear,
+		});
+		send({
+			playState: PLAY_STATE.GARBAGE,
+			completedRowXClear: 4,
+			completedRows,
+			field: preClear,
+		});
+		send({
+			playState: PLAY_STATE.SPAWN,
+			completedRowXClear: 4,
+			completedRows,
+			field: preClear,
+		});
+		// First ACTIVE frame after clear
+		send({
+			playState: PLAY_STATE.ACTIVE,
+			score: 22800,
+			lines: 4,
+			tetriminoOrientation: 10, // O
+			tetriminoX: 5,
+			tetriminoY: 0,
+			nextPieceOrientation: 2, // T
+			completedRowXClear: 5,
+			completedRows,
+			field: collapsed,
+		});
+
+		const lastFrame = g.getLastFrame();
+		expect(tetrisCount).toBe(1);
+		expect(g.pieces).toHaveLength(2);
+		expect(g.pieces[1].piece).toBe('O');
+		expect(lastFrame.in_clear_animation).toBe(false);
 	});
 });
