@@ -617,57 +617,73 @@ export function isSameV5Frame(a, b) {
 }
 
 /**
- * Stateful per-player projector that enriches decoded V5 memory frames into
- * legacy-compatible NTC frame objects (rendered clear animation, spawn DAS,
- * running piece counts) while preserving the raw `frame.memory` payload.
+ * Shared play-state field projector for V5 memory frames: renders active piece,
+ * holds locked stack across CHECK_ROWS/CLEAR_ANIMATION, and holds the collapsed
+ * post-clear stack while v5_slice streams shifted rows across playStates 5..8.
  */
-export class MemoryFrameProjector {
-	constructor() {
+export class MemoryFieldProjector {
+	constructor({ dimLocked = false } = {}) {
+		this.dimLocked = Boolean(dimLocked);
 		this.reset();
 	}
 
 	reset() {
-		this.gameid = null;
-		this.lastCtime = null;
-		this.previousPieceLockField = null;
+		this.previousLockField = null;
 		this.postClearField = null;
-		this.pieceSpawnDas = 16;
-		this.prevPlayState = null;
-		this.pieceCounts = {
-			T: 0,
-			J: 0,
-			Z: 0,
-			O: 0,
-			S: 0,
-			L: 0,
-			I: 0,
-		};
 	}
 
-	_projectField(mem) {
+	project(mem) {
+		const baseField = this.dimLocked
+			? Array.from(mem.field, cell => (cell ? cell + 3 : 0))
+			: Array.from(mem.field);
+
 		if (mem.gameModeState === GAME_MODE_STATE.GAME_OVER) {
 			this.postClearField = null;
-			return Array.from(mem.field);
+			return baseField;
 		}
+
 		switch (mem.playState) {
 			case PLAY_STATE.ACTIVE:
-			case PLAY_STATE.LOCK:
 			case PLAY_STATE.CURTAIN: {
 				this.postClearField = null;
-				const field = Array.from(mem.field);
 				embedCurrentPiece(
-					field,
+					baseField,
 					mem.tetriminoX,
 					mem.tetriminoY,
 					mem.tetriminoOrientation
 				);
-				return field;
+				return baseField;
+			}
+
+			case PLAY_STATE.LOCK: {
+				this.postClearField = null;
+				const displayField = baseField.slice();
+				embedCurrentPiece(
+					displayField,
+					mem.tetriminoX,
+					mem.tetriminoY,
+					mem.tetriminoOrientation
+				);
+				if (this.dimLocked) {
+					const locked = baseField.slice();
+					embedCurrentPiece(
+						locked,
+						mem.tetriminoX,
+						mem.tetriminoY,
+						mem.tetriminoOrientation,
+						3
+					);
+					this.previousLockField = locked;
+				} else {
+					this.previousLockField = displayField.slice();
+				}
+				return displayField;
 			}
 
 			case PLAY_STATE.SPAWN: {
 				const field = this.postClearField
 					? this.postClearField.slice()
-					: Array.from(mem.field);
+					: baseField;
 				embedCurrentPiece(
 					field,
 					mem.tetriminoX,
@@ -679,39 +695,79 @@ export class MemoryFrameProjector {
 
 			case PLAY_STATE.CHECK_ROWS: {
 				this.postClearField = null;
-				return this.previousPieceLockField
-					? this.previousPieceLockField.slice()
-					: Array.from(mem.field);
+				return this.previousLockField
+					? this.previousLockField.slice()
+					: baseField;
 			}
 
 			case PLAY_STATE.CLEAR_ANIMATION: {
-				if (this.previousPieceLockField) {
-					// v5_slice streams the shifted stack across playStates 5..8, so hold the
-					// collapsed board until ACTIVE instead of flashing stale pre-drop rows
-					this.postClearField = collapseClearedRows(
-						this.previousPieceLockField,
-						mem.completedRows
-					);
-					const field = this.previousPieceLockField.slice();
+				if (this.previousLockField) {
+					if (!this.postClearField) {
+						this.postClearField = collapseClearedRows(
+							this.previousLockField,
+							mem.completedRows
+						);
+					}
+					const field = this.previousLockField.slice();
 					applyClearAnimation(field, mem.completedRowXClear, mem.completedRows);
 					return field;
 				}
 				this.postClearField = null;
-				return Array.from(mem.field);
+				applyClearAnimation(
+					baseField,
+					mem.completedRowXClear,
+					mem.completedRows
+				);
+				return baseField;
 			}
 
 			case PLAY_STATE.UPDATE_SCORE:
 			case PLAY_STATE.B_TYPE_CHECK:
 			case PLAY_STATE.GARBAGE: {
-				return this.postClearField
-					? this.postClearField.slice()
-					: Array.from(mem.field);
+				return this.postClearField ? this.postClearField.slice() : baseField;
 			}
 
 			default:
 				this.postClearField = null;
-				return Array.from(mem.field);
+				return baseField;
 		}
+	}
+}
+
+/**
+ * Stateful per-player projector that enriches decoded V5 memory frames into
+ * legacy-compatible NTC frame objects (rendered clear animation, spawn DAS,
+ * running piece counts) while preserving the raw `frame.memory` payload.
+ */
+export class MemoryFrameProjector {
+	constructor() {
+		this.fieldProjector = new MemoryFieldProjector();
+		this.reset();
+	}
+
+	get previousPieceLockField() {
+		return this.fieldProjector.previousLockField;
+	}
+
+	get postClearField() {
+		return this.fieldProjector.postClearField;
+	}
+
+	reset() {
+		this.gameid = null;
+		this.lastCtime = null;
+		this.fieldProjector.reset();
+		this.pieceSpawnDas = 16;
+		this.prevPlayState = null;
+		this.pieceCounts = {
+			T: 0,
+			J: 0,
+			Z: 0,
+			O: 0,
+			S: 0,
+			L: 0,
+			I: 0,
+		};
 	}
 
 	project(frame) {
@@ -735,11 +791,9 @@ export class MemoryFrameProjector {
 			this.lastCtime = frame.ctime;
 		}
 
-		const field = this._projectField(mem);
+		const field = this.fieldProjector.project(mem);
 
-		if (mem.playState === PLAY_STATE.LOCK) {
-			this.previousPieceLockField = field;
-		} else if (mem.playState === PLAY_STATE.SPAWN) {
+		if (mem.playState === PLAY_STATE.SPAWN) {
 			this.pieceSpawnDas = mem.autoRepeatX ?? this.pieceSpawnDas;
 		}
 
@@ -786,14 +840,22 @@ export class MemoryFrameProjector {
  */
 export class InvisibleV5Projector {
 	constructor() {
+		this.fieldProjector = new MemoryFieldProjector({ dimLocked: true });
 		this.reset();
+	}
+
+	get previousLockField() {
+		return this.fieldProjector.previousLockField;
+	}
+
+	get postClearField() {
+		return this.fieldProjector.postClearField;
 	}
 
 	reset() {
 		this.gameid = null;
 		this.lastCtime = null;
-		this.previousLockField = null;
-		this.postClearField = null;
+		this.fieldProjector.reset();
 	}
 
 	projectField(frame) {
@@ -813,94 +875,6 @@ export class InvisibleV5Projector {
 			this.lastCtime = frame.ctime;
 		}
 
-		const dimmedField = Array.from(mem.field, cell => (cell ? cell + 3 : 0));
-
-		if (mem.gameModeState === GAME_MODE_STATE.GAME_OVER) {
-			this.postClearField = null;
-			return dimmedField;
-		}
-
-		switch (mem.playState) {
-			case PLAY_STATE.ACTIVE:
-			case PLAY_STATE.CURTAIN: {
-				this.postClearField = null;
-				const field = dimmedField.slice();
-				embedCurrentPiece(
-					field,
-					mem.tetriminoX,
-					mem.tetriminoY,
-					mem.tetriminoOrientation
-				);
-				return field;
-			}
-
-			case PLAY_STATE.SPAWN: {
-				const field = this.postClearField
-					? this.postClearField.slice()
-					: dimmedField.slice();
-				embedCurrentPiece(
-					field,
-					mem.tetriminoX,
-					mem.tetriminoY,
-					mem.tetriminoOrientation
-				);
-				return field;
-			}
-
-			case PLAY_STATE.LOCK: {
-				this.postClearField = null;
-				const locked = dimmedField.slice();
-				embedCurrentPiece(
-					locked,
-					mem.tetriminoX,
-					mem.tetriminoY,
-					mem.tetriminoOrientation,
-					3
-				);
-				this.previousLockField = locked;
-
-				const displayField = dimmedField.slice();
-				embedCurrentPiece(
-					displayField,
-					mem.tetriminoX,
-					mem.tetriminoY,
-					mem.tetriminoOrientation
-				);
-				return displayField;
-			}
-
-			case PLAY_STATE.CHECK_ROWS: {
-				this.postClearField = null;
-				return this.previousLockField
-					? this.previousLockField.slice()
-					: dimmedField;
-			}
-
-			case PLAY_STATE.CLEAR_ANIMATION: {
-				if (this.previousLockField) {
-					this.postClearField = collapseClearedRows(
-						this.previousLockField,
-						mem.completedRows
-					);
-				} else {
-					this.postClearField = null;
-				}
-				const field = this.previousLockField
-					? this.previousLockField.slice()
-					: dimmedField;
-				applyClearAnimation(field, mem.completedRowXClear, mem.completedRows);
-				return field;
-			}
-
-			case PLAY_STATE.UPDATE_SCORE:
-			case PLAY_STATE.B_TYPE_CHECK:
-			case PLAY_STATE.GARBAGE: {
-				return this.postClearField ? this.postClearField.slice() : dimmedField;
-			}
-
-			default:
-				this.postClearField = null;
-				return dimmedField;
-		}
+		return this.fieldProjector.project(mem);
 	}
 }
