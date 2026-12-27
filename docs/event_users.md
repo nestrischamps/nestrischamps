@@ -36,9 +36,20 @@ Keep the exact column order expected by [modules/LocalUsers.js](../modules/Local
 2. Select the sheet tab and choose `Comma-separated values (.csv)`.
 3. Click `Publish` and copy the generated CSV URL.
 
-## Server Configuration
+## Importing & Managing Players (Event Console)
 
-Add these variables to `.env` at the project root and restart the server:
+In local mode (`IS_PUBLIC_SERVER=false`), open `/events` (also linked as `Event Console` from `/room/admin`). It opens on the **Roster** tab by default and does not require creating a qualifier event to manage players or check profile cards.
+
+1. Click **Import CSV**, then upload a `.csv` file, paste CSV text, or paste the published Google Sheet CSV URL.
+2. Review the dry-run diff (`New`, `Updated`, `Unchanged`, `Errors`) and any unmapped CSV headers (with dropdowns to remap and re-preview if column names differ).
+3. Click **Import** to upsert players non-destructively by stable key (`external_id`, Twitch login, name key, or unique `full_name`). Existing players and scores are never deleted, and blank CSV cells do not clear existing values unless explicitly enabled.
+4. After updating the Google Sheet (for example, adding seeds after qualifiers), click **Re-sync Sheet** in the Roster toolbar to jump straight back to the diff preview for the last imported URL.
+
+Seeds are stored in `users.seed` instead of being prefixed onto `display_name`, so prefix search in `/room/admin` matches player names cleanly while broadcast overlays automatically render `<seed>. <display_name>`.
+
+## Legacy Server Configuration (`.env`)
+
+Automatic startup/interval CSV syncing via `.env` is still supported and now uses the same non-destructive upsert logic:
 
 ```env
 LOCAL_USERS_ALLOW_IMPORT=1
@@ -50,20 +61,18 @@ LOCAL_USERS_CSV_URL=<published CSV URL>
 - `LOCAL_USERS_REFRESH=60` re-fetches the sheet every 60 seconds (only re-importing when the CSV hash changes).
 - `LOCAL_USERS_CSV_URL` is the published CSV link.
 
-> [!WARNING]
-> Importing wipes existing imported local users in the database and replaces them with the sheet contents.
-
 ## Quality Control on Profile Cards
 
-Because the profile card font is not monospaced, text length limits are approximate and should be checked visually for overflow before the event:
+Use the **Roster** tab on `/events` to preview profile cards at exact 1:1 broadcast dimensions (`CTWC 23 (342×682)`, `CTWC Classic (243×483)`, or custom) with scrollbars disabled:
 
-1. Open the `ctwc23` renderer locked to match 0 (e.g. `http://nestrischamps.local/view/ctwc23/PLAYER1?bg=2&match=0`).
-2. Connect a producer to the room, then open `/room/admin` and select a user for player 1.
-3. Enable `Show Profile Card: Match 0`.
-4. Open the player selection dropdown, pick a player, and leave focus on the dropdown.
-5. Step through the roster with the keyboard Up/Down arrow keys — each selection refreshes the profile card in the renderer.
-6. Trim any overflowing fields in the spreadsheet. Note that Google caches published CSVs briefly, so edits take a minute or two to appear after the next refresh.
+1. Select a player row (or step with the Up/Down arrow keys) to render their live card preview with the red dashed safe-zone line above the Twitch pill.
+2. Click **Check All Cards** to scan the full roster automatically for vertical overflow, Twitch-bar collisions, and horizontal text clipping.
+3. Filter by **Overflow**, trim overflowing fields directly in the inspector, and click **Save & Next** to move through the queue.
+
+![BIDWELL profile card fitting cleanly in Event Console](./assets/event_roster_fit.webp)
+
+![IBALL profile card flagged for overflow in Event Console](./assets/event_roster_overflow.webp)
 
 ## Updating Seeds After Qualifiers
 
-Once qualifiers finish, fill in the `Seed` column in the Google Sheet. The next refresh updates player seeds in the database automatically.
+Once qualifiers finish, either fill in the `Seed` column in the Google Sheet and click **Re-sync Sheet**, edit seeds inline in the Roster inspector, or click **Apply Seeds** in the Standings tab if tracking qualifiers in NTC.
