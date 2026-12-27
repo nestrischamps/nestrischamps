@@ -131,6 +131,9 @@ services:
           path: ./domains
           target: /app/domains
         - action: sync+restart
+          path: ./events
+          target: /app/events
+        - action: sync+restart
           path: ./daos
           target: /app/daos
         - action: sync+restart
