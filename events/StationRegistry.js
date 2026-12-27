@@ -66,6 +66,7 @@ export class StationRegistry {
 
 	_loadEvent(event) {
 		this.activeEvent = event || null;
+		this.lastQualScoreByStation.clear();
 		if (!event) {
 			this.state = createEmptyStationState();
 			return;
@@ -119,9 +120,36 @@ export class StationRegistry {
 		});
 		if (event) {
 			const standings = await this.getStandings(event.id, { force: true });
+			const scores = this.eventDAO.listQualScores
+				? await this.eventDAO.listQualScores(event.id)
+				: [];
+			const pendingPBs = this.eventDAO.getPendingPBs
+				? await this.eventDAO.getPendingPBs(event.id)
+				: [];
 			this.eventBus?.broadcast('standings:updated', {
 				eventId: event.id,
 				standings,
+			});
+			this.eventBus?.broadcast('scores:updated', {
+				eventId: event.id,
+				scores,
+			});
+			this.eventBus?.broadcast('pb:updated', {
+				eventId: event.id,
+				pendingPBs,
+			});
+		} else {
+			this.eventBus?.broadcast('standings:updated', {
+				eventId: null,
+				standings: [],
+			});
+			this.eventBus?.broadcast('scores:updated', {
+				eventId: null,
+				scores: [],
+			});
+			this.eventBus?.broadcast('pb:updated', {
+				eventId: null,
+				pendingPBs: [],
 			});
 		}
 	}
@@ -284,14 +312,20 @@ export class StationRegistry {
 			const endsAt =
 				entry.ends_at ||
 				(this.state.wave.status === 'running' ? this.state.wave.ends_at : null);
-			const remainingSec = entry.stopped
-				? 0
-				: this.state.wave.status === 'paused' &&
-					  this.state.wave.remaining_sec_on_pause != null
-					? this.state.wave.remaining_sec_on_pause
-					: endsAt
-						? Math.round((Date.parse(endsAt) - nowMs) / 1000)
-						: null;
+			const pausedRemaining =
+				entry.remaining_sec_on_pause != null
+					? entry.remaining_sec_on_pause
+					: this.state.wave.remaining_sec_on_pause;
+			const remainingSec =
+				entry.stopped ||
+				this.state.wave.status === 'ended' ||
+				this.state.wave.status === 'grace'
+					? 0
+					: this.state.wave.status === 'paused' && pausedRemaining != null
+						? pausedRemaining
+						: endsAt
+							? Math.round((Date.parse(endsAt) - nowMs) / 1000)
+							: null;
 
 			list.push({
 				station_id: id,
@@ -313,6 +347,7 @@ export class StationRegistry {
 				started_at: entry.started_at || null,
 				ends_at: endsAt,
 				remaining_sec: remainingSec,
+				remaining_sec_on_pause: entry.remaining_sec_on_pause ?? null,
 				stopped: Boolean(entry.stopped),
 				last_qual_score: this.lastQualScoreByStation.get(id) || null,
 			});
@@ -476,6 +511,15 @@ export class StationRegistry {
 			paused_at: new Date(nowMs).toISOString(),
 			remaining_sec_on_pause: remaining,
 		};
+		for (const entry of Object.values(this.state.stations)) {
+			if (!entry?.player_id || entry.stopped) continue;
+			if (entry.ends_at) {
+				entry.remaining_sec_on_pause = Math.max(
+					0,
+					Math.round((Date.parse(entry.ends_at) - nowMs) / 1000)
+				);
+			}
+		}
 		await this._persist();
 		this._broadcastStations();
 		return this.getWaveSnapshot();
@@ -498,7 +542,14 @@ export class StationRegistry {
 		};
 		for (const entry of Object.values(this.state.stations)) {
 			if (!entry?.player_id || entry.stopped) continue;
-			entry.ends_at = endsAt;
+			if (entry.remaining_sec_on_pause != null) {
+				entry.ends_at = new Date(
+					nowMs + Math.max(0, Number(entry.remaining_sec_on_pause)) * 1000
+				).toISOString();
+				entry.remaining_sec_on_pause = null;
+			} else {
+				entry.ends_at = endsAt;
+			}
 		}
 		await this._persist();
 		this._broadcastStations();

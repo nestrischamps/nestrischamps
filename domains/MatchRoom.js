@@ -1011,17 +1011,15 @@ class MatchRoom extends Room {
 			if (slot.manual_override) return;
 
 			if (participant) {
+				const cleanAvatar = sanitizeAssetUrl(participant.profile_image_url);
 				Object.assign(slot, {
 					login: participant.login || slot.login,
 					display_name:
 						formatBroadcastDisplayName(participant) || slot.display_name,
-					country_code: participant.country_code || slot.country_code,
+					country_code: participant.country_code || '',
+					profile_image_url: cleanAvatar || '',
 					on_behalf_of_user: String(participant.id),
 				});
-				const cleanAvatar = sanitizeAssetUrl(participant.profile_image_url);
-				if (cleanAvatar) {
-					slot.profile_image_url = cleanAvatar;
-				}
 			} else {
 				const prodUser = this.getProducer(slot.id);
 				const base = prodUser

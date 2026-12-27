@@ -10,7 +10,8 @@ function slugify(input) {
 		.trim()
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, '-')
-		.replace(/^-+|-+$/g, '')
+		.replace(/^-+/, '')
+		.replace(/-+$/, '')
 		.slice(0, 80);
 }
 
@@ -451,7 +452,8 @@ export class EventDAO {
 		eventId,
 		eventSlug,
 		items = [],
-		reason = 'Recovered unlinked station score'
+		reason = 'Recovered unlinked station score',
+		{ pbApproved = false } = {}
 	) {
 		const evId = parsePositiveInt(eventId, 'event id');
 		const attached = [];
@@ -488,9 +490,9 @@ export class EventDAO {
 
 			const ins = await this.pool.query(
 				`INSERT INTO qual_scores
-				(event, event_id, round_name, player_id, score_id, on_behalf_of_user_id, display_name, status, source, notes, audit_log, updated_at)
+				(event, event_id, round_name, player_id, score_id, on_behalf_of_user_id, display_name, status, source, pb_approved, notes, audit_log, updated_at)
 				VALUES
-				($1, $2, $3, $4, $5, $6, $7, 'valid', 'attached', $8, $9::jsonb, NOW())
+				($1, $2, $3, $4, $5, $6, $7, 'valid', 'attached', $8, $9, $10::jsonb, NOW())
 				ON CONFLICT (event_id, score_id) WHERE event_id IS NOT NULL AND score_id IS NOT NULL
 				DO NOTHING
 				RETURNING id`,
@@ -502,6 +504,7 @@ export class EventDAO {
 					s.id,
 					p.id,
 					p.display_name || '',
+					pbApproved ? true : null,
 					String(reason || '').trim(),
 					JSON.stringify(audit),
 				]
