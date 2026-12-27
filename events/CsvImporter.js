@@ -107,7 +107,7 @@ function cleanTwitchLogin(raw) {
 	return String(raw || '')
 		.trim()
 		.replace(/^https?:\/\/(?:www\.)?twitch\.tv\//i, '')
-		.replace(/\/.*$/, '')
+		.split('/')[0]
 		.replace(/^@+/, '')
 		.replace(/\s+/g, '')
 		.slice(0, 40);
@@ -126,7 +126,8 @@ function normalizeKeyPart(value) {
 		.trim()
 		.toLowerCase()
 		.replace(/[^a-z0-9_-]+/g, '_')
-		.replace(/^_+|_+$/g, '');
+		.replace(/^_+/, '')
+		.replace(/_+$/, '');
 }
 
 function getStyle(entry) {
@@ -527,7 +528,16 @@ export function diffPlayers(
 			const isBlank =
 				incoming === '' || incoming === null || incoming === undefined;
 
-			if (isBlank && (!allowBlankOverwrite || field === 'login')) continue;
+			if (
+				isBlank &&
+				(!allowBlankOverwrite ||
+					field === 'login' ||
+					field === 'pb18' ||
+					field === 'pb19' ||
+					field === 'pb29')
+			) {
+				continue;
+			}
 
 			const normIn = isBlank
 				? ''

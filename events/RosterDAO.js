@@ -25,7 +25,8 @@ function slugify(value) {
 		.trim()
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, '-')
-		.replace(/^-+|-+$/g, '')
+		.replace(/^-+/, '')
+		.replace(/-+$/, '')
 		.slice(0, 120);
 }
 
@@ -239,11 +240,16 @@ export class RosterDAO {
 			}
 		}
 
+		let nextDisplayName;
+		if (patch.display_name !== undefined) {
+			nextDisplayName = truncateUserField('display_name', patch.display_name);
+			if (!nextDisplayName) {
+				throw new HttpError(400, 'Display name is required');
+			}
+		}
+
 		const allowed = {
-			display_name:
-				patch.display_name !== undefined
-					? truncateUserField('display_name', patch.display_name)
-					: undefined,
+			display_name: nextDisplayName,
 			full_name:
 				patch.full_name !== undefined
 					? truncateUserField('full_name', patch.full_name)
