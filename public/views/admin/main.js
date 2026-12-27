@@ -2083,9 +2083,10 @@ class PlayerSetupCard {
 
 		// Quick User Map (private/LAN servers only)
 		let userField = null;
+		this.userField = null;
 		this.userSelect = null;
 		this.userFilterInput = null;
-		if (bootstrap.users && bootstrap.users.length > 0) {
+		if (Array.isArray(bootstrap.users)) {
 			this.userFilterInput = el('input', {
 				type: 'search',
 				className: 'input is-small mb-1',
@@ -2113,7 +2114,9 @@ class PlayerSetupCard {
 
 			userField = el(
 				'div',
-				{ className: 'field' },
+				{
+					className: `field${bootstrap.users.length === 0 ? ' is-hidden' : ''}`,
+				},
 				el('label', { className: 'label is-small', text: 'Quick User Map' }),
 				el('div', { className: 'control' }, this.userFilterInput),
 				el(
@@ -2126,6 +2129,7 @@ class PlayerSetupCard {
 					)
 				)
 			);
+			this.userField = userField;
 		}
 
 		// Display Name
@@ -2329,6 +2333,19 @@ class PlayerSetupCard {
 			].filter(Boolean)
 		);
 		this.column.append(this.card);
+	}
+
+	refreshUsers() {
+		if (!Array.isArray(bootstrap.users)) return;
+		if (this.userField) {
+			this.userField.classList.toggle(
+				'is-hidden',
+				bootstrap.users.length === 0
+			);
+		}
+		if (this.userSelect) {
+			this._populateUserOptions(this.userFilterInput?.value || '');
+		}
 	}
 
 	_populateUserOptions(query) {
@@ -2737,6 +2754,10 @@ class PlayersTabController {
 
 		this.grid = el('div', { className: 'columns is-multiline' });
 		this.container.replaceChildren(topBar, this.grid);
+	}
+
+	refreshUsers() {
+		this.cards.forEach(card => card.refreshUsers());
 	}
 
 	render(state, producersById) {
@@ -3352,6 +3373,51 @@ function bootstrapApp() {
 		playerLink.textContent = url;
 		if (copyPlayerLinkBtn) copyPlayerLinkBtn.disabled = false;
 	};
+
+	if (Array.isArray(bootstrap.users)) {
+		const applyFreshUsers = rawUsers => {
+			if (!Array.isArray(rawUsers)) return;
+			const normalized = rawUsers
+				.map(u => ({
+					...u,
+					display_name: (u.display_name || '').replace(/^\d+\.\s+/, ''),
+				}))
+				.sort((u1, u2) =>
+					u1.display_name.toLowerCase() < u2.display_name.toLowerCase() ? -1 : 1
+				);
+			bootstrap.users.splice(0, bootstrap.users.length, ...normalized);
+			playersTab.refreshUsers();
+		};
+
+		let lastPlayersFetchAt = 0;
+		const fetchFreshUsers = () => {
+			const now = Date.now();
+			if (now - lastPlayersFetchAt < 3000) return;
+			lastPlayersFetchAt = now;
+			fetch('/events/api/players')
+				.then(r => (r.ok ? r.json() : null))
+				.then(data => {
+					if (data?.players) applyFreshUsers(data.players);
+				})
+				.catch(() => {});
+		};
+
+		window.addEventListener('focus', fetchFreshUsers);
+		try {
+			const es = new EventSource('/events/api/stream');
+			es.addEventListener('players:updated', ev => {
+				try {
+					const data = JSON.parse(ev.data || '{}');
+					if (data?.players) applyFreshUsers(data.players);
+				} catch (_err) {
+					// ignore malformed SSE chunk
+				}
+			});
+			es.onerror = () => {};
+		} catch (_err) {
+			// ignore when EventSource is unavailable
+		}
+	}
 
 	window.connection = connection = new Connection();
 
