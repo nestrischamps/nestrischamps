@@ -98,15 +98,46 @@ CREATE INDEX IDX_scores_player_level ON scores (player_id, start_level);
 CREATE INDEX IDX_scores_player_datetime ON scores (player_id, datetime);
 CREATE INDEX IDX_scores_datetime ON scores (datetime);
 
+CREATE TABLE events (
+	id BIGSERIAL PRIMARY KEY,
+	slug VARCHAR ( 128 ) UNIQUE NOT NULL,
+	name VARCHAR ( 255 ) NOT NULL,
+	status VARCHAR ( 16 ) NOT NULL DEFAULT 'draft'
+		CHECK (status IN ('draft', 'active', 'paused', 'completed')),
+	config JSONB NOT NULL DEFAULT '{}'::jsonb,
+	station_state JSONB NOT NULL DEFAULT '{}'::jsonb,
+	created_at timestamptz NOT NULL DEFAULT NOW(),
+	updated_at timestamptz NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX idx_events_single_active ON events ((true)) WHERE status = 'active';
+
 create table qual_scores (
+	id BIGSERIAL PRIMARY KEY,
 	datetime timestamptz NOT NULL DEFAULT NOW(),
 	event VARCHAR ( 255 ) NOT NULL,
+	event_id BIGINT REFERENCES events(id) ON DELETE CASCADE,
+	round_name VARCHAR ( 128 ) NOT NULL DEFAULT '',
 
-	player_id BIGINT NOT NULL,
-	score_id BIGINT NOT NULL,
+	player_id BIGINT,
+	score_id BIGINT,
 
 	on_behalf_of_user_id BIGINT NOT NULL,
 	display_name VARCHAR ( 255 ),
+
+	status VARCHAR ( 16 ) NOT NULL DEFAULT 'valid'
+		CHECK (status IN ('valid', 'voided', 'practice')),
+	source VARCHAR ( 16 ) NOT NULL DEFAULT 'auto'
+		CHECK (source IN ('auto', 'manual', 'attached')),
+	score_override INTEGER,
+	start_level_override SMALLINT,
+	end_level_override SMALLINT,
+	lines_override SMALLINT,
+	flagged BOOLEAN NOT NULL DEFAULT false,
+	pb_approved BOOLEAN DEFAULT NULL,
+	notes TEXT NOT NULL DEFAULT '',
+	audit_log JSONB NOT NULL DEFAULT '[]'::jsonb,
+	updated_at timestamptz NOT NULL DEFAULT NOW(),
 
 	CONSTRAINT fk_player
 		FOREIGN KEY(player_id)
@@ -120,6 +151,11 @@ create table qual_scores (
 );
 
 CREATE INDEX IDX_qual_scores_event on qual_scores (event);
+CREATE UNIQUE INDEX idx_qual_scores_event_score_unique
+	ON qual_scores (event_id, score_id)
+	WHERE event_id IS NOT NULL AND score_id IS NOT NULL;
+CREATE INDEX idx_qual_scores_event_id_status ON qual_scores (event_id, status);
+CREATE INDEX idx_qual_scores_event_player ON qual_scores (event_id, on_behalf_of_user_id);
 
 CREATE TABLE user_identities (
     id BIGSERIAL PRIMARY KEY,
