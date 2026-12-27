@@ -38,8 +38,9 @@ function QualBoard() {
 	const [ticker, setTicker] = useState('');
 	const [pulseIds, setPulseIds] = useState(new Set());
 
-	const cutline =
-		Number(params.get('top')) || Number(event?.config?.cutline) || 32;
+	const cutline = params.has('top')
+		? Number(params.get('top'))
+		: Number(event?.config?.cutline ?? 32);
 	const totalPages = Math.max(1, Math.ceil(standings.length / pageSize));
 	const safePage = page % totalPages;
 	const startIdx = safePage * pageSize;
@@ -62,18 +63,18 @@ function QualBoard() {
 		es.onerror = () => setConnected(false);
 		es.addEventListener('snapshot', ev => {
 			const data = safeParseJson(ev.data, {});
-			if (data.wave) setWave(data.wave);
-			if (
-				data.activeEvent &&
-				String(data.activeEvent.id) === String(event.id) &&
-				Array.isArray(data.standings)
-			) {
-				setStandings(data.standings);
+			const isThisActive =
+				data.activeEvent && String(data.activeEvent.id) === String(event.id);
+			if (isThisActive) {
+				if (data.wave) setWave(data.wave);
+				if (Array.isArray(data.standings)) setStandings(data.standings);
+			} else if (data.activeEvent) {
+				setWave({ status: 'idle', remaining_sec: null });
 			}
 		});
 		es.addEventListener('stations:updated', ev => {
 			const data = safeParseJson(ev.data, {});
-			if (data.wave) setWave(data.wave);
+			if (event.status === 'active' && data.wave) setWave(data.wave);
 		});
 		es.addEventListener('event:updated', ev => {
 			const data = safeParseJson(ev.data, {});

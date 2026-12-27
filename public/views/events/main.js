@@ -88,6 +88,7 @@ function App() {
 			'station:telemetry',
 			'score:recorded',
 			'score:updated',
+			'scores:updated',
 			'standings:updated',
 			'pb:updated',
 			'station:unlinked_score',

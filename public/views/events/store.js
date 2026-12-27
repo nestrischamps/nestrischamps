@@ -49,18 +49,31 @@ export function eventsReducer(state, action) {
 			const event = action.payload?.event;
 			if (!event) return state;
 			const exists = state.events.some(e => String(e.id) === String(event.id));
-			const events = exists
+			let events = exists
 				? state.events.map(e => (String(e.id) === String(event.id) ? event : e))
 				: [event, ...state.events];
+			if (event.status === 'active') {
+				events = events.map(e =>
+					String(e.id) !== String(event.id) && e.status === 'active'
+						? { ...e, status: 'paused' }
+						: e
+				);
+			}
+			const nextActive =
+				event.status === 'active' ||
+				(state.activeEvent && String(state.activeEvent.id) === String(event.id))
+					? event
+					: state.activeEvent;
+			const switchedEvent =
+				Boolean(nextActive?.id) &&
+				String(state.activeEvent?.id ?? '') !== String(nextActive.id);
 			return {
 				...state,
 				events,
-				activeEvent:
-					event.status === 'active' ||
-					(state.activeEvent &&
-						String(state.activeEvent.id) === String(event.id))
-						? event
-						: state.activeEvent,
+				activeEvent: nextActive,
+				...(switchedEvent
+					? { scores: [], pendingPBs: [], standings: [], unlinkedAlertCount: 0 }
+					: {}),
 			};
 		}
 		case 'players:updated':
@@ -115,6 +128,20 @@ export function eventsReducer(state, action) {
 				scores: state.scores.map(s =>
 					String(s.id) === String(row.id) ? row : s
 				),
+			};
+		}
+		case 'scores:updated': {
+			const { eventId, scores } = action.payload || {};
+			if (
+				state.activeEvent &&
+				eventId &&
+				String(state.activeEvent.id) !== String(eventId)
+			) {
+				return state;
+			}
+			return {
+				...state,
+				scores: Array.isArray(scores) ? scores : [],
 			};
 		}
 		case 'standings:updated': {
@@ -181,9 +208,18 @@ export function formatCountdown(totalSec) {
 	return neg ? `-${body}` : body;
 }
 
-export function getLiveRemainingSec(endsAt, wave, nowMs = Date.now()) {
-	if (wave?.status === 'paused' && wave.remaining_sec_on_pause != null) {
-		return wave.remaining_sec_on_pause;
+export function getLiveRemainingSec(
+	endsAt,
+	wave,
+	nowMs = Date.now(),
+	{ stopped = false, remainingOnPause = null } = {}
+) {
+	if (stopped || wave?.status === 'ended' || wave?.status === 'grace') {
+		return 0;
+	}
+	if (wave?.status === 'paused') {
+		if (remainingOnPause != null) return remainingOnPause;
+		if (wave.remaining_sec_on_pause != null) return wave.remaining_sec_on_pause;
 	}
 	if (endsAt) {
 		return Math.round((Date.parse(endsAt) - nowMs) / 1000);

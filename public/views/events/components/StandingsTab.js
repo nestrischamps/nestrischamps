@@ -21,7 +21,7 @@ export function StandingsTab({
 
 	const cfg = event.config || {};
 	const mode = cfg.mode || 'threshold_kicker';
-	const cutline = Number(cfg.cutline || 32);
+	const cutline = Number(cfg.cutline ?? 32);
 	const standings = state.standings || [];
 
 	async function applyPreset(presetKey) {

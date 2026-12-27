@@ -515,7 +515,10 @@ export function OpsTab({
 			<div class="ntc-station-grid mb-4">
 				${visibleStations.map(st => {
 					const isDup = st.duplicate_stations?.length > 0;
-					const rem = getLiveRemainingSec(st.ends_at, wave, nowMs);
+					const rem = getLiveRemainingSec(st.ends_at, wave, nowMs, {
+						stopped: Boolean(st.stopped),
+						remainingOnPause: st.remaining_sec_on_pause ?? null,
+					});
 					const dotClass = st.in_game
 						? 'ntc-status-dot is-playing'
 						: st.connected

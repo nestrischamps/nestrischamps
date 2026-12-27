@@ -8,6 +8,8 @@ export function HeaderBar({
 	onSelectEvent,
 	onCreateEvent,
 	onError,
+	hasPin = false,
+	onClearPin = null,
 	presets,
 	nowMs,
 }) {
@@ -168,6 +170,17 @@ export function HeaderBar({
 					style="gap: 0.5rem"
 				>
 					<a href="/room/admin" class="button is-small is-dark">Match Admin</a>
+					${
+						hasPin &&
+						state.pin &&
+						html`<button
+							type="button"
+							class="button is-small is-dark"
+							onClick=${() => onClearPin?.()}
+						>
+							Change PIN
+						</button>`
+					}
 					${
 						activeEvent &&
 						html`
