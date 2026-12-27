@@ -117,6 +117,7 @@ export function asyncHandler(fn) {
 					message = 'A record with that unique value already exists';
 				} else if (
 					err?.code === '22P02' ||
+					err?.code === '22003' ||
 					err?.code === '22007' ||
 					err?.code === '23503'
 				) {

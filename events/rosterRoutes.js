@@ -118,15 +118,7 @@ export function createRosterRouter({
 	// ---- Lightweight Roster SSE Stream ----
 	router.get(
 		'/events/api/roster/stream',
-		asyncHandler(async (req, res) => {
-			res.writeHead(200, {
-				'Content-Type': 'text/event-stream',
-				'Cache-Control': 'no-cache, no-transform',
-				'Connection': 'keep-alive',
-				'X-Accel-Buffering': 'no',
-			});
-			res.flushHeaders?.();
-
+		asyncHandler(async (_req, res) => {
 			let closed = false;
 			res.on('close', () => {
 				closed = true;
@@ -135,6 +127,14 @@ export function createRosterRouter({
 
 			const players = await rosterDAO.listPlayers('');
 			if (closed || res.writableEnded || res.destroyed) return;
+
+			res.writeHead(200, {
+				'Content-Type': 'text/event-stream',
+				'Cache-Control': 'no-cache, no-transform',
+				'Connection': 'keep-alive',
+				'X-Accel-Buffering': 'no',
+			});
+			res.flushHeaders?.();
 
 			if (rosterBus.sendTo(res, 'snapshot', { players })) {
 				rosterBus.addClient(res);
@@ -259,7 +259,8 @@ export function createRosterRouter({
 			const parsed = parseCsvPlayers(csvText, {
 				columnMap: req.body?.columnMap || null,
 			});
-			const dbClient = await dbPool.connect();
+			const pool = rosterDAO.pool || dbPool;
+			const dbClient = await pool.connect();
 			let result;
 			try {
 				result = await upsertImportedPlayers(dbClient, parsed.players, {

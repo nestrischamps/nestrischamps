@@ -145,7 +145,44 @@ describe('Roster routes, cache sync, and EventBus safety', () => {
 		await new Promise(resolve => setImmediate(resolve));
 
 		expect(rosterBus.clientCount).toBe(0);
+		expect(res.writeHead).not.toHaveBeenCalled();
 		expect(res.write).not.toHaveBeenCalled();
+	});
+
+	it('returns 500 cleanly if initial SSE snapshot query throws', async () => {
+		jest.spyOn(console, 'error').mockImplementation(() => {});
+		const rosterDAO = {
+			listPlayers: jest.fn(async () => {
+				throw new Error('db offline');
+			}),
+		};
+		const rosterBus = new EventBus();
+		const router = createRosterRouter({ rosterDAO, rosterBus });
+		const [handler] = findRouteHandler(
+			router,
+			'get',
+			'/events/api/roster/stream'
+		);
+
+		let resolveDone;
+		const done = new Promise(resolve => {
+			resolveDone = resolve;
+		});
+		const req = new EventEmitter();
+		const res = new EventEmitter();
+		res.headersSent = false;
+		res.writeHead = jest.fn(() => {
+			res.headersSent = true;
+		});
+		res.status = jest.fn().mockReturnThis();
+		res.json = jest.fn(() => resolveDone());
+
+		handler(req, res);
+		await done;
+
+		expect(res.writeHead).not.toHaveBeenCalled();
+		expect(res.status).toHaveBeenCalledWith(500);
+		expect(rosterBus.clientCount).toBe(0);
 	});
 
 	it('skips destroyed responses in EventBus', () => {
@@ -203,7 +240,7 @@ describe('Roster routes, cache sync, and EventBus safety', () => {
 		user._onExpired();
 	});
 
-	it('updates UserDAO login index and MatchRoom slots on participant refresh', () => {
+	it('updates UserDAO login index, preserves seed on User, and refreshes MatchRoom slots', async () => {
 		const user = new User({
 			id: 1055,
 			login: 'old_login',
@@ -230,24 +267,27 @@ describe('Roster routes, cache sync, and EventBus safety', () => {
 		expect(UserDAO.users_by_login.get('old_login')).toBeUndefined();
 		expect(UserDAO.users_by_login.get('new_login')).toBe(user);
 		expect(user.twitch_login).toBe('alice_tv');
+		expect(user.seed).toBe(3);
+
+		jest.spyOn(UserDAO, 'getUserById').mockResolvedValue(user);
 
 		const owner = { id: '1', login: 'player1' };
 		const room = new MatchRoom(owner, 'room-refresh-test');
-		room.state.players[0].on_behalf_of_user = '1055';
-		room.state.players[0].display_name = 'Alice';
+		await room.setPlayerOnBehalfOfUser(0, '1055');
+		expect(room.state.players[0].display_name).toBe('3. Alice');
+		expect(room.state.players[0].login).toBe('new_login');
 
 		const changed = room.refreshParticipantSlots({
 			id: 1055,
 			login: 'new_login',
 			display_name: 'Alice',
-			seed: 3,
-			country_code: 'JP',
+			seed: 4,
+			country_code: 'SG',
 		});
 
 		expect(changed).toBe(true);
-		expect(room.state.players[0].display_name).toBe('3. Alice');
-		expect(room.state.players[0].login).toBe('new_login');
-		expect(room.state.players[0].country_code).toBe('JP');
+		expect(room.state.players[0].display_name).toBe('4. Alice');
+		expect(room.state.players[0].country_code).toBe('SG');
 
 		room.close('test');
 		UserDAO.removeUser(user);
