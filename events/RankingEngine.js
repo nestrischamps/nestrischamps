@@ -137,6 +137,10 @@ export function mergeEventConfig(rawConfig = {}) {
 
 function toTimestampMs(value) {
 	if (value == null) return 0;
+	if (value instanceof Date) {
+		const t = value.getTime();
+		return Number.isFinite(t) ? t : 0;
+	}
 	if (typeof value === 'number' && Number.isFinite(value)) return value;
 	const ms = Date.parse(value);
 	return Number.isFinite(ms) ? ms : 0;
@@ -368,7 +372,8 @@ function scoreTopN(entries, cfg) {
 		secondary_value: top[1]?.score || 0,
 		kicker:
 			aggregation === 'highest_single' ? kickers[0] || 0 : top[0]?.score || 0,
-		second_kicker: kickers[1] || 0,
+		second_kicker:
+			aggregation === 'highest_single' ? kickers[1] || 0 : top[1]?.score || 0,
 		threshold_count: 0,
 		qualifying_ids: top.map(e => e.qual_score_id).filter(Boolean),
 		earliest_achieved_at: earliest,
