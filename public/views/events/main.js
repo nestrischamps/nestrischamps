@@ -17,7 +17,13 @@ function App() {
 	const [state, dispatch] = useReducer(eventsReducer, INITIAL_STATE);
 	const [toast, setToast] = useState('');
 
-	const api = useMemo(() => createApiClient(() => state.pin), [state.pin]);
+	const api = useMemo(
+		() =>
+			createApiClient(() => state.pin, {
+				onUnauthorized: () => dispatch({ type: 'pin', pin: '' }),
+			}),
+		[state.pin]
+	);
 
 	function notify(msg) {
 		setToast(msg);
@@ -71,6 +77,17 @@ function App() {
 						}
 					</div>
 					<div class="is-flex is-align-items-center" style="gap: 0.5rem">
+						${
+							bootstrap.hasPin &&
+							state.pin &&
+							html`<button
+								type="button"
+								class="button is-small is-dark"
+								onClick=${() => dispatch({ type: 'pin', pin: '' })}
+							>
+								Change PIN
+							</button>`
+						}
 						<a
 							href="/events/api/roster/export?format=csv"
 							class="button is-small is-dark"

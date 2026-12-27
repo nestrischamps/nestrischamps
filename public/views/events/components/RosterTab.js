@@ -132,6 +132,14 @@ export function RosterTab({
 				const res = await api.post('/events/api/players', draft);
 				setIsNew(false);
 				setSelectedId(String(res.player.id));
+				setDraft({
+					...EMPTY_PLAYER,
+					...res.player,
+					seed: res.player.seed ?? '',
+					pb18: res.player.pb18 ?? '',
+					pb19: res.player.pb19 ?? '',
+					pb29: res.player.pb29 ?? '',
+				});
 				setDirty(false);
 				onNotify?.(`Added ${res.player.display_name}`);
 			} else if (selectedId) {
@@ -165,7 +173,14 @@ export function RosterTab({
 	}
 
 	useEffect(() => {
+		return () => {
+			cancelQcRef.current = true;
+		};
+	}, []);
+
+	useEffect(() => {
 		function onKey(e) {
+			if (importOpen) return;
 			if (
 				e.target &&
 				['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)
@@ -182,7 +197,7 @@ export function RosterTab({
 		}
 		window.addEventListener('keydown', onKey);
 		return () => window.removeEventListener('keydown', onKey);
-	});
+	}, [importOpen, filtered, selectedId, dirty]);
 
 	async function runCheckAllCards() {
 		if (!players.length) return;

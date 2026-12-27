@@ -51,7 +51,7 @@ export function formatScore(value) {
 	return Math.round(num).toLocaleString('en-US');
 }
 
-export function createApiClient(getPin = () => '') {
+export function createApiClient(getPin = () => '', { onUnauthorized } = {}) {
 	async function request(url, { method = 'GET', body } = {}) {
 		const headers = {};
 		const pin = getPin();
@@ -71,6 +71,9 @@ export function createApiClient(getPin = () => '') {
 			data = text;
 		}
 		if (!res.ok) {
+			if (res.status === 401) {
+				onUnauthorized?.();
+			}
 			const msg =
 				(data && typeof data === 'object' && data.error) ||
 				`${res.status} ${res.statusText}`;
