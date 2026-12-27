@@ -481,11 +481,11 @@ class ScoreDAO {
 		return result.rows[0];
 	}
 
-	async setPB(user, update) {
-		const session = await this._getCurrentSessionId(user);
+	async setPB(user, update, dbClient = dbPool) {
+		const session = await this._getCurrentSessionId(user, dbClient);
 
 		// atomic upsert
-		const result = await dbPool.query(
+		const result = await dbClient.query(
 			`
 			INSERT INTO scores
 			(
@@ -528,6 +528,24 @@ class ScoreDAO {
 		);
 
 		return result.rowCount === 1;
+	}
+
+	async clearManualPB(
+		user,
+		startLevel,
+		{ competition = false } = {},
+		dbClient = dbPool
+	) {
+		const result = await dbClient.query(
+			`DELETE FROM scores
+			WHERE player_id=$1
+				AND start_level=$2
+				AND competition=$3
+				AND manual=true`,
+			[user.id, startLevel, !!competition]
+		);
+
+		return result.rowCount;
 	}
 }
 
