@@ -388,6 +388,23 @@ describe('Score History API & Configuration', () => {
 			return { res, settled };
 		}
 
+		it('should reject a filename without a literal dot before ngf', async () => {
+			const res = {
+				status: jest.fn().mockReturnThis(),
+				json: jest.fn(),
+			};
+
+			await routeLayer(
+				{
+					params: { id: '999999999', bucket: 'NOPE', filename: 'ABCXngf' },
+				},
+				res
+			);
+
+			expect(res.status).toHaveBeenCalledWith(400);
+			expect(res.json).toHaveBeenCalledWith({ error: 'Invalid Request' });
+		});
+
 		it('should answer 404 instead of crashing when the game file is missing', async () => {
 			const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
 			const { res, settled } = makeStreamRes();

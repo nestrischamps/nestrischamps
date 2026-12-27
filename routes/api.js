@@ -78,7 +78,7 @@ router.get('/files/games/:id/:bucket/:filename', async (req, res) => {
 	if (
 		!/^[1-9]\d*$/.test(req.params.id) ||
 		!/^[0-9A-Z]+$/.test(req.params.bucket) ||
-		!/^[0-9A-Z]+.ngf$/.test(req.params.filename)
+		!/^[0-9A-Z]+\.ngf$/.test(req.params.filename)
 	) {
 		res.status(400).json({ error: 'Invalid Request' });
 		return;
@@ -93,7 +93,7 @@ router.get('/files/games/:id/:bucket/:filename', async (req, res) => {
 		if (handled) return;
 		handled = true;
 
-		console.error(`Unable to serve game file ${file_path}:`, err.message);
+		console.error('Unable to serve game file %s:', file_path, err.message);
 		file_stream.destroy();
 		gunzip.destroy();
 
