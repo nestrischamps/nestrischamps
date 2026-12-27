@@ -31,9 +31,10 @@ router.get(
 	middlewares.assertSession,
 	middlewares.checkToken,
 	async (req, res) => {
-		const data = { countries };
+		const isPublic = config.get('server.is_public');
+		const data = { countries, is_public: isPublic };
 
-		if (config.get('server.is_public')) {
+		if (isPublic) {
 			data.users = null;
 		} else {
 			data.users = await UserDAO.getAssignableUsers();
@@ -240,6 +241,7 @@ router.get('/view/profile_card/:login', async (req, res) => {
 		age: user.dob ? getAge(user.dob) : 9, // 😅
 		pbs: mapObject(pbs, v => (v ? usNumFormatter.format(v) : 0)),
 		elo_rating: usNumFormatter.format(Math.floor(user.elo_rating)),
+		is_public: config.get('server.is_public'),
 	});
 });
 
