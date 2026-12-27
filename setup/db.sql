@@ -1,5 +1,5 @@
 CREATE TYPE play_style AS ENUM ('das', 'tap', 'roll', 'hybrid');
-CREATE TYPE controller_type AS ENUM ('nes', 'goofy-foot', 'hyperkin-cadet', 'keyboard', 'other');
+CREATE TYPE controller_type AS ENUM ('nes', 'goofy-foot', 'hyperkin-cadet', 'padless', 'keyboard', 'other');
 CREATE TYPE identity_provider AS ENUM ('google', 'twitch', 'github', 'discord', 'facebook', 'slack');
 
 CREATE TABLE users (
@@ -28,9 +28,14 @@ CREATE TABLE users (
 	elo_rank INTEGER NOT NULL DEFAULT 0,
 	elo_rating DOUBLE PRECISION NOT NULL DEFAULT 0,
 
+	external_id VARCHAR ( 128 ),
+	seed INTEGER,
+
 	created_at timestamptz NOT NULL DEFAULT NOW(),
 	last_login_at timestamptz NOT NULL DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX idx_users_external_id ON users (external_id) WHERE external_id IS NOT NULL;
 
 ALTER SEQUENCE users_id_seq RESTART WITH 1000;
 
