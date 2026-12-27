@@ -3,7 +3,11 @@ import MatchRoom from '../domains/MatchRoom.js';
 import UserDAO from '../daos/UserDAO.js';
 import ScoreDAO from '../daos/ScoreDAO.js';
 import Game, { setGameRecordedHook } from '../modules/Game.js';
-import { createLocalEventsRouter } from '../events/routes.js';
+import {
+	createLocalEventsRouter,
+	sanitizeGoogleSheetsCsvUrl,
+	sanitizeAppsScriptWebhookUrl,
+} from '../events/routes.js';
 
 describe('MatchRoom station resolver isolation', () => {
 	afterEach(() => {
@@ -216,5 +220,58 @@ describe('MatchRoom station resolver isolation', () => {
 				pbs: {},
 			})
 		);
+	});
+
+	it('restricts CSV URLs to HTTPS Google Sheets CSV exports', () => {
+		const pubUrl =
+			'https://docs.google.com/spreadsheets/d/e/2PACX-1vTest/pub?gid=0&single=true&output=csv';
+		expect(sanitizeGoogleSheetsCsvUrl(pubUrl)).toBe(pubUrl);
+
+		const exportUrl =
+			'https://docs.google.com/spreadsheets/d/1ABC_123/export?format=csv&gid=0';
+		expect(sanitizeGoogleSheetsCsvUrl(exportUrl)).toBe(exportUrl);
+
+		expect(() =>
+			sanitizeGoogleSheetsCsvUrl(
+				'http://docs.google.com/spreadsheets/d/e/x/pub?output=csv'
+			)
+		).toThrow();
+		expect(() =>
+			sanitizeGoogleSheetsCsvUrl(
+				'https://evil.example/spreadsheets/d/e/x/pub?output=csv'
+			)
+		).toThrow();
+		expect(() =>
+			sanitizeGoogleSheetsCsvUrl(
+				'https://docs.google.com/spreadsheets/d/../pub?output=csv'
+			)
+		).toThrow();
+		expect(() =>
+			sanitizeGoogleSheetsCsvUrl(
+				'https://docs.google.com/spreadsheets/../../evil?output=csv'
+			)
+		).toThrow();
+		expect(() =>
+			sanitizeGoogleSheetsCsvUrl(
+				'https://docs.google.com/spreadsheets/d/e/x/pubhtml'
+			)
+		).toThrow();
+	});
+
+	it('restricts webhook URLs to HTTPS Google Apps Script web app endpoints', () => {
+		const valid = 'https://script.google.com/macros/s/AKfycbxTest_123/exec';
+		expect(sanitizeAppsScriptWebhookUrl(valid)).toBe(valid);
+
+		expect(() =>
+			sanitizeAppsScriptWebhookUrl(
+				'http://script.google.com/macros/s/AKfycbx/exec'
+			)
+		).toThrow();
+		expect(() =>
+			sanitizeAppsScriptWebhookUrl('https://evil.example/macros/s/AKfycbx/exec')
+		).toThrow();
+		expect(() =>
+			sanitizeAppsScriptWebhookUrl('https://script.google.com/other/path')
+		).toThrow();
 	});
 });

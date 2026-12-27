@@ -109,6 +109,62 @@ function asyncHandler(fn) {
 	};
 }
 
+export function sanitizeGoogleSheetsCsvUrl(rawUrl) {
+	const trimmed = String(rawUrl || '').trim();
+	let parsed;
+	try {
+		parsed = new URL(trimmed);
+	} catch (err) {
+		throw new Error('Invalid CSV URL', { cause: err });
+	}
+	if (parsed.protocol !== 'https:' || parsed.hostname !== 'docs.google.com') {
+		throw new Error(
+			'CSV URL must be an https://docs.google.com Google Sheets URL'
+		);
+	}
+	if (
+		trimmed.includes('..') ||
+		!/^\/spreadsheets\/d\/[A-Za-z0-9/_-]+$/.test(parsed.pathname)
+	) {
+		throw new Error(
+			'CSV URL must point to a Google Sheets path (/spreadsheets/d/...)'
+		);
+	}
+	const isCsv =
+		parsed.searchParams.get('output') === 'csv' ||
+		parsed.searchParams.get('format') === 'csv' ||
+		/csv/i.test(parsed.searchParams.get('tqx') || '');
+	if (!isCsv) {
+		throw new Error(
+			'Google Sheets URL must export CSV (output=csv or format=csv)'
+		);
+	}
+	const qs = parsed.searchParams.toString();
+	return `https://docs.google.com${parsed.pathname}${qs ? `?${qs}` : ''}`;
+}
+
+export function sanitizeAppsScriptWebhookUrl(rawUrl) {
+	const trimmed = String(rawUrl || '').trim();
+	let parsed;
+	try {
+		parsed = new URL(trimmed);
+	} catch (err) {
+		throw new Error('Invalid webhook URL', { cause: err });
+	}
+	if (parsed.protocol !== 'https:' || parsed.hostname !== 'script.google.com') {
+		throw new Error(
+			'Webhook URL must be an https://script.google.com Apps Script URL'
+		);
+	}
+	if (
+		!/^\/macros\/(?:u\/\d+\/)?s\/[A-Za-z0-9_-]+\/exec$/.test(parsed.pathname)
+	) {
+		throw new Error('Webhook URL must match /macros/s/<id>/exec');
+	}
+	const qs = parsed.searchParams.toString();
+	return `https://script.google.com${parsed.pathname}${qs ? `?${qs}` : ''}`;
+}
+
 export function createLocalEventsRouter({ eventDAO, eventBus, registry }) {
 	const router = express.Router();
 	const jsonParser = express.json({ limit: '5mb' });
@@ -140,17 +196,8 @@ export function createLocalEventsRouter({ eventDAO, eventBus, registry }) {
 			return String(body.csv);
 		}
 		if (body.url && String(body.url).trim()) {
-			const url = String(body.url).trim();
-			let parsedUrl;
-			try {
-				parsedUrl = new URL(url);
-			} catch (err) {
-				throw new Error('Invalid CSV URL', { cause: err });
-			}
-			if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
-				throw new Error('CSV URL must use http or https');
-			}
-			return got(url, { timeout: { request: 15000 } }).text();
+			const safeUrl = sanitizeGoogleSheetsCsvUrl(body.url);
+			return got(safeUrl, { timeout: { request: 15000 } }).text();
 		}
 		throw new Error('Provide CSV content or a published CSV URL');
 	}
@@ -769,15 +816,11 @@ export function createLocalEventsRouter({ eventDAO, eventBus, registry }) {
 				res.status(400).json({ error: 'Webhook URL is required' });
 				return;
 			}
-			let parsedUrl;
+			let safeUrl;
 			try {
-				parsedUrl = new URL(url);
-			} catch (_err) {
-				res.status(400).json({ error: 'Invalid webhook URL' });
-				return;
-			}
-			if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
-				res.status(400).json({ error: 'Webhook URL must use http or https' });
+				safeUrl = sanitizeAppsScriptWebhookUrl(url);
+			} catch (err) {
+				res.status(400).json({ error: err.message });
 				return;
 			}
 			const secret = String(
@@ -804,7 +847,7 @@ export function createLocalEventsRouter({ eventDAO, eventBus, registry }) {
 			const headers = { 'Content-Type': 'application/json' };
 			if (secret) headers['X-NTC-Webhook-Secret'] = secret;
 
-			const response = await got.post(url, {
+			const response = await got.post(safeUrl, {
 				json: payload,
 				headers,
 				timeout: { request: 15000 },
