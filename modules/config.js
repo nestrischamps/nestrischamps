@@ -17,6 +17,22 @@ convict.addFormats({
 			return val;
 		},
 	},
+	'optional-boolean-string': {
+		validate: val => {
+			if (val !== null && typeof val !== 'boolean') {
+				throw new Error(
+					'must be empty or a boolean-like value (true, false, 0, 1)'
+				);
+			}
+		},
+		coerce: val => {
+			if (val === '' || val === null || val === undefined) return null;
+			if (/^(true|1)$/i.test(String(val))) return true;
+			if (/^(false|0)$/i.test(String(val))) return false;
+
+			return val;
+		},
+	},
 });
 
 const config = convict({
@@ -172,6 +188,70 @@ const config = convict({
 			format: 'nat',
 			default: 0,
 			env: 'LOCAL_USERS_REFRESH',
+		},
+	},
+	peerjs: {
+		host: {
+			doc: 'Browser-facing PeerJS host (empty = auto from window.location.hostname when self-hosted)',
+			format: String,
+			default: '',
+			env: 'PEERJS_HOST',
+		},
+		port: {
+			doc: 'Browser-facing PeerJS port (0 = default 443/80 when self-hosted)',
+			format: 'port',
+			default: 0,
+			env: 'PEERJS_PORT',
+		},
+		path: {
+			doc: 'PeerJS server mount path (e.g. /peerjs)',
+			format: String,
+			default: '/',
+			env: 'PEERJS_PATH',
+		},
+		secure: {
+			doc: 'Force TLS for browser PeerJS connections (empty = auto from window.location.protocol)',
+			format: 'optional-boolean-string',
+			default: null,
+			env: 'PEERJS_SECURE',
+		},
+	},
+	turn: {
+		host: {
+			doc: 'Browser-facing STUN/TURN host (empty = auto from window.location.hostname when enabled)',
+			format: String,
+			default: '',
+			env: 'TURN_HOST',
+		},
+		port: {
+			doc: 'STUN/TURN port (e.g. 3478)',
+			format: 'port',
+			default: 0,
+			env: 'TURN_PORT',
+		},
+		tls_port: {
+			doc: 'Optional TURNS (TLS) port (e.g. 5349)',
+			format: 'port',
+			default: 0,
+			env: 'TURN_TLS_PORT',
+		},
+		secret: {
+			doc: 'Shared static-auth-secret for coturn HMAC-SHA1 time-limited credentials',
+			format: String,
+			default: '',
+			env: 'TURN_SECRET',
+		},
+		username: {
+			doc: 'Base username embedded in time-limited coturn credentials',
+			format: String,
+			default: 'nestrischamps',
+			env: 'TURN_USERNAME',
+		},
+		ttl: {
+			doc: 'TTL in seconds for generated coturn credentials',
+			format: 'nat',
+			default: 86400,
+			env: 'TURN_TTL',
 		},
 	},
 	expressturn: {

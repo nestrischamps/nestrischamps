@@ -1,6 +1,7 @@
 import express from 'express';
 import middlewares from './middlewares.js';
 import { getSafeRedirectPath } from './redirect.js';
+import { createPeerjsOptionsHandler } from './peerjs.js';
 import cors from 'cors';
 import { createWasmStaticMiddleware } from './wasm_static.js';
 
@@ -53,6 +54,7 @@ app.use((req, res, next) => {
 });
 
 app.use(createWasmStaticMiddleware());
+app.get('/js/peerjsOptions.js', createPeerjsOptionsHandler());
 app.use(express.static('public'));
 app.use(middlewares.sessionMiddleware);
 
