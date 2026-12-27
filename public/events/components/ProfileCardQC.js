@@ -35,8 +35,12 @@ export function measureCardOverflow(iframe) {
 			const last = sections[sections.length - 1];
 			if (last) {
 				const lastRect = last.getBoundingClientRect();
-				if (lastRect.bottom > twitchRect.top - 4) {
-					const overlap = Math.ceil(lastRect.bottom - (twitchRect.top - 4));
+				const safeBottom = Math.min(
+					twitchRect.top - 6,
+					frame.clientHeight - 64
+				);
+				if (lastRect.bottom > safeBottom) {
+					const overlap = Math.ceil(lastRect.bottom - safeBottom);
 					deltaPx = Math.max(deltaPx, overlap);
 					issues.push(`Collides with Twitch bar (+${overlap}px)`);
 				}
@@ -125,6 +129,17 @@ export function ProfileCardQC({
 			setTimeout(runCheck, 200);
 		}
 	}
+
+	useEffect(() => {
+		const iframe = iframeRef.current;
+		if (!iframe?.contentDocument?.querySelector('.frame')) return;
+		const timer = setTimeout(() => {
+			const res = measureCardOverflow(iframe);
+			setResult(res);
+			onOverflowMeasured?.(res);
+		}, 120);
+		return () => clearTimeout(timer);
+	}, [width, height]);
 
 	return html`
 		<div>
