@@ -1,5 +1,6 @@
 import express from 'express';
 import ScoreDAO from '../daos/ScoreDAO.js';
+import { hasGameRecordedHook } from '../modules/Game.js';
 import { importUsers } from '../modules/LocalUsers.js';
 import config from '../modules/config.js';
 
@@ -14,14 +15,23 @@ if (!config.get('server.is_public')) {
 		res.json(data);
 	});
 
+	function legacyQualGone(res) {
+		res.status(410).json({
+			error:
+				'Legacy /system/qual routes are replaced by the Event Console at /events',
+		});
+	}
+
 	// prep a route to set up the global qual mode, which will be used to record qual results
 	// TODO: how to set add authentication to the endpoint
 	router.get('/qual/:name/start', (req, res) => {
+		if (hasGameRecordedHook()) return legacyQualGone(res);
 		global.__ntc_event_name = req.params.name;
 		res.sendStatus(200);
 	});
 
 	router.get('/qual/:name/stop', (req, res) => {
+		if (hasGameRecordedHook()) return legacyQualGone(res);
 		if (global.__ntc_event_name === req.params.name) {
 			global.__ntc_event_name = '';
 			delete global.__ntc_event_name;
@@ -32,6 +42,7 @@ if (!config.get('server.is_public')) {
 	});
 
 	router.get('/qual/:name/results', async (req, res) => {
+		if (hasGameRecordedHook()) return legacyQualGone(res);
 		// TODO: implement 60s cache for the results
 		const max_value = /^[1-9]\d+$/.test(req.query.max_value)
 			? parseInt(req.query.max_value, 10)
