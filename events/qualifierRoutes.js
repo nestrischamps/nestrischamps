@@ -80,6 +80,13 @@ function buildDatasetColumns(dataset) {
 	];
 }
 
+function sanitizePublicEvent(event) {
+	if (!event) return event;
+	const config = event.config ? { ...event.config } : {};
+	delete config.webhook;
+	return { ...event, config };
+}
+
 export function createQualifierRouter({
 	eventDAO,
 	rosterDAO,
@@ -116,22 +123,14 @@ export function createQualifierRouter({
 				res.status(404).send('Event not found');
 				return;
 			}
-			res.render('qual_board', { event });
+			res.render('qual_board', { event: sanitizePublicEvent(event) });
 		})
 	);
 
 	// ---- Full Event Console SSE Stream ----
 	router.get(
 		'/events/api/stream',
-		asyncHandler(async (req, res) => {
-			res.writeHead(200, {
-				'Content-Type': 'text/event-stream',
-				'Cache-Control': 'no-cache, no-transform',
-				'Connection': 'keep-alive',
-				'X-Accel-Buffering': 'no',
-			});
-			res.flushHeaders?.();
-
+		asyncHandler(async (_req, res) => {
 			let closed = false;
 			res.on('close', () => {
 				closed = true;
@@ -159,6 +158,15 @@ export function createQualifierRouter({
 			};
 
 			if (closed || res.writableEnded || res.destroyed) return;
+
+			res.writeHead(200, {
+				'Content-Type': 'text/event-stream',
+				'Cache-Control': 'no-cache, no-transform',
+				'Connection': 'keep-alive',
+				'X-Accel-Buffering': 'no',
+			});
+			res.flushHeaders?.();
+
 			if (eventBus.sendTo(res, 'snapshot', snapshot)) {
 				eventBus.addClient(res);
 			}
@@ -189,6 +197,7 @@ export function createQualifierRouter({
 				res.status(201).json({ event: activated });
 				return;
 			}
+			eventBus.broadcast('event:updated', { event });
 			res.status(201).json({ event });
 		})
 	);
@@ -488,7 +497,8 @@ export function createQualifierRouter({
 				event.id,
 				event.slug,
 				items,
-				req.body?.reason
+				req.body?.reason,
+				{ pbApproved: event.config?.pb_mode === 'auto' }
 			);
 			for (const qualScore of attached) {
 				eventBus.broadcast('score:recorded', { qualScore });
@@ -509,7 +519,14 @@ export function createQualifierRouter({
 				return;
 			}
 			const standings = await registry.getStandings(event.id);
-			res.json({ event, standings, wave: registry.getWaveSnapshot() });
+			const isActive =
+				registry.activeEvent &&
+				String(registry.activeEvent.id) === String(event.id);
+			res.json({
+				event: sanitizePublicEvent(event),
+				standings,
+				wave: isActive ? registry.getWaveSnapshot() : { status: 'idle' },
+			});
 		})
 	);
 
@@ -530,7 +547,7 @@ export function createQualifierRouter({
 
 			if (dataset === 'all' || format === 'json') {
 				const payload = {
-					event,
+					event: sanitizePublicEvent(event),
 					exported_at: new Date().toISOString(),
 					standings: await registry.getStandings(event.id),
 					scores: await eventDAO.listQualScores(event.id),
