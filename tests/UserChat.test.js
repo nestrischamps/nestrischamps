@@ -544,4 +544,35 @@ describe('Shared anonymous TwitchChat', () => {
 		expect(client.quit).toHaveBeenCalledTimes(1);
 		expect(user.chat_channel).toBeNull();
 	});
+
+	it('forwards trusted and is_first flags only when present', () => {
+		const user = track(makeUser());
+		const view = createFakeConn('v1');
+		user.getPrivateRoom().addView(view);
+		view.sent.length = 0;
+
+		const client = fakeClients[0];
+		client.emitEvent('onMessage', '#twitch_player', 'regular', 'hi', {
+			id: 'm1',
+			isFirst: false,
+			userInfo: { displayName: 'Regular', color: '#38bdf8' },
+		});
+		client.emitEvent('onMessage', '#twitch_player', 'newbie', 'hello', {
+			id: 'm2',
+			isFirst: true,
+			userInfo: { displayName: 'Newbie', color: '#38bdf8' },
+		});
+		client.emitEvent('onAction', '#twitch_player', 'mod_user', 'waves', {
+			id: 'm3',
+			isFirst: false,
+			userInfo: { displayName: 'Mod', color: '#38bdf8', isMod: true },
+		});
+
+		expect(view.sent[0][1]).not.toHaveProperty('trusted');
+		expect(view.sent[0][1]).not.toHaveProperty('is_first');
+		expect(view.sent[1][1]).not.toHaveProperty('trusted');
+		expect(view.sent[1][1].is_first).toBe(true);
+		expect(view.sent[2][1].trusted).toBe(true);
+		expect(view.sent[2][1]).not.toHaveProperty('is_first');
+	});
 });
