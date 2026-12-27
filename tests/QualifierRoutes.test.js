@@ -237,4 +237,93 @@ describe('Qualifier routes, webhook verification, and MatchRoom station resolver
 
 		expect(qualSpy).not.toHaveBeenCalled();
 	});
+
+	it('strips webhook secret from public venue board and standings endpoints', async () => {
+		const eventWithSecret = {
+			id: 1,
+			slug: 'sg-regional',
+			name: 'SG Regional',
+			status: 'active',
+			config: {
+				cutline: 32,
+				webhook: {
+					url: 'https://script.google.com/macros/s/AKfycbxTest/exec',
+					secret: 'super-secret',
+				},
+			},
+		};
+		const router = createQualifierRouter({
+			eventDAO: {
+				getEventBySlug: jest.fn(async () => eventWithSecret),
+				getEventById: jest.fn(async () => eventWithSecret),
+			},
+			rosterDAO: { listPlayers: jest.fn(async () => []) },
+			eventBus: new EventBus(),
+			rosterBus: new EventBus(),
+			registry: {
+				activeEvent: eventWithSecret,
+				getStandings: jest.fn(async () => []),
+				getWaveSnapshot: () => ({ status: 'running' }),
+			},
+		});
+
+		const [boardHandler] = findRouteHandler(router, 'get', '/view/qual/:slug');
+		const boardRes = { render: jest.fn(), status: jest.fn().mockReturnThis() };
+		await new Promise(resolve => {
+			boardRes.render.mockImplementation(() => resolve());
+			boardHandler({ params: { slug: 'sg-regional' } }, boardRes);
+		});
+		expect(
+			boardRes.render.mock.calls[0][1].event.config.webhook
+		).toBeUndefined();
+
+		const [standingsHandler] = findRouteHandler(
+			router,
+			'get',
+			'/events/api/events/:id/standings'
+		);
+		const standRes = { json: jest.fn(), status: jest.fn().mockReturnThis() };
+		await new Promise(resolve => {
+			standRes.json.mockImplementation(() => resolve());
+			standingsHandler({ params: { id: '1' } }, standRes);
+		});
+		expect(standRes.json.mock.calls[0][0].event.config.webhook).toBeUndefined();
+	});
+
+	it('clears prior player avatar and country when refreshStationSlot reassigns a seat', () => {
+		const owner = { id: '1', login: 'player1' };
+		const room = new MatchRoom(owner, 'room-avatar-clear');
+		room.state.players[0].id = '1';
+		room.state.players[0].profile_image_url = 'https://example.com/a.png';
+		room.state.players[0].country_code = 'US';
+
+		room.refreshStationSlot('1', {
+			id: 1002,
+			login: 'bob',
+			display_name: 'Bob',
+			country_code: '',
+			profile_image_url: '',
+		});
+
+		expect(room.state.players[0].profile_image_url).toBe('');
+		expect(room.state.players[0].country_code).toBe('');
+		room.close('test');
+	});
+
+	it('returns 410 on legacy /system/qual routes when game hook is active', async () => {
+		const { default: systemRouter } = await import('../routes/system.js');
+		setGameRecordedHook(() => {});
+		const [startHandler] = findRouteHandler(
+			systemRouter,
+			'get',
+			'/qual/:name/start'
+		);
+		const res = {
+			status: jest.fn().mockReturnThis(),
+			json: jest.fn(),
+			sendStatus: jest.fn(),
+		};
+		startHandler({ params: { name: 'old' } }, res);
+		expect(res.status).toHaveBeenCalledWith(410);
+	});
 });

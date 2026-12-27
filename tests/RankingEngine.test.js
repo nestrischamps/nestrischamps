@@ -296,5 +296,48 @@ describe('RankingEngine', () => {
 			});
 			expect(standings.map(r => r.player_id)).toEqual(['a', 'b']);
 		});
+
+		it('breaks top_n average ties using the 2nd highest score rather than 3rd', () => {
+			const ts = new Date('2026-12-27T10:00:00.123Z');
+			const scores = [
+				// Player A: [1000, 900, 500] -> avg 800, 2nd score 900
+				makeScore({ id: 1, player_id: 'a', score: 1000, datetime: ts }),
+				makeScore({ id: 2, player_id: 'a', score: 900, datetime: ts }),
+				makeScore({ id: 3, player_id: 'a', score: 500, datetime: ts }),
+				// Player B: [1000, 800, 600] -> avg 800, 2nd score 800
+				makeScore({ id: 4, player_id: 'b', score: 1000, datetime: ts }),
+				makeScore({ id: 5, player_id: 'b', score: 800, datetime: ts }),
+				makeScore({ id: 6, player_id: 'b', score: 600, datetime: ts }),
+			];
+			const standings = computeStandings(scores, {
+				mode: 'top_n',
+				top_n: { n: 3, aggregation: 'average' },
+			});
+			expect(standings.map(r => r.player_id)).toEqual(['a', 'b']);
+			expect(standings[0].second_kicker).toBe(900);
+			expect(standings[1].second_kicker).toBe(800);
+		});
+
+		it('preserves sub-second precision for Date timestamps', () => {
+			const scores = [
+				makeScore({
+					id: 1,
+					player_id: 'a',
+					score: 1000000,
+					datetime: new Date('2026-12-27T10:00:00.250Z'),
+				}),
+				makeScore({
+					id: 2,
+					player_id: 'b',
+					score: 1000000,
+					datetime: new Date('2026-12-27T10:00:00.050Z'),
+				}),
+			];
+			const standings = computeStandings(scores, {
+				mode: 'threshold_kicker',
+				threshold_kicker: { threshold: 999999 },
+			});
+			expect(standings.map(r => r.player_id)).toEqual(['b', 'a']);
+		});
 	});
 });

@@ -4,8 +4,54 @@ import {
 	eventsReducer,
 	formatScore,
 	formatCountdown,
+	getLiveRemainingSec,
 	getDuplicateStations,
 } from '../public/views/events/store.js';
+
+describe('events/store (roster)', () => {
+	it('hydrates snapshot and updates players', () => {
+		const s1 = eventsReducer(INITIAL_STATE, {
+			type: 'snapshot',
+			payload: { players: [{ id: 1001, display_name: 'Alice' }] },
+		});
+		expect(s1.connected).toBe(true);
+		expect(s1.players).toHaveLength(1);
+
+		const s2 = eventsReducer(s1, {
+			type: 'players:updated',
+			payload: {
+				players: [
+					{ id: 1001, display_name: 'Alice' },
+					{ id: 1002, display_name: 'Bob' },
+				],
+			},
+		});
+		expect(s2.players).toHaveLength(2);
+	});
+
+	it('tracks and clears error state', () => {
+		const s1 = eventsReducer(INITIAL_STATE, {
+			type: 'error',
+			error: 'Invalid or missing event PIN',
+		});
+		expect(s1.error).toBe('Invalid or missing event PIN');
+
+		const s2 = eventsReducer(s1, {
+			type: 'snapshot',
+			payload: { players: [] },
+		});
+		expect(s2.error).toBe('');
+	});
+
+	it('patches overflow map per player id', () => {
+		const s1 = eventsReducer(INITIAL_STATE, {
+			type: 'overflow:patch',
+			playerId: 1001,
+			result: { issues: ['Vertical overflow (+12px)'], deltaPx: 12 },
+		});
+		expect(s1.overflowMap['1001'].deltaPx).toBe(12);
+	});
+});
 
 describe('events/store (qualifier)', () => {
 	it('hydrates snapshot and handles score:recorded without duplicates', () => {
@@ -33,6 +79,61 @@ describe('events/store (qualifier)', () => {
 		});
 		expect(s3.scores).toHaveLength(2);
 		expect(s3.scores[0].score).toBe(1000000);
+	});
+
+	it('demotes previous active event and resets stale scores on event switch', () => {
+		const s1 = {
+			...INITIAL_STATE,
+			events: [
+				{ id: 1, name: 'Event 1', status: 'active' },
+				{ id: 2, name: 'Event 2', status: 'draft' },
+			],
+			activeEvent: { id: 1, name: 'Event 1', status: 'active' },
+			scores: [{ id: 10, score: 500000 }],
+			pendingPBs: [{ qual_score_id: 10 }],
+			standings: [{ player_id: '1001', rank: 1 }],
+		};
+
+		const s2 = eventsReducer(s1, {
+			type: 'event:updated',
+			payload: { event: { id: 2, name: 'Event 2', status: 'active' } },
+		});
+
+		expect(s2.activeEvent.id).toBe(2);
+		expect(s2.events.find(e => e.id === 1).status).toBe('paused');
+		expect(s2.events.find(e => e.id === 2).status).toBe('active');
+		expect(s2.scores).toEqual([]);
+		expect(s2.pendingPBs).toEqual([]);
+		expect(s2.standings).toEqual([]);
+
+		const s3 = eventsReducer(s2, {
+			type: 'scores:updated',
+			payload: { eventId: 2, scores: [{ id: 20, score: 800000 }] },
+		});
+		expect(s3.scores).toEqual([{ id: 20, score: 800000 }]);
+	});
+
+	it('stops countdown at 0 for stopped stations and ended or grace waves', () => {
+		const pastEndsAt = new Date(Date.now() - 60000).toISOString();
+		expect(
+			getLiveRemainingSec(pastEndsAt, { status: 'running' }, Date.now(), {
+				stopped: true,
+			})
+		).toBe(0);
+		expect(
+			getLiveRemainingSec(pastEndsAt, { status: 'ended' }, Date.now())
+		).toBe(0);
+		expect(
+			getLiveRemainingSec(pastEndsAt, { status: 'grace' }, Date.now())
+		).toBe(0);
+		expect(
+			getLiveRemainingSec(
+				pastEndsAt,
+				{ status: 'paused', remaining_sec_on_pause: 100 },
+				Date.now(),
+				{ remainingOnPause: 400 }
+			)
+		).toBe(400);
 	});
 
 	it('updates station connected state to false when disconnect telemetry arrives', () => {

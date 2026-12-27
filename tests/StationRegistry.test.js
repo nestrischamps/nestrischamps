@@ -256,4 +256,54 @@ describe('StationRegistry', () => {
 
 		expect(order).toEqual(['first', 'second']);
 	});
+
+	it('preserves per-station time extensions across wave pause and resume', async () => {
+		const { registry, advanceMs, getNow } = createMocks(activeEvent);
+		await registry.init();
+		await registry.assignStation(1, { playerId: '1001' });
+		await registry.assignStation(2, { playerId: '1002' });
+		await registry.startWave({ name: 'Wave 1', durationSec: 3600 });
+
+		// Extend station 1 by 5 minutes
+		await registry.controlStationTimer(1, { action: 'extend', deltaSec: 300 });
+
+		// Pause 10 minutes into the wave
+		advanceMs(600 * 1000);
+		await registry.pauseWave();
+
+		// Resume 5 minutes later
+		advanceMs(300 * 1000);
+		await registry.resumeWave();
+
+		const snap = registry.getStationsSnapshot();
+		const s1Rem = Math.round((Date.parse(snap[0].ends_at) - getNow()) / 1000);
+		const s2Rem = Math.round((Date.parse(snap[1].ends_at) - getNow()) / 1000);
+		expect(s1Rem).toBe(3300);
+		expect(s2Rem).toBe(3000);
+	});
+
+	it('clears lastQualScoreByStation and broadcasts scores and pending PBs on event switch', async () => {
+		const { registry, eventDAO, eventBus } = createMocks(activeEvent);
+		eventDAO.listQualScores = jest.fn(async () => [{ id: 77, score: 888888 }]);
+		eventDAO.getPendingPBs = jest.fn(async () => [{ qual_score_id: 77 }]);
+		await registry.init();
+		registry.lastQualScoreByStation.set(1, { id: 5, score: 500000 });
+
+		await registry.setActiveEvent({
+			...activeEvent,
+			id: 2,
+			slug: 'event-2',
+			name: 'Event 2',
+		});
+
+		expect(registry.lastQualScoreByStation.size).toBe(0);
+		expect(eventBus.broadcast).toHaveBeenCalledWith('scores:updated', {
+			eventId: 2,
+			scores: [{ id: 77, score: 888888 }],
+		});
+		expect(eventBus.broadcast).toHaveBeenCalledWith('pb:updated', {
+			eventId: 2,
+			pendingPBs: [{ qual_score_id: 77 }],
+		});
+	});
 });
