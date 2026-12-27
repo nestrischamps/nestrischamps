@@ -7,6 +7,16 @@ export function isSpam(msg) {
 	return /become famous/i.test(msg) && /buy/i.test(msg);
 }
 
+function isTrustedChatter(userInfo) {
+	return Boolean(
+		userInfo?.isBroadcaster ||
+		userInfo?.isMod ||
+		userInfo?.isVip ||
+		userInfo?.isFounder ||
+		userInfo?.isSubscriber
+	);
+}
+
 function channelToLinear(value) {
 	const srgb = value / 255;
 	return srgb <= 0.03928 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4);
@@ -222,6 +232,8 @@ export class TwitchChat {
 					display_name: msg?.userInfo?.displayName || user,
 					color: normalizeChatColor(msg?.userInfo?.color),
 					message: message || '',
+					...(isTrustedChatter(msg?.userInfo) ? { trusted: true } : {}),
+					...(msg?.isFirst ? { is_first: true } : {}),
 				},
 			]);
 		});
@@ -239,6 +251,8 @@ export class TwitchChat {
 					color: normalizeChatColor(msg?.userInfo?.color),
 					message: message || '',
 					action: true,
+					...(isTrustedChatter(msg?.userInfo) ? { trusted: true } : {}),
+					...(msg?.isFirst ? { is_first: true } : {}),
 				},
 			]);
 		});

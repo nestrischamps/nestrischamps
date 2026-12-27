@@ -1,4 +1,5 @@
 import QueryString from '/js/QueryString.js';
+import { isSpam as defaultIsSpam } from '/views/spam.js';
 import { shuffle } from '/views/utils.js';
 
 // Browser based TTS, leveraging the SpeechSynthesis API
@@ -26,6 +27,7 @@ export function createTTS({
 	synth = typeof window !== 'undefined' ? window.speechSynthesis : null,
 	lang = _lang,
 	Utterance = globalThis.SpeechSynthesisUtterance,
+	isSpam = defaultIsSpam,
 } = {}) {
 	const voice_map = new Map();
 	const speak_queue = [];
@@ -303,6 +305,11 @@ export function createTTS({
 			return;
 		}
 		if (chatter.username == 'classictetrisbot') return;
+		if (!now && isSpam?.(chatter)) {
+			console.log(`SpeechSynthesis: skipping spam from ${chatter.username}`);
+			setTimeout(callback, 0);
+			return;
+		}
 
 		const shouldIntroduce = !now && !hasVoice(chatter.username);
 		if (!now) {

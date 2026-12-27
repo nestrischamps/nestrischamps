@@ -239,4 +239,80 @@ describe('tts', () => {
 		expect(synth.spoken).toHaveLength(2);
 		expect(synth.spoken[1].text).toBe('next');
 	});
+
+	it('skips spam messages without introducing the sender or speaking, while invoking callback', () => {
+		const synth = createFakeSynth([
+			{ name: 'Voice A', lang: 'en-GB', default: false },
+		]);
+		const tts = track(
+			createTTS({ synth, lang: 'en-GB', Utterance: FakeUtterance })
+		);
+		const cb = jest.fn();
+
+		tts.speak(
+			{
+				username: 'fledglingemeraldv46a',
+				display_name: 'fledglingemeraldv46a',
+				message: 'Cheapest viewers twitchmax .Com (CHRISTMAS 20% PROMO)',
+				is_first: true,
+			},
+			{ callback: cb }
+		);
+
+		expect(synth.speak).not.toHaveBeenCalled();
+		jest.advanceTimersByTime(0);
+		expect(cb).toHaveBeenCalledTimes(1);
+	});
+
+	it('still speaks trusted chatters and now: true calls even if message matches spam patterns', () => {
+		const synth = createFakeSynth([
+			{ name: 'Voice A', lang: 'en-GB', default: false },
+		]);
+		const tts = track(
+			createTTS({ synth, lang: 'en-GB', Utterance: FakeUtterance })
+		);
+		const scamText = 'Cheapest viewers twitchmax .Com (CHRISTMAS 20% PROMO)';
+
+		tts.speak(
+			{
+				username: 'mod_user',
+				display_name: 'Mod',
+				message: scamText,
+				trusted: true,
+			},
+			{ now: false }
+		);
+		expect(synth.spoken).toHaveLength(1);
+		expect(synth.spoken[0].text).toBe('Mod is now chatting with this voice.');
+
+		tts.speak(
+			{ username: '_system', display_name: 'System', message: scamText },
+			{ now: true }
+		);
+		expect(synth.spoken).toHaveLength(2);
+		expect(synth.spoken[1].text).toBe(scamText);
+	});
+
+	it('supports injecting a custom isSpam hook', () => {
+		const synth = createFakeSynth([
+			{ name: 'Voice A', lang: 'en-GB', default: false },
+		]);
+		const customIsSpam = jest.fn(chatter => chatter.message === 'blocked');
+		const tts = track(
+			createTTS({
+				synth,
+				lang: 'en-GB',
+				Utterance: FakeUtterance,
+				isSpam: customIsSpam,
+			})
+		);
+
+		tts.speak({ username: 'alice', display_name: 'Alice', message: 'blocked' });
+		expect(customIsSpam).toHaveBeenCalledTimes(1);
+		expect(synth.speak).not.toHaveBeenCalled();
+
+		tts.speak({ username: 'alice', display_name: 'Alice', message: 'ok' });
+		expect(customIsSpam).toHaveBeenCalledTimes(2);
+		expect(synth.spoken).toHaveLength(1);
+	});
 });
