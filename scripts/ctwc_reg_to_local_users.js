@@ -7,5 +7,5 @@
 import { importUsers } from '../modules/LocalUsers.js';
 
 (async () => {
-	await importUsers({ clearOldUsers: true });
+	await importUsers({ allowBlankOverwrite: false });
 })();
