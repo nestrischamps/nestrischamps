@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title><%= event.name %> - Qualifier Standings</title>
+		<style>
+			:root {
+				color-scheme: dark;
+			}
+
+			html,
+			body {
+				margin: 0;
+				padding: 0;
+				height: 100%;
+				background: #0b0e14;
+				color: #f3f4f6;
+				font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+					sans-serif;
+				overflow: hidden;
+			}
+
+			body.obs-mode {
+				background: transparent;
+			}
+
+			.board {
+				height: 100vh;
+				display: flex;
+				flex-direction: column;
+				padding: 1.5rem 2.25rem;
+				box-sizing: border-box;
+			}
+
+			.board-header {
+				display: flex;
+				justify-content: space-between;
+				align-items: center;
+				border-bottom: 2px solid rgba(254, 226, 138, 0.45);
+				padding-bottom: 0.75rem;
+				margin-bottom: 1rem;
+			}
+
+			.board-title {
+				font-size: 2rem;
+				font-weight: 800;
+				letter-spacing: 0.02em;
+				color: #fff;
+			}
+
+			.board-meta {
+				display: flex;
+				align-items: center;
+				gap: 1rem;
+				font-size: 1.15rem;
+			}
+
+			.pill {
+				padding: 0.3rem 0.85rem;
+				border-radius: 999px;
+				font-weight: 700;
+				font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+				font-variant-numeric: tabular-nums;
+				background: #1f2937;
+				color: #fee28a;
+			}
+
+			.pill.is-live {
+				background: #14532d;
+				color: #86efac;
+			}
+
+			table {
+				width: 100%;
+				border-collapse: collapse;
+				font-size: 1.35rem;
+			}
+
+			th {
+				text-align: left;
+				font-size: 0.85rem;
+				text-transform: uppercase;
+				letter-spacing: 0.08em;
+				color: #9ca3af;
+				padding: 0.5rem 0.75rem;
+				border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+			}
+
+			td {
+				padding: 0.55rem 0.75rem;
+				border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+			}
+
+			.num {
+				text-align: right;
+				font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+				font-variant-numeric: tabular-nums;
+			}
+
+			tr.rank-1 td.rank-cell {
+				color: #facc15;
+			}
+			tr.rank-2 td.rank-cell {
+				color: #e5e7eb;
+			}
+			tr.rank-3 td.rank-cell {
+				color: #d97706;
+			}
+
+			tr.below-cutline {
+				opacity: 0.62;
+			}
+
+			tr.cutline-row td {
+				border-top: 2px dashed #eab308;
+				color: #fde047;
+				font-size: 0.9rem;
+				font-weight: 700;
+				letter-spacing: 0.12em;
+				text-align: center;
+				padding: 0.3rem;
+				background: rgba(234, 179, 8, 0.08);
+			}
+
+			tr.pulse-row {
+				animation: row-flash 3s ease-out;
+			}
+
+			@keyframes row-flash {
+				0% {
+					background: rgba(34, 197, 94, 0.4);
+				}
+				100% {
+					background: transparent;
+				}
+			}
+
+			.flag {
+				width: 30px;
+				height: 20px;
+				object-fit: cover;
+				border-radius: 3px;
+				vertical-align: middle;
+				margin-right: 0.65rem;
+			}
+
+			.tie-badge {
+				display: inline-block;
+				margin-left: 0.45rem;
+				font-size: 0.7rem;
+				padding: 0.1rem 0.4rem;
+				border-radius: 4px;
+				background: #854d0e;
+				color: #fef08a;
+				vertical-align: middle;
+			}
+
+			.reconnect-dot {
+				position: fixed;
+				right: 12px;
+				bottom: 12px;
+				width: 10px;
+				height: 10px;
+				border-radius: 50%;
+				background: #ef4444;
+				opacity: 0.6;
+			}
+
+			.ticker {
+				margin-top: auto;
+				padding-top: 0.6rem;
+				border-top: 1px solid rgba(255, 255, 255, 0.12);
+				font-size: 1.05rem;
+				color: #86efac;
+				font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+			}
+		</style>
+	</head>
+	<body>
+		<div id="board"></div>
+		<script type="application/json" id="ntc_qual_bootstrap"><%- JSON.stringify({ event }).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') %></script>
+		<script type="module" src="/views/events/qual_board.js"></script>
+	</body>
+</html>
