@@ -10,6 +10,9 @@ on:
       - 'public/**'
       - '.github/workflows/lint-frontend.yml'
 
+permissions:
+  contents: read
+
 jobs:
   lint-be:
     runs-on: ubuntu-latest
