@@ -60,6 +60,16 @@ function getBasePlayerData() {
 	};
 }
 
+function formatBroadcastDisplayName(user) {
+	const rawName = user?.display_name || '';
+	const seed = Number.parseInt(user?.seed, 10);
+	if (Number.isInteger(seed) && seed > 0) {
+		const cleanName = rawName.replace(/^\d+\.\s+/, '');
+		return `${seed}. ${cleanName}`;
+	}
+	return rawName;
+}
+
 class MatchRoom extends Room {
 	constructor(owner, roomid) {
 		super(owner);
@@ -896,9 +906,11 @@ class MatchRoom extends Room {
 		const currentIdx = this.state.players.indexOf(targetSlot);
 		if (currentIdx === -1) return;
 
+		const broadcastName = formatBroadcastDisplayName(user_data);
+
 		Object.assign(targetSlot, {
 			login: user_data.login,
-			display_name: user_data.display_name,
+			display_name: broadcastName,
 			country_code: user_data.country_code,
 			on_behalf_of_user: user_id,
 		});
@@ -908,7 +920,7 @@ class MatchRoom extends Room {
 			// it's dirty but sort of fine to do, since a user can only have a single producer at a time
 			producerUserRecord.on_behalf_of_user = {
 				id: user_id,
-				display_name: user_data.display_name,
+				display_name: broadcastName,
 			};
 			this._onBehalfProducerUsers.set(
 				String(assignedProducerId),
@@ -920,13 +932,13 @@ class MatchRoom extends Room {
 			if (assignedProducer) {
 				assignedProducer.on_behalf_of_user = {
 					id: user_id,
-					display_name: user_data.display_name,
+					display_name: broadcastName,
 				};
 			}
 		}
 
 		this.sendToViews(['setLogin', currentIdx, user_data.login]);
-		this.sendToViews(['setDisplayName', currentIdx, user_data.display_name]);
+		this.sendToViews(['setDisplayName', currentIdx, broadcastName]);
 		this.sendToViews(['setCountryCode', currentIdx, user_data.country_code]);
 
 		// only update the avatar if supplied
@@ -940,6 +952,40 @@ class MatchRoom extends Room {
 				this.sendToViews(['setProfileImageURL', currentIdx, cleanAvatar]);
 			}
 		}
+	}
+
+	refreshParticipantSlots(participant) {
+		if (!participant?.id) return false;
+		const targetParticipantId = String(participant.id);
+		let changed = false;
+
+		this.state.players.forEach((slot, pidx) => {
+			if (String(slot.on_behalf_of_user) !== targetParticipantId) return;
+
+			slot.login = participant.login || slot.login;
+			slot.display_name =
+				formatBroadcastDisplayName(participant) || slot.display_name;
+			slot.country_code = participant.country_code || slot.country_code;
+
+			const cleanAvatar = sanitizeAssetUrl(participant.profile_image_url);
+			if (cleanAvatar) {
+				slot.profile_image_url = cleanAvatar;
+			}
+
+			this.sendToViews(['setLogin', pidx, slot.login]);
+			this.sendToViews(['setDisplayName', pidx, slot.display_name]);
+			this.sendToViews(['setCountryCode', pidx, slot.country_code]);
+			if (cleanAvatar) {
+				this.sendToViews(['setProfileImageURL', pidx, slot.profile_image_url]);
+			}
+			changed = true;
+		});
+
+		if (changed) {
+			this.sendStateToAdmin();
+		}
+
+		return changed;
 	}
 
 	sendPlayerInfoToViews(pidx, data = null) {
