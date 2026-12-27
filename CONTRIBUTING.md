@@ -19,7 +19,7 @@ npm run dev
 
 ### Option 2: Full Docker (Live Reload)
 
-Run both PostgreSQL and the app in containers with file watching:
+Run PostgreSQL, PeerJS, coturn, and the app in containers with file watching (includes self-hosted signaling and STUN/TURN for local player cams):
 
 ```bash
 docker compose up --build --watch

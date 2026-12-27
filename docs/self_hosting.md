@@ -68,9 +68,9 @@ For running a tournament server at a live venue, see [Live Event Networking](./l
 
 ## Docker Compose
 
-A multi-container setup (app + PostgreSQL 17, automatically initialized from [setup/db.sql](../setup/db.sql)) is defined in [compose.yml](../compose.yml) and [Dockerfile](../Dockerfile).
+A multi-container setup (app, PostgreSQL 17 initialized from [setup/db.sql](../setup/db.sql), PeerJS signaling server, and coturn STUN/TURN server) is defined in [compose.yml](../compose.yml) and [Dockerfile](../Dockerfile). Player webcams work fully offline on a LAN without `0.peerjs.com` or external STUN servers.
 
-Start both services from the repository root:
+Start all services from the repository root:
 
 ```bash
 docker compose up --build
@@ -80,7 +80,10 @@ Then open `http://localhost:5000/auth`.
 
 - For live-reloading development in Docker, run `docker compose up --build --watch`.
 - To run only PostgreSQL in Docker while running Node locally, run `docker compose up -d db`.
-- To enable HTTPS inside the container (needed for non-localhost LAN capture/webcam clients), mount a certificate directory to `/certs:ro` and set `TLS_CERT` and `TLS_KEY` in [compose.yml](../compose.yml).
+- PeerJS is exposed directly on port `9000` (matching the Raspberry Pi setup in [setup/local_rpi/setup.sh](../setup/local_rpi/setup.sh)) so the `nc` session cookie never crosses into the signaling server.
+- For LAN HTTPS (needed for non-localhost capture/webcam clients), mount the same certificate directory to `/certs:ro` on both `nc` (set `TLS_CERT` and `TLS_KEY`) and `peerjs` (uncomment `--sslkey`/`--sslcert`) in [compose.yml](../compose.yml). Because browsers scope self-signed certificate exceptions per `host:port`, either use a locally trusted CA (such as `mkcert`) or accept the certificate on both `https://<host>:5000` and `https://<host>:9000`.
+- For LAN events where clients need TURN relay across subnets or firewalls, set `TURN_EXTERNAL_IP=<server-lan-ip>` and replace the default `TURN_SECRET`. Dedicated Linux/Raspberry Pi hosts can alternatively run `coturn` with `network_mode: host` to avoid bridge NAT and UDP port-mapping overhead.
+- Note that the CI Docker smoke test verifies STUN connectivity against `coturn`, not a full TURN relay allocation (loopback peers stay disabled by default).
 
 For an Ubuntu + systemd production example with PostgreSQL and TLS, see [setup/ec2_ubuntu/setup.sh](../setup/ec2_ubuntu/setup.sh). For a dedicated Raspberry Pi LAN tournament server, see [setup/local_rpi/readme.md](../setup/local_rpi/readme.md).
 
@@ -134,7 +137,26 @@ See [Local Event User Import](./event_users.md) for the Google Sheet format, CSV
 | `LOCAL_USERS_CSV_URL` | `""` | CSV URL for player import |
 | `LOCAL_USERS_REFRESH` | `0` | Refresh interval in seconds (`0` disables periodic refresh) |
 
-### WebRTC TURN
+### Self-Hosted PeerJS and TURN
+
+Dynamic serving of `/js/peerjsOptions.js` turns on when `PEERJS_HOST`, `PEERJS_PORT` (`> 0`), `TURN_HOST`, `TURN_PORT` (`> 0`), `TURN_SECRET`, or both `EXPRESSTURN_*` variables are set. Leaving all of them unset falls back to the static `public/js/peerjsOptions.js` file on disk.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PEERJS_HOST` | `""` | Browser-facing PeerJS host (empty uses `window.location.hostname` when self-hosted) |
+| `PEERJS_PORT` | `0` | Browser-facing PeerJS port (`0` uses `443`/`80` depending on protocol) |
+| `PEERJS_PATH` | `/` | PeerJS server mount path |
+| `PEERJS_SECURE` | `""` | Force TLS (`true`/`false`/`1`/`0`; empty follows `window.location.protocol`) |
+| `TURN_HOST` | `""` | Browser-facing STUN/TURN host (empty uses `window.location.hostname` when enabled) |
+| `TURN_PORT` | `0` | STUN/TURN port (for example `3478`) |
+| `TURN_TLS_PORT` | `0` | Optional TURNS (TLS) port (for example `5349`; not forwarded by `compose.yml`) |
+| `TURN_SECRET` | `""` | Shared `static-auth-secret` for coturn HMAC-SHA1 time-limited credentials |
+| `TURN_USERNAME` | `nestrischamps` | Base username embedded in generated coturn credentials (not forwarded by `compose.yml`) |
+| `TURN_TTL` | `86400` | TTL in seconds for generated coturn credentials (not forwarded by `compose.yml`) |
+| `TURN_EXTERNAL_IP` | `""` | Compose-only: coturn `--external-ip` value for LAN/NAT relay |
+| `TURN_REALM` | `nestrischamps.local` | Compose-only: coturn `--realm` value |
+
+### WebRTC TURN (ExpressTURN)
 
 | Variable | Default | Description |
 | --- | --- | --- |
