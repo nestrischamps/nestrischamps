@@ -28,7 +28,7 @@ Keep the exact column order expected by [modules/LocalUsers.js](../modules/Local
 18. `Interests3` — string
 19. `Interests4` — string
 20. `Pronouns` — string
-21. `Controller` — one of `nes`, `goofy-foot`, `hyperkin-cadet`, `keyboard`, `other`
+21. `Controller` — one of `nes`, `goofy-foot`, `hyperkin-cadet`, `padless`, `keyboard`, `other`
 
 ## Publishing as CSV
 
