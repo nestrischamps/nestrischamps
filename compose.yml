@@ -21,6 +21,64 @@ services:
       timeout: 5s
       retries: 10
 
+  peerjs:
+    image: peerjs/peerjs-server:1-latest
+    restart: unless-stopped
+    command:
+      - '--port'
+      - '9000'
+      - '--path'
+      - '${PEERJS_PATH:-/}'
+      # Optional HTTPS inside container (mount same certs as nc):
+      # - '--sslkey'
+      # - '/certs/key.pem'
+      # - '--sslcert'
+      # - '/certs/cert.pem'
+    # volumes:
+    #   - ./certs:/certs:ro
+    ports:
+      - '${PEERJS_PORT:-9000}:9000'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "const s=require('net').connect(9000,'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  coturn:
+    image: coturn/coturn:4-alpine
+    restart: unless-stopped
+    environment:
+      TURN_REALM: ${TURN_REALM:-nestrischamps.local}
+      TURN_SECRET: ${TURN_SECRET:-dev-turn-secret-change-me}
+      TURN_EXTERNAL_IP: ${TURN_EXTERNAL_IP:-}
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -- turnserver -n --log-file=stdout --fingerprint --no-tls \
+          --no-multicast-peers --use-auth-secret \
+          --listening-port=3478 --min-port=49160 --max-port=49200 \
+          --realm="$$TURN_REALM" --static-auth-secret="$$TURN_SECRET"
+        if [ -n "$$TURN_EXTERNAL_IP" ]; then
+          set -- "$$@" --external-ip="$$TURN_EXTERNAL_IP"
+        fi
+        exec "$$@"
+    ports:
+      - '${TURN_PORT:-3478}:3478/udp'
+      - '${TURN_PORT:-3478}:3478/tcp'
+      - '49160-49200:49160-49200/udp'
+    healthcheck:
+      test: ['CMD', 'nc', '-z', '127.0.0.1', '3478']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   nc:
     init: true
     build:
@@ -30,11 +88,22 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      peerjs:
+        condition: service_healthy
+      coturn:
+        condition: service_healthy
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-nestrischamps}:${POSTGRES_PASSWORD:-nestrischamps}@db:5432/${POSTGRES_DB:-nestrischamps}?sslmode=disable
       SESSION_SECRET: ${SESSION_SECRET:-dev-session-secret-change-me}
       IS_PUBLIC_SERVER: ${IS_PUBLIC_SERVER:-false}
       FF_SAVE_GAME_FRAMES: ${FF_SAVE_GAME_FRAMES:-1}
+      PEERJS_HOST: ${PEERJS_HOST:-}
+      PEERJS_PORT: ${PEERJS_PORT:-9000}
+      PEERJS_PATH: ${PEERJS_PATH:-/}
+      PEERJS_SECURE: ${PEERJS_SECURE:-}
+      TURN_HOST: ${TURN_HOST:-}
+      TURN_PORT: ${TURN_PORT:-3478}
+      TURN_SECRET: ${TURN_SECRET:-dev-turn-secret-change-me}
       PORT: 5000
       # Optional HTTPS inside container (mount certs below):
       # TLS_CERT: /certs/cert.pem

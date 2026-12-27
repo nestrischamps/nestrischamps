@@ -35,6 +35,61 @@ jobs:
           curl -fsS -c /tmp/cookies.txt -L http://localhost:5000/auth/set_session_player/1 >/dev/null
           curl -fsS -b /tmp/cookies.txt http://localhost:5000/renderers | grep -q "/view/"
 
+      - name: Verify PeerJS and coturn STUN
+        run: |
+          options="$(curl -fsS http://localhost:5000/js/peerjsOptions.js)"
+          echo "$options" | grep -q 'port: 9000'
+          echo "$options" | grep -q 'stun:'
+          echo "$options" | grep -q 'turn:'
+          if echo "$options" | grep -q '0.peerjs.com'; then
+            echo "Unexpected cloud PeerJS host in peerjsOptions.js"
+            exit 1
+          fi
+
+          curl -fsS http://localhost:9000/ | grep -q "PeerJS Server"
+          peer_id="$(curl -fsS http://localhost:9000/peerjs/id)"
+          test -n "$peer_id"
+
+          docker compose exec -T nc node -e "
+            const ws = new WebSocket('ws://peerjs:9000/peerjs?key=peerjs&id=smoke-test&token=smoke-token');
+            const timer = setTimeout(() => { console.error('PeerJS WS timeout'); process.exit(1); }, 5000);
+            ws.addEventListener('message', (event) => {
+              const msg = JSON.parse(event.data);
+              if (msg.type === 'OPEN') {
+                clearTimeout(timer);
+                ws.close();
+                process.exit(0);
+              }
+            });
+            ws.addEventListener('error', (err) => {
+              clearTimeout(timer);
+              console.error(err);
+              process.exit(1);
+            });
+          "
+
+          node -e "
+            const dgram = require('dgram');
+            const crypto = require('crypto');
+            const socket = dgram.createSocket('udp4');
+            const req = Buffer.alloc(20);
+            req.writeUInt16BE(0x0001, 0);
+            req.writeUInt16BE(0x0000, 2);
+            req.writeUInt32BE(0x2112a442, 4);
+            crypto.randomBytes(12).copy(req, 8);
+            const timer = setTimeout(() => { socket.close(); console.error('STUN timeout'); process.exit(1); }, 5000);
+            socket.on('message', (msg) => {
+              clearTimeout(timer);
+              socket.close();
+              if (msg.length < 20 || msg.readUInt16BE(0) !== 0x0101 || msg.readUInt32BE(4) !== 0x2112a442) {
+                console.error('Invalid STUN response:', msg.toString('hex'));
+                process.exit(1);
+              }
+              process.exit(0);
+            });
+            socket.send(req, 3478, '127.0.0.1');
+          "
+
       - name: Dump logs on failure
         if: failure()
         run: docker compose logs
