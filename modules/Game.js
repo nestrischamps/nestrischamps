@@ -22,6 +22,12 @@ const PIECES = ['T', 'J', 'Z', 'O', 'S', 'L', 'I'];
 const SCORE_BASES = [0, 40, 100, 300, 1200];
 const LINE_CLEAR_IGNORE_FRAMES = 7;
 
+let onGameRecordedHook = null;
+
+export function setGameRecordedHook(fn) {
+	onGameRecordedHook = typeof fn === 'function' ? fn : null;
+}
+
 class Game {
 	constructor(user, { competition = false }) {
 		this.frame_file = '';
@@ -375,8 +381,25 @@ class Game {
 			// TODO delete replay file too
 		}
 
-		if (!global.__ntc_event_name) return;
 		if (!score_id) return;
+
+		if (onGameRecordedHook) {
+			try {
+				await onGameRecordedHook({
+					user: this.user,
+					scoreId: score_id,
+					report,
+					startTs: this.start_ts,
+					endTs: this.end_ts,
+				});
+			} catch (err) {
+				console.log('Unable to process onGameRecordedHook');
+				console.error(err);
+			}
+			return;
+		}
+
+		if (!global.__ntc_event_name) return;
 		if (!this.user.on_behalf_of_user) return;
 
 		try {

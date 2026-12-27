@@ -26,14 +26,21 @@ router.get('/terms', (req, res) => {
 	res.render('terms');
 });
 
+let profileCardPBResolver = null;
+
+export function setProfileCardPBResolver(fn) {
+	profileCardPBResolver = typeof fn === 'function' ? fn : null;
+}
+
 router.get(
 	'/room/admin',
 	middlewares.assertSession,
 	middlewares.checkToken,
 	async (req, res) => {
-		const data = { countries };
+		const isPublic = config.get('server.is_public');
+		const data = { countries, is_public: isPublic };
 
-		if (config.get('server.is_public')) {
+		if (isPublic) {
 			data.users = null;
 		} else {
 			data.users = await UserDAO.getAssignableUsers();
@@ -233,7 +240,9 @@ router.get('/view/profile_card/:login', async (req, res) => {
 		return;
 	}
 
-	const pbs = await ScoreDAO.getPBs181929(user);
+	const pbs = profileCardPBResolver
+		? await profileCardPBResolver(user)
+		: await ScoreDAO.getPBs181929(user);
 
 	res.render('profile_card', {
 		user,

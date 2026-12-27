@@ -50,6 +50,7 @@ class User extends EventEmitter {
 		this.secret = user_object.secret;
 
 		this.email = user_object.email;
+		this.seed = user_object.seed ?? null;
 		this.display_name = user_object.display_name;
 		this.full_name = user_object.full_name;
 		this.pronouns = user_object.pronouns;

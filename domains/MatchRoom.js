@@ -60,9 +60,73 @@ function getBasePlayerData() {
 	};
 }
 
+function formatBroadcastDisplayName(user) {
+	const rawName = user?.display_name || '';
+	const seed = Number.parseInt(user?.seed, 10);
+	if (Number.isInteger(seed) && seed > 0) {
+		const cleanName = rawName.replace(/^\d+\.\s+/, '');
+		return `${seed}. ${cleanName}`;
+	}
+	return rawName;
+}
+
 class MatchRoom extends Room {
+	static _stationResolver = null;
+	static _activeRooms = new Set();
+
+	static setStationResolver(fn) {
+		MatchRoom._stationResolver = typeof fn === 'function' ? fn : null;
+	}
+
+	static refreshStationSlots(stationId, participant) {
+		const targetId = String(stationId);
+		for (const room of MatchRoom._activeRooms) {
+			let changed = false;
+			room.state.players.forEach((slot, pidx) => {
+				if (String(slot.id) !== targetId) return;
+				if (slot.manual_override) return;
+
+				if (participant) {
+					Object.assign(slot, {
+						login: participant.login || slot.login,
+						display_name:
+							formatBroadcastDisplayName(participant) || slot.display_name,
+						country_code: participant.country_code ?? slot.country_code,
+						on_behalf_of_user: String(participant.id),
+					});
+					const cleanAvatar = sanitizeAssetUrl(participant.profile_image_url);
+					if (cleanAvatar) {
+						slot.profile_image_url = cleanAvatar;
+					}
+				} else {
+					const prodUser = room.getProducer(slot.id);
+					const base = prodUser
+						? room.getProducerFields(prodUser)
+						: getBasePlayerData();
+					slot.login = base.login || '';
+					slot.display_name = base.display_name || '';
+					slot.country_code = base.country_code || '';
+					slot.profile_image_url = base.profile_image_url || '';
+					delete slot.on_behalf_of_user;
+				}
+
+				room.sendToViews(['setLogin', pidx, slot.login]);
+				room.sendToViews(['setDisplayName', pidx, slot.display_name]);
+				room.sendToViews(['setCountryCode', pidx, slot.country_code]);
+				room.sendToViews(['setProfileImageURL', pidx, slot.profile_image_url]);
+				changed = true;
+			});
+
+			if (changed) {
+				room.sendStateToAdmin();
+			}
+		}
+	}
+
 	constructor(owner, roomid) {
 		super(owner);
+
+		MatchRoom._activeRooms.add(this);
 
 		this.producers = new Set(); // users
 		this.secret_views = new Set(); // secret view connections
@@ -768,12 +832,37 @@ class MatchRoom extends Room {
 							? { profile_image_url: prevSlot.profile_image_url }
 							: {}),
 						on_behalf_of_user: prevSlot.on_behalf_of_user,
+						...(prevSlot.manual_override ? { manual_override: true } : {}),
 					}
 				: {};
+
+		const stationResolved =
+			p_id && !preMappedOnBehalf.on_behalf_of_user && MatchRoom._stationResolver
+				? MatchRoom._stationResolver(p_id)
+				: null;
+		const stationOverlay = stationResolved
+			? {
+					login: stationResolved.login || player_data.login,
+					display_name:
+						formatBroadcastDisplayName(stationResolved) ||
+						player_data.display_name,
+					country_code:
+						stationResolved.country_code ?? player_data.country_code,
+					...(sanitizeAssetUrl(stationResolved.profile_image_url)
+						? {
+								profile_image_url: sanitizeAssetUrl(
+									stationResolved.profile_image_url
+								),
+							}
+						: {}),
+					on_behalf_of_user: String(stationResolved.id),
+				}
+			: {};
 
 		this.state.players[p_num] = _.cloneDeep({
 			...getBasePlayerData(),
 			...player_data,
+			...stationOverlay,
 			...preMappedOnBehalf,
 			victories: 0,
 			ready: false,
@@ -793,7 +882,11 @@ class MatchRoom extends Room {
 			this._clearOrphanedOnBehalfOfUser(old_player_id);
 		}
 
-		if (user && preMappedOnBehalf.on_behalf_of_user) {
+		if (
+			user &&
+			preMappedOnBehalf.on_behalf_of_user &&
+			!MatchRoom._stationResolver
+		) {
 			user.on_behalf_of_user = {
 				id: preMappedOnBehalf.on_behalf_of_user,
 				display_name: preMappedOnBehalf.display_name,
@@ -884,9 +977,13 @@ class MatchRoom extends Room {
 		const assignedProducerId = targetSlot.id;
 		let producerUserRecord = null;
 
-		// Only update global producer user's on_behalf_of_user when a valid producer is currently assigned to this slot.
-		// If unassigned, the mapping stays on the slot and attaches automatically in setPlayer() when a producer is assigned.
-		if (assignedProducerId && /^[1-9]\d*$/.test(String(assignedProducerId))) {
+		// Only update global producer user's on_behalf_of_user when local_events
+		// is not managing station attribution, and a valid producer is assigned.
+		if (
+			!MatchRoom._stationResolver &&
+			assignedProducerId &&
+			/^[1-9]\d*$/.test(String(assignedProducerId))
+		) {
 			producerUserRecord = await UserDAO.getUserById(assignedProducerId);
 			if (this.state.players[p_num] !== targetSlot) return;
 		}
@@ -896,11 +993,14 @@ class MatchRoom extends Room {
 		const currentIdx = this.state.players.indexOf(targetSlot);
 		if (currentIdx === -1) return;
 
+		const broadcastName = formatBroadcastDisplayName(user_data);
+
 		Object.assign(targetSlot, {
 			login: user_data.login,
-			display_name: user_data.display_name,
+			display_name: broadcastName,
 			country_code: user_data.country_code,
 			on_behalf_of_user: user_id,
+			manual_override: true,
 		});
 
 		if (producerUserRecord) {
@@ -908,25 +1008,25 @@ class MatchRoom extends Room {
 			// it's dirty but sort of fine to do, since a user can only have a single producer at a time
 			producerUserRecord.on_behalf_of_user = {
 				id: user_id,
-				display_name: user_data.display_name,
+				display_name: broadcastName,
 			};
 			this._onBehalfProducerUsers.set(
 				String(assignedProducerId),
 				producerUserRecord
 			);
 		}
-		if (assignedProducerId) {
+		if (!MatchRoom._stationResolver && assignedProducerId) {
 			const assignedProducer = this.getProducer(assignedProducerId);
 			if (assignedProducer) {
 				assignedProducer.on_behalf_of_user = {
 					id: user_id,
-					display_name: user_data.display_name,
+					display_name: broadcastName,
 				};
 			}
 		}
 
 		this.sendToViews(['setLogin', currentIdx, user_data.login]);
-		this.sendToViews(['setDisplayName', currentIdx, user_data.display_name]);
+		this.sendToViews(['setDisplayName', currentIdx, broadcastName]);
 		this.sendToViews(['setCountryCode', currentIdx, user_data.country_code]);
 
 		// only update the avatar if supplied
@@ -1809,6 +1909,7 @@ class MatchRoom extends Room {
 
 	close(reason) {
 		super.close(reason);
+		MatchRoom._activeRooms.delete(this);
 
 		// dodgy iteration that empties the collection as it goes -_-
 		this.producers.forEach(user => {
