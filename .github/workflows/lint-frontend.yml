@@ -16,6 +16,9 @@ on:
       - 'package-lock.json'
       - '.github/workflows/lint-frontend.yml'
 
+permissions:
+  contents: read
+
 jobs:
   lint-fe:
     runs-on: ubuntu-latest

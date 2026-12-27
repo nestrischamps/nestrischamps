@@ -4,6 +4,7 @@ import dbPool from './db.js';
 import pgConnect from 'connect-pg-simple';
 import UserDAO from '../daos/UserDAO.js';
 import config from './config.js';
+import { getSafeRedirectPath } from './redirect.js';
 
 const pgSession = pgConnect(session);
 
@@ -25,7 +26,7 @@ export default {
 
 	assertSession(req, res, next) {
 		if (!req.session?.user) {
-			req.session.auth_success_redirect = req.originalUrl;
+			req.session.auth_success_redirect = getSafeRedirectPath(req.originalUrl);
 			res.redirect('/auth');
 		} else {
 			next();
