@@ -8,7 +8,7 @@ const router = express.Router();
 if (!config.get('server.is_public')) {
 	router.get('/import-local-users', async (req, res) => {
 		const data = await importUsers({
-			clearOldUsers: req.query.clear === '1',
+			allowBlankOverwrite: req.query.allow_blank === '1',
 		});
 
 		res.json(data);
