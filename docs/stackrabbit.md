@@ -14,7 +14,7 @@ All StackRabbit runtime assets live in `public/views/stackrabbit/`:
 | `wasmRabbit.wasm.br` | Pre-compressed Brotli version of `wasmRabbit.wasm` served over HTTPS/localhost when the client supports `br`. |
 | `wasmRabbit.wasm.gz` | Pre-compressed gzip version of `wasmRabbit.wasm` served when the client supports `gzip` (including plain HTTP LAN setups). |
 | `wasmRabbit.js` | Emscripten JS loader/glue generated alongside `wasmRabbit.wasm` (ignored by ESLint and Prettier). |
-| `wasmRabbit-worker.js` | Web Worker wrapper maintained by NestrisChamps; embeds `WASM_RABBIT_VERSION` (updated in place by `scripts/update_stackrabbit.js`), appends `?v=<short-sha>` to `wasmRabbit.js` and `wasmRabbit.wasm` in browser contexts, formats pipe-delimited requests, calls Emscripten bindings (`getMove`, `rateMove`, `getTopMoves`, `getTopMovesHybrid`, `getLockValueLookup`), and returns parsed JSON. |
+| `wasmRabbit-worker.js` | Web Worker wrapper maintained by NestrisChamps; embeds `WASM_RABBIT_VERSION` (updated in place by `scripts/update_stackrabbit.js`), appends `?v=<short-sha>` to `wasmRabbit.js` and `wasmRabbit.wasm` in browser contexts, formats pipe-delimited requests, calls Emscripten bindings (`getMove`, `rateMove`, `getTopMoves`, `getTopMovesHybrid`, `getLockValueLookup`, `precomputeJson`, `bfsMoveSearch`), and returns parsed JSON. |
 | `version.json` | Provenance manifest written by `scripts/update_stackrabbit.js` recording the upstream repo, branch, commit SHA/date/message, upstream worker SHA-256, Emscripten version, and build timestamp. |
 
 Where NestrisChamps uses them:

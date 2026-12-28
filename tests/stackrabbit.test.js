@@ -323,6 +323,40 @@ describe('StackRabbit WASM worker integration', () => {
 		}
 	});
 
+	it('supports precomputeJson and bfsMoveSearch through the worker', async () => {
+		const precompute = await worker.rpc('precomputeJson', {
+			level: 19,
+			lines: 130,
+			inputFrameTimeline: 'X.........',
+			currentPiece: 'I',
+			nextPiece: null,
+			board: SAMPLE_BOARD,
+			expectimaxDepth: 0,
+			dasCharge: 16,
+			reactionTime: 18,
+		});
+
+		expect(precompute.useTeqUnits).toBe(true);
+		expect(Array.isArray(precompute.phantoms)).toBe(true);
+		expect(precompute.phantoms.length).toBeGreaterThan(0);
+
+		const bfs = await worker.rpc('bfsMoveSearch', {
+			board: SAMPLE_BOARD,
+			level: 18,
+			currentPiece: 'T',
+			dpadCooldown: 5,
+			rotCooldown: 5,
+			returnInputSequences: false,
+		});
+
+		const bfsEntries = Object.entries(bfs);
+		expect(bfsEntries.length).toBeGreaterThan(0);
+		for (const [key, seq] of bfsEntries) {
+			expect(key).toMatch(/^\d+\|-?\d+\|-?\d+$/);
+			expect(seq).toBeNull();
+		}
+	});
+
 	it('accepts explicit stageBreadths, timeBudgetMs, aggression, and DAS charge', async () => {
 		const placement = await worker.rpc('getMove', {
 			level: 18,
