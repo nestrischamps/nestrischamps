@@ -40,22 +40,33 @@ describe('StackRabbit client helpers', () => {
 		expect(normalizeStackRabbitLevel(35)).toBe(35);
 	});
 
-	it('clamps level 28 lines >= 230 to 229 for low-level starts', () => {
-		expect(normalizeStackRabbitLines(28, 225)).toBe(225);
-		expect(normalizeStackRabbitLines(28, 230)).toBe(229);
-		expect(normalizeStackRabbitLines(28, 285)).toBe(229);
-		expect(normalizeStackRabbitLines(29, 285)).toBe(285);
+	it('maps out-of-window low-level-start lines onto the 18/19-start window while preserving lines % 10', () => {
+		// Normal 18/19-start line counts stay untouched
 		expect(normalizeStackRabbitLines(18, 130)).toBe(130);
+		expect(normalizeStackRabbitLines(19, 0)).toBe(0);
+		expect(normalizeStackRabbitLines(19, 139)).toBe(139);
+		expect(normalizeStackRabbitLines(28, 225)).toBe(225);
+		expect(normalizeStackRabbitLines(29, 285)).toBe(285);
+
+		// Low-level starts hitting L23..L28 above the 18/19-start window preserve lines % 10
+		expect(normalizeStackRabbitLines(23, 230)).toBe(170);
+		expect(normalizeStackRabbitLines(23, 234)).toBe(174);
+		expect(normalizeStackRabbitLines(27, 278)).toBe(218);
+		expect(normalizeStackRabbitLines(28, 230)).toBe(220);
+		expect(normalizeStackRabbitLines(28, 285)).toBe(225);
+
+		// Level-locked L18 trainers above 230 lines
+		expect(normalizeStackRabbitLines(18, 247)).toBe(127);
 
 		const params = buildMoveParams({
 			level: 28,
-			lines: 280,
+			lines: 285,
 			currentPiece: 'I',
 			nextPiece: 'O',
 			field: Array(200).fill(0),
 		});
 		expect(params.level).toBe(28);
-		expect(params.lines).toBe(229);
+		expect(params.lines).toBe(225);
 	});
 
 	it('encodes board arrays as 0/1 strings', () => {

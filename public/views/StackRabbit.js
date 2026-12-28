@@ -72,11 +72,18 @@ export function normalizeStackRabbitLevel(level) {
 }
 
 export function normalizeStackRabbitLines(level, lines) {
-	// StackRabbit treats level 28 with lines >= 230 as already past the lineout
-	// transition (returning constant {S=1, A=0}). Low-level starts can reach L28
-	// above 230 lines, so clamp to the valid 18/19-start L28 line window.
-	if (level === 28 && lines >= 230) {
-		return 229;
+	// StackRabbit treats any state with lines >= 230 under lineoutAt29 as past
+	// the L29 transition (returning constant {S=1, A=0}). Low-level starts reach
+	// 230 lines as early as L23, so map out-of-window L19..L28 line counts onto
+	// the 18/19-start window while preserving exact lines % 10 cadence.
+	if (!Number.isInteger(lines) || lines < 0) return lines;
+	if (level >= 19 && level <= 28) {
+		const baseLines = (level - 6) * 10;
+		if (lines >= baseLines + 10) {
+			return baseLines + (lines % 10);
+		}
+	} else if (level === 18 && lines >= 230) {
+		return 120 + (lines % 10);
 	}
 	return lines;
 }
