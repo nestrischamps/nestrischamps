@@ -1577,7 +1577,7 @@
 
 						<div class="track-row">
 							<div class="rail-kpi">
-								<span class="micro-label">Mean Loss</span>
+								<span class="micro-label">Mean Loss (Teq)</span>
 								<span class="kpi-value" id="eval_mean_loss">--</span>
 								<span class="kpi-sub" id="eval_rated_count">RATED 000</span>
 							</div>
@@ -1589,12 +1589,12 @@
 							></canvas>
 							<div class="y-axis" id="eval_axis">
 								<span class="tick" style="top: 6px">0</span>
-								<span class="tick" style="top: 18px">-5</span>
-								<span class="tick" style="top: 30px">-10</span>
-								<span class="tick" style="top: 42px">-15</span>
-								<span class="tick" style="top: 54px">-20</span>
-								<span class="tick" style="top: 66px">-25</span>
-								<span class="tick" style="top: 78px">-30</span>
+								<span class="tick" style="top: 18px">-0.25</span>
+								<span class="tick" style="top: 30px">-0.50</span>
+								<span class="tick" style="top: 42px">-0.75</span>
+								<span class="tick" style="top: 54px">-1.00</span>
+								<span class="tick" style="top: 66px">-1.25</span>
+								<span class="tick" style="top: 78px">-1.50</span>
 							</div>
 						</div>
 					</div>
@@ -1897,8 +1897,10 @@
 				getEfficiencyRatio,
 			} from '/views/constants.js';
 			import {
+				ACCURACY_DECAY_SCALE,
 				ACCURACY_LOSS_CAP,
-				getAccuracyFromMeanLoss,
+				LEGACY_LOSS_CAP,
+				getAccuracyFromNormalizedLoss,
 			} from '/views/accuracy.js';
 
 			// Timeline geometry constants
@@ -2824,10 +2826,10 @@
 
 				// Single pass over plain array to avoid ArrayView Proxy traps
 				let ratedCount = 0;
-				let totalPenalizedLoss = 0;
+				let totalNormalizedLoss = 0;
 				let lastRating = null;
 				const grades = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 };
-				const recentLosses = [];
+				const recentNormalizedLosses = [];
 				const visibleAccPoints = [];
 				const visibleEvalCircles = [];
 				const bestSlots = [];
@@ -2837,33 +2839,41 @@
 					const rating = rawPieces[idx]?.rating;
 					if (!rating) continue;
 
+					const normLoss =
+						rating.normalizedLoss ??
+						rating.penalizedLoss / ACCURACY_DECAY_SCALE;
+
 					ratedCount++;
-					totalPenalizedLoss += rating.penalizedLoss;
+					totalNormalizedLoss += normLoss;
 					grades[rating.grade]++;
 					lastRating = rating;
-					recentLosses.push(rating.penalizedLoss);
+					recentNormalizedLosses.push(normLoss);
 
 					if (idx >= drawStart) {
 						const slot = idx - drawStart;
 						visibleAccPoints.push({
 							slot,
 							grade: rating.grade,
-							accuracy: getAccuracyFromMeanLoss(
-								totalPenalizedLoss / ratedCount
+							accuracy: getAccuracyFromNormalizedLoss(
+								totalNormalizedLoss / ratedCount
 							),
 						});
 
 						if (rating.grade === 4) {
 							bestSlots.push(slot);
 						} else {
-							const loss = rating.adjustedLoss ?? rating.evalLoss;
-							if (loss >= ACCURACY_LOSS_CAP) {
+							const rawLoss = rating.adjustedLoss ?? rating.evalLoss;
+							const plotLoss =
+								rating.mode === 'legacy'
+									? (rawLoss / LEGACY_LOSS_CAP) * ACCURACY_LOSS_CAP
+									: rawLoss;
+							if (plotLoss >= ACCURACY_LOSS_CAP) {
 								capBlunderSlots.push(slot);
 							} else {
 								visibleEvalCircles.push({
 									slot,
 									grade: rating.grade,
-									loss,
+									loss: plotLoss,
 								});
 							}
 						}
@@ -2872,7 +2882,7 @@
 
 				const guideCount =
 					pieces.length > 0 ? Math.floor((pieces.length - 1) / 28) : 0;
-				const renderKey = `${pieces.length > 0 ? 1 : 0}|${drawStart}|${guideCount}|${ratedCount}|${totalPenalizedLoss}|${lastRating ? lastRating.evalLoss : ''}|${lastRating ? lastRating.grade : ''}`;
+				const renderKey = `${pieces.length > 0 ? 1 : 0}|${drawStart}|${guideCount}|${ratedCount}|${totalNormalizedLoss}|${lastRating ? lastRating.evalLoss : ''}|${lastRating ? lastRating.grade : ''}`;
 				if (
 					renderKey === lastEvalRenderKey &&
 					lastRating === lastRenderedRating
@@ -2888,18 +2898,22 @@
 					.padStart(3, '0')}`;
 
 				if (ratedCount > 0) {
-					const meanLoss = totalPenalizedLoss / ratedCount;
+					const meanNormalizedLoss = totalNormalizedLoss / ratedCount;
+					const meanTeqLoss = meanNormalizedLoss * ACCURACY_DECAY_SCALE;
 					evalMeanLossEl.textContent =
-						meanLoss === 0 ? '0.0' : `-${meanLoss.toFixed(1)}`;
+						meanTeqLoss === 0 ? '0.00' : `-${meanTeqLoss.toFixed(2)}`;
 
 					if (lastRating) {
 						if (lastRating.grade === 4) {
 							evalLastEl.textContent = GRADE_LABELS[4];
 							evalLastEl.style.color = GRADE_COLORS[4];
-						} else {
+						} else if (lastRating.mode === 'legacy') {
 							evalLastEl.textContent = `-${(
 								lastRating.adjustedLoss ?? lastRating.evalLoss
 							).toFixed(1)}`;
+							evalLastEl.style.color = GRADE_COLORS[lastRating.grade];
+						} else {
+							evalLastEl.textContent = `-${lastRating.evalLoss.toFixed(2)} Teq`;
 							evalLastEl.style.color = GRADE_COLORS[lastRating.grade];
 						}
 					}
@@ -2910,13 +2924,13 @@
 						)}%`;
 					}
 
-					const overallAcc = getAccuracyFromMeanLoss(meanLoss);
+					const overallAcc = getAccuracyFromNormalizedLoss(meanNormalizedLoss);
 					accValueEl.textContent = getPercent(overallAcc);
 
 					const getWindowAccuracyStr = windowSize => {
-						const slice = recentLosses.slice(-windowSize);
+						const slice = recentNormalizedLosses.slice(-windowSize);
 						const mean = slice.reduce((s, v) => s + v, 0) / slice.length;
-						return getPercent(getAccuracyFromMeanLoss(mean));
+						return getPercent(getAccuracyFromNormalizedLoss(mean));
 					};
 
 					const l20Str = getWindowAccuracyStr(20);
@@ -2945,11 +2959,11 @@
 						evalPlotH;
 
 				drawVerticalGuides(evalCtx, pieces.length, drawStart, PIECE_PITCH, 28);
-				[0, 5, 10, 15, 20, 25, 30].forEach(tick => {
+				[0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5].forEach(tick => {
 					drawDashedHLine(
 						evalCtx,
 						yForLoss(tick),
-						tick === 0 || tick === 30 ? '#2b3447' : '#181f2d'
+						tick === 0 || tick === ACCURACY_LOSS_CAP ? '#2b3447' : '#181f2d'
 					);
 				});
 
@@ -3025,8 +3039,8 @@
 					return;
 				}
 
-				const overallAcc = getAccuracyFromMeanLoss(
-					totalPenalizedLoss / ratedCount
+				const overallAcc = getAccuracyFromNormalizedLoss(
+					totalNormalizedLoss / ratedCount
 				);
 				drawDashedHLine(
 					accCtx,
