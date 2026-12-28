@@ -5,6 +5,7 @@ import { MemoryFrameProjector } from '/js/MemoryFrame.js';
 import { peek } from '/views/utils.js';
 import StackRabbit, {
 	DEFAULT_EXPECTIMAX_DEPTH,
+	inferReplayInputSpeed,
 	isValidInputSpeed,
 	isValidAggressionLevel,
 	parseExpectimaxDepth,
@@ -28,9 +29,9 @@ const autoplay = QueryString.get('autoplay') != '0',
 	})(),
 	useStackRabbit = QueryString.get('srabbit') !== '0',
 	srabbit_rate_param = QueryString.get('srabbit_rate'),
-	srabbit_input_speed = (() => {
+	srabbit_input_speed_param = (() => {
 		const value = QueryString.get('srabbit_input_speed');
-		return isValidInputSpeed(value) ? value : '12';
+		return isValidInputSpeed(value) ? value : null;
 	})(),
 	srabbit_depth = (() => {
 		const value =
@@ -148,6 +149,12 @@ async function startReplay(_showFrame, { defaultSrabbitRate = false } = {}) {
 	}
 
 	games = games_res.map(res => res.game);
+	games.forEach(game => {
+		game._srabbit_input_speed = inferReplayInputSpeed(
+			game,
+			srabbit_input_speed_param
+		);
+	});
 
 	if (useStackRabbit) {
 		// Don't call computeStackRabbitRecommendations() before games is initialized above
@@ -425,13 +432,14 @@ function computeStackRabbitRecommendations() {
 async function askStackRabbit(piece_evt, game, prior_piece_evt = null) {
 	const frame = piece_evt.frame;
 
+	const inputSpeed = game._srabbit_input_speed || '12';
 	const params = buildMoveParams({
 		level: frame.raw.level,
 		lines: frame.raw.lines,
 		currentPiece: piece_evt.piece,
 		nextPiece: frame.raw.preview,
 		field: piece_evt.field,
-		inputSpeed: srabbit_input_speed,
+		inputSpeed,
 		expectimaxDepth: srabbit_depth,
 		timeBudgetMs: srabbit_time_budget,
 		aggressionLevel: srabbit_aggression,
@@ -464,7 +472,7 @@ async function askStackRabbit(piece_evt, game, prior_piece_evt = null) {
 			nextPiece,
 			field: prior_piece_evt.field,
 			secondField: piece_evt.field,
-			inputSpeed: srabbit_input_speed,
+			inputSpeed,
 			expectimaxDepth: srabbit_depth,
 			timeBudgetMs: srabbit_time_budget,
 			aggressionLevel: srabbit_aggression,

@@ -111,6 +111,24 @@ export function resolveInputConfig(inputSpeed, dasCharge = -1) {
 	};
 }
 
+export function inferReplayInputSpeed(game, explicitSpeed = null) {
+	if (isValidInputSpeed(explicitSpeed)) return explicitSpeed;
+
+	const startLevel = game?.data?.start_level ?? 0;
+	if (startLevel >= 29) return '20';
+
+	const pieces = game?.pieces;
+	const maxLevel =
+		Array.isArray(pieces) && pieces.length > 0
+			? pieces.reduce(
+					(max, piece) => Math.max(max, piece?.frame?.raw?.level ?? 0),
+					0
+				)
+			: (game?.data?.level ?? 0);
+
+	return maxLevel >= 30 ? '20' : '12';
+}
+
 export function buildMoveParams({
 	level,
 	lines,

@@ -7,6 +7,7 @@ import StackRabbit, {
 	buildMoveParams,
 	encodeBoard,
 	getDefaultPoolSize,
+	inferReplayInputSpeed,
 	isValidAggressionLevel,
 	isValidExpectimaxDepth,
 	isValidInputSpeed,
@@ -95,6 +96,30 @@ describe('StackRabbit client helpers', () => {
 			inputFrameTimeline: STACKRABBIT_INPUT_TIMELINES[6],
 			dasCharge: 16,
 		});
+	});
+
+	it('infers replay input speed from killscreen progression unless overridden', () => {
+		const makeGame = (startLevel, levels, fallbackLevel = startLevel) => ({
+			data: { start_level: startLevel, level: fallbackLevel },
+			pieces: levels.map(level => ({ frame: { raw: { level } } })),
+		});
+
+		const l38Game = makeGame(18, [18, 29, 30, 38]);
+		expect(inferReplayInputSpeed(l38Game, '30')).toBe('30');
+		expect(inferReplayInputSpeed(l38Game, 'das')).toBe('das');
+		expect(inferReplayInputSpeed(l38Game, '12')).toBe('12');
+
+		expect(inferReplayInputSpeed(l38Game, '99')).toBe('20');
+		expect(inferReplayInputSpeed(l38Game, null)).toBe('20');
+
+		expect(inferReplayInputSpeed(makeGame(18, [18, 28]))).toBe('12');
+		expect(inferReplayInputSpeed(makeGame(18, [18, 29]))).toBe('12');
+		expect(inferReplayInputSpeed(makeGame(18, [18, 29, 30]))).toBe('20');
+		expect(inferReplayInputSpeed(makeGame(29, [29]))).toBe('20');
+
+		expect(inferReplayInputSpeed(makeGame(18, [], 31))).toBe('20');
+		expect(inferReplayInputSpeed(makeGame(18, [], 28))).toBe('12');
+		expect(inferReplayInputSpeed(null)).toBe('12');
 	});
 
 	it('validates and parses expectimaxDepth and timeBudgetMs', () => {
