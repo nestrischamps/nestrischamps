@@ -1,15 +1,39 @@
 -- Local Event Roster migration (idempotent)
--- Safe on existing local databases; does not alter IDX_scores_manual_scores.
+-- Safe on existing local databases; does not alter users columns or IDX_scores_manual_scores.
 
 ALTER TYPE controller_type ADD VALUE IF NOT EXISTS 'padless';
 
-ALTER TABLE users
-	ADD COLUMN IF NOT EXISTS external_id VARCHAR(128),
-	ADD COLUMN IF NOT EXISTS seed INTEGER;
+CREATE TABLE IF NOT EXISTS events (
+	id BIGSERIAL PRIMARY KEY,
+	slug VARCHAR(128) UNIQUE NOT NULL,
+	name VARCHAR(255) NOT NULL,
+	status VARCHAR(16) NOT NULL DEFAULT 'draft'
+		CHECK (status IN ('draft', 'active', 'paused', 'completed')),
+	config JSONB NOT NULL DEFAULT '{}'::jsonb,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_users_external_id
-	ON users (external_id)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_events_single_active
+	ON events ((true))
+	WHERE status = 'active';
+
+CREATE TABLE IF NOT EXISTS event_players (
+	event_id BIGINT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+	user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	seed INTEGER,
+	external_id VARCHAR(128),
+	created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	PRIMARY KEY (event_id, user_id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_event_players_external_id
+	ON event_players (event_id, external_id)
 	WHERE external_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_event_players_user_id
+	ON event_players (user_id);
 
 INSERT INTO users
 (id, login, secret, type, description, display_name, profile_image_url, dob, country_code, city, interests)

@@ -70,6 +70,10 @@ export function createPinMiddleware(adminPin = '') {
 export function createRosterRouter({
 	rosterDAO,
 	rosterBus,
+	getActiveEventId = async () => {
+		const ev = await rosterDAO.ensureDefaultEvent();
+		return ev?.id ?? null;
+	},
 	onPlayersMutated = async players => players,
 	renderEventsOptions = () => ({}),
 	adminPin = process.env.LOCAL_EVENTS_ADMIN_PIN || '',
@@ -91,11 +95,19 @@ export function createRosterRouter({
 		throw new HttpError(400, 'Provide CSV content or a published CSV URL');
 	}
 
-	async function notifyPlayersChanged(mutatedPlayerIds = null) {
+	async function resolveActiveEventId() {
+		const id = await getActiveEventId();
+		if (id !== null && id !== undefined && id !== '') return id;
+		const ev = await rosterDAO.ensureDefaultEvent();
+		return ev?.id ?? null;
+	}
+
+	async function notifyPlayersChanged(mutatedPlayerIds = null, eventId = null) {
 		if (Array.isArray(mutatedPlayerIds) && mutatedPlayerIds.length > 0) {
 			await rosterDAO.syncUsersByIds(mutatedPlayerIds);
 		}
-		const players = await rosterDAO.listPlayers('');
+		const activeEventId = eventId ?? (await resolveActiveEventId());
+		const players = await rosterDAO.listPlayers('', activeEventId);
 		await onPlayersMutated(players, mutatedPlayerIds);
 		rosterBus.broadcast('players:updated', { players });
 		return players;
@@ -125,7 +137,9 @@ export function createRosterRouter({
 				rosterBus.removeClient(res);
 			});
 
-			const players = await rosterDAO.listPlayers('');
+			const activeEventId = await resolveActiveEventId();
+			if (closed || res.writableEnded || res.destroyed) return;
+			const players = await rosterDAO.listPlayers('', activeEventId);
 			if (closed || res.writableEnded || res.destroyed) return;
 
 			res.writeHead(200, {
@@ -191,7 +205,11 @@ export function createRosterRouter({
 	router.get(
 		'/events/api/players',
 		asyncHandler(async (req, res) => {
-			const players = await rosterDAO.listPlayers(req.query.q || '');
+			const activeEventId = await resolveActiveEventId();
+			const players = await rosterDAO.listPlayers(
+				req.query.q || '',
+				activeEventId
+			);
 			res.json({ players });
 		})
 	);
@@ -201,8 +219,12 @@ export function createRosterRouter({
 		requirePin,
 		jsonParser,
 		asyncHandler(async (req, res) => {
-			const player = await rosterDAO.createPlayer(req.body || {});
-			await notifyPlayersChanged([player.id]);
+			const activeEventId = await resolveActiveEventId();
+			const player = await rosterDAO.createPlayer(
+				req.body || {},
+				activeEventId
+			);
+			await notifyPlayersChanged([player.id], activeEventId);
 			res.status(201).json({ player });
 		})
 	);
@@ -212,15 +234,17 @@ export function createRosterRouter({
 		requirePin,
 		jsonParser,
 		asyncHandler(async (req, res) => {
+			const activeEventId = await resolveActiveEventId();
 			const player = await rosterDAO.updatePlayer(
 				req.params.id,
-				req.body || {}
+				req.body || {},
+				activeEventId
 			);
 			if (!player) {
 				res.status(404).json({ error: 'Player not found' });
 				return;
 			}
-			await notifyPlayersChanged([player.id]);
+			await notifyPlayersChanged([player.id], activeEventId);
 			res.json({ player });
 		})
 	);
@@ -234,7 +258,8 @@ export function createRosterRouter({
 			const parsed = parseCsvPlayers(csvText, {
 				columnMap: req.body?.columnMap || null,
 			});
-			const existing = await rosterDAO.listPlayers('');
+			const activeEventId = await resolveActiveEventId();
+			const existing = await rosterDAO.listPlayers('', activeEventId);
 			const diff = diffPlayers(parsed.players, existing, {
 				allowBlankOverwrite: Boolean(req.body?.allowBlankOverwrite),
 			});
@@ -259,11 +284,13 @@ export function createRosterRouter({
 			const parsed = parseCsvPlayers(csvText, {
 				columnMap: req.body?.columnMap || null,
 			});
+			const activeEventId = await resolveActiveEventId();
 			const pool = rosterDAO.pool || dbPool;
 			const dbClient = await pool.connect();
 			let result;
 			try {
 				result = await upsertImportedPlayers(dbClient, parsed.players, {
+					eventId: activeEventId,
 					allowBlankOverwrite: Boolean(req.body?.allowBlankOverwrite),
 					selectedExternalIds: Array.isArray(req.body?.selectedExternalIds)
 						? req.body.selectedExternalIds
@@ -272,10 +299,10 @@ export function createRosterRouter({
 			} finally {
 				dbClient.release();
 			}
-			const players = await notifyPlayersChanged([
-				...(result.insertedIds || []),
-				...(result.updatedIds || []),
-			]);
+			const players = await notifyPlayersChanged(
+				[...(result.insertedIds || []), ...(result.updatedIds || [])],
+				activeEventId
+			);
 			res.json({ result, players });
 		})
 	);
@@ -284,7 +311,8 @@ export function createRosterRouter({
 		'/events/api/roster/export',
 		asyncHandler(async (req, res) => {
 			const format = String(req.query.format || 'csv').toLowerCase();
-			const rows = await rosterDAO.listPlayers('');
+			const activeEventId = await resolveActiveEventId();
+			const rows = await rosterDAO.listPlayers('', activeEventId);
 			if (format === 'json') {
 				res.setHeader(
 					'Content-Disposition',

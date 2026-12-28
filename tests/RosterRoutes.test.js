@@ -124,7 +124,11 @@ describe('Roster routes, cache sync, and EventBus safety', () => {
 			),
 		};
 		const rosterBus = new EventBus();
-		const router = createRosterRouter({ rosterDAO, rosterBus });
+		const router = createRosterRouter({
+			rosterDAO,
+			rosterBus,
+			getActiveEventId: async () => 1,
+		});
 		const [handler] = findRouteHandler(
 			router,
 			'get',
@@ -140,6 +144,7 @@ describe('Roster routes, cache sync, and EventBus safety', () => {
 		res.destroyed = false;
 
 		handler(req, res);
+		await new Promise(resolve => setImmediate(resolve));
 		res.emit('close');
 		resolvePlayers([]);
 		await new Promise(resolve => setImmediate(resolve));
@@ -157,7 +162,11 @@ describe('Roster routes, cache sync, and EventBus safety', () => {
 			}),
 		};
 		const rosterBus = new EventBus();
-		const router = createRosterRouter({ rosterDAO, rosterBus });
+		const router = createRosterRouter({
+			rosterDAO,
+			rosterBus,
+			getActiveEventId: async () => 1,
+		});
 		const [handler] = findRouteHandler(
 			router,
 			'get',
@@ -240,7 +249,7 @@ describe('Roster routes, cache sync, and EventBus safety', () => {
 		user._onExpired();
 	});
 
-	it('updates UserDAO login index, preserves seed on User, and refreshes MatchRoom slots', async () => {
+	it('updates UserDAO login index and applies event seed via MatchRoom.setSeedResolver', async () => {
 		const user = new User({
 			id: 1055,
 			login: 'old_login',
@@ -257,7 +266,6 @@ describe('Roster routes, cache sync, and EventBus safety', () => {
 				login: 'new_login',
 				secret: 'sec-1055',
 				display_name: 'Alice',
-				seed: 3,
 				country_code: 'JP',
 				city: '',
 			},
@@ -267,9 +275,10 @@ describe('Roster routes, cache sync, and EventBus safety', () => {
 		expect(UserDAO.users_by_login.get('old_login')).toBeUndefined();
 		expect(UserDAO.users_by_login.get('new_login')).toBe(user);
 		expect(user.twitch_login).toBe('alice_tv');
-		expect(user.seed).toBe(3);
+		expect(user.seed).toBeUndefined();
 
 		jest.spyOn(UserDAO, 'getUserById').mockResolvedValue(user);
+		MatchRoom.setSeedResolver(id => (String(id) === '1055' ? 3 : null));
 
 		const owner = { id: '1', login: 'player1' };
 		const room = new MatchRoom(owner, 'room-refresh-test');
@@ -289,6 +298,7 @@ describe('Roster routes, cache sync, and EventBus safety', () => {
 		expect(room.state.players[0].display_name).toBe('4. Alice');
 		expect(room.state.players[0].country_code).toBe('SG');
 
+		MatchRoom.setSeedResolver(null);
 		room.close('test');
 		UserDAO.removeUser(user);
 		user._onExpired();

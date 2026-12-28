@@ -591,12 +591,17 @@ export async function upsertImportedPlayers(
 	dbClient,
 	parsedPlayers,
 	{
+		eventId = null,
 		allowBlankOverwrite = false,
 		selectedExternalIds = null,
 		inTransaction = false,
 		setPB = (user, update, client) => ScoreDAO.setPB(user, update, client),
 	} = {}
 ) {
+	if (eventId === null || eventId === undefined || eventId === '') {
+		throw new Error('eventId is required for upsertImportedPlayers');
+	}
+
 	const manageTx = !inTransaction;
 	if (manageTx) {
 		await dbClient.query('BEGIN');
@@ -605,17 +610,45 @@ export async function upsertImportedPlayers(
 	try {
 		const existingRes = await dbClient.query(
 			`SELECT
-				u.id, u.external_id, u.login, u.seed, u.display_name, u.full_name,
+				u.id, ep.external_id, u.login, ep.seed, u.display_name, u.full_name,
 				u.pronouns, u.description, u.dob, u.country_code, u.city,
 				u.interests, u.style, u.controller, u.rival, u.rival_reason,
 				MAX(CASE WHEN s.start_level = 18 THEN s.score END) AS pb18,
 				MAX(CASE WHEN s.start_level = 19 THEN s.score END) AS pb19,
 				MAX(CASE WHEN s.start_level = 29 THEN s.score END) AS pb29
-			FROM users u
+			FROM event_players ep
+			JOIN users u ON u.id = ep.user_id
 			LEFT JOIN scores s ON s.player_id = u.id AND s.start_level IN (18, 19, 29)
-			WHERE u.id > 32
-			GROUP BY u.id`
+			WHERE ep.event_id = $1 AND u.id > 32
+			GROUP BY u.id, ep.external_id, ep.seed`,
+			[eventId]
 		);
+
+		const allUsersRes = await dbClient.query(
+			`SELECT id, login, full_name FROM users WHERE id > 32`
+		);
+		const globalByLogin = new Map();
+		const globalFullCounts = new Map();
+		for (const row of allUsersRes.rows || []) {
+			if (row.login) {
+				globalByLogin.set(String(row.login).toLowerCase(), row);
+			}
+			const fullKey = String(row.full_name || '')
+				.trim()
+				.toLowerCase();
+			if (fullKey) {
+				globalFullCounts.set(fullKey, (globalFullCounts.get(fullKey) || 0) + 1);
+			}
+		}
+		const globalByUniqueFullName = new Map();
+		for (const row of allUsersRes.rows || []) {
+			const fullKey = String(row.full_name || '')
+				.trim()
+				.toLowerCase();
+			if (fullKey && globalFullCounts.get(fullKey) === 1) {
+				globalByUniqueFullName.set(fullKey, row);
+			}
+		}
 
 		const allLoginsRes = await dbClient.query(`SELECT id, login FROM users`);
 		const usedLogins = new Map();
@@ -643,66 +676,110 @@ export async function upsertImportedPlayers(
 		for (const item of diff.added) {
 			const ntc = item.ntc;
 			const safeExternalId = truncateUserField('external_id', item.external_id);
-			let login = truncateUserField('login', ntc.login);
-			if (!login || usedLogins.has(login.toLowerCase())) {
-				if (login) {
-					diff.errors.push({
-						row: item.row,
-						display_name: ntc.display_name,
-						err: `login "${login}" already in use; generated fallback login`,
-					});
+			const desiredLogin = truncateUserField('login', ntc.login);
+
+			// Reuse an existing global user when a returning player joins a new event
+			const matchedGlobal =
+				(desiredLogin && globalByLogin.get(desiredLogin.toLowerCase())) ||
+				(() => {
+					const fullKey = String(ntc.full_name || '')
+						.trim()
+						.toLowerCase();
+					return fullKey ? globalByUniqueFullName.get(fullKey) : null;
+				})();
+
+			let userId;
+			if (matchedGlobal) {
+				userId = matchedGlobal.id;
+				const setClauses = ['last_login_at = NOW()'];
+				const values = [userId];
+				const profileFields = [
+					'display_name',
+					'full_name',
+					'pronouns',
+					'country_code',
+					'city',
+					'dob',
+					'description',
+					'interests',
+					'style',
+					'controller',
+					'rival',
+					'rival_reason',
+				];
+				for (const field of profileFields) {
+					const val = ntc[field];
+					if (val === '' || val === null || val === undefined) continue;
+					if (field === 'country_code') {
+						values.push(truncateUserField('country_code', val) || 'US');
+					} else if (field in USERS_VARCHAR_LIMITS) {
+						values.push(truncateUserField(field, val));
+					} else {
+						values.push(val);
+					}
+					setClauses.push(`${field} = $${values.length}`);
 				}
-				login = buildGeneratedLogin(safeExternalId);
-				while (usedLogins.has(login.toLowerCase())) {
+				await dbClient.query(
+					`UPDATE users SET ${setClauses.join(', ')} WHERE id = $1`,
+					values
+				);
+				updatedIds.push(userId);
+			} else {
+				let login = desiredLogin;
+				if (!login || usedLogins.has(login.toLowerCase())) {
+					if (login) {
+						diff.errors.push({
+							row: item.row,
+							display_name: ntc.display_name,
+							err: `login "${login}" already in use; generated fallback login`,
+						});
+					}
 					login = buildGeneratedLogin(safeExternalId);
+					while (usedLogins.has(login.toLowerCase())) {
+						login = buildGeneratedLogin(safeExternalId);
+					}
 				}
+
+				const res = await dbClient.query(
+					`INSERT INTO users
+					(login, secret, description, display_name, full_name, pronouns, profile_image_url, dob, country_code, city, interests, style, controller, rival, rival_reason, elo_rank, elo_rating, created_at, last_login_at)
+					VALUES
+					($1, $2, $3, $4, $5, $6, '', $7, $8, $9, $10, $11, $12, $13, $14, 0, 0, NOW(), NOW())
+					RETURNING id`,
+					[
+						login,
+						ulid(),
+						ntc.description || '',
+						truncateUserField('display_name', ntc.display_name) || login,
+						truncateUserField('full_name', ntc.full_name),
+						truncateUserField('pronouns', ntc.pronouns),
+						ntc.dob || null,
+						truncateUserField('country_code', ntc.country_code) || 'US',
+						truncateUserField('city', ntc.city),
+						truncateUserField('interests', ntc.interests),
+						ntc.style || 'das',
+						ntc.controller || 'other',
+						truncateUserField('rival', ntc.rival),
+						truncateUserField('rival_reason', ntc.rival_reason),
+					]
+				);
+
+				userId = res.rows[0]?.id;
+				insertedIds.push(userId);
+				usedLogins.set(login.toLowerCase(), String(userId));
+				loginById.set(String(userId), login.toLowerCase());
 			}
 
-			const res = await dbClient.query(
-				`INSERT INTO users
-				(external_id, login, secret, seed, description, display_name, full_name, pronouns, profile_image_url, dob, country_code, city, interests, style, controller, rival, rival_reason, elo_rank, elo_rating, created_at, last_login_at)
-				VALUES
-				($1, $2, $3, $4, $5, $6, $7, $8, '', $9, $10, $11, $12, $13, $14, $15, $16, 0, 0, NOW(), NOW())
-				ON CONFLICT (external_id) WHERE external_id IS NOT NULL
+			await dbClient.query(
+				`INSERT INTO event_players (event_id, user_id, seed, external_id, created_at, updated_at)
+				VALUES ($1, $2, $3, $4, NOW(), NOW())
+				ON CONFLICT (event_id, user_id)
 				DO UPDATE SET
-					seed = COALESCE(EXCLUDED.seed, users.seed),
-					display_name = EXCLUDED.display_name,
-					full_name = EXCLUDED.full_name,
-					pronouns = EXCLUDED.pronouns,
-					description = EXCLUDED.description,
-					country_code = EXCLUDED.country_code,
-					city = EXCLUDED.city,
-					interests = EXCLUDED.interests,
-					style = EXCLUDED.style,
-					controller = EXCLUDED.controller,
-					rival = EXCLUDED.rival,
-					rival_reason = EXCLUDED.rival_reason,
-					last_login_at = NOW()
-				RETURNING id`,
-				[
-					safeExternalId,
-					login,
-					ulid(),
-					ntc.seed,
-					ntc.description || '',
-					truncateUserField('display_name', ntc.display_name) || login,
-					truncateUserField('full_name', ntc.full_name),
-					truncateUserField('pronouns', ntc.pronouns),
-					ntc.dob || null,
-					truncateUserField('country_code', ntc.country_code) || 'US',
-					truncateUserField('city', ntc.city),
-					truncateUserField('interests', ntc.interests),
-					ntc.style || 'das',
-					ntc.controller || 'other',
-					truncateUserField('rival', ntc.rival),
-					truncateUserField('rival_reason', ntc.rival_reason),
-				]
+					seed = COALESCE(EXCLUDED.seed, event_players.seed),
+					external_id = COALESCE(EXCLUDED.external_id, event_players.external_id),
+					updated_at = NOW()`,
+				[eventId, userId, ntc.seed ?? null, safeExternalId || null]
 			);
-
-			const userId = res.rows[0]?.id;
-			insertedIds.push(userId);
-			usedLogins.set(login.toLowerCase(), String(userId));
-			loginById.set(String(userId), login.toLowerCase());
 
 			for (const level of [18, 19, 29]) {
 				const pb = ntc[`pb${level}`];
@@ -720,11 +797,8 @@ export async function upsertImportedPlayers(
 			const ntc = item.ntc;
 			const safeExternalId = truncateUserField('external_id', item.external_id);
 			const changedFields = new Map(item.changes.map(c => [c.field, c.to]));
-			const setClauses = [
-				"external_id = CASE WHEN external_id IS NULL OR (external_id LIKE 'name:%' AND $2 NOT LIKE 'name:%') THEN $2 ELSE external_id END",
-				'last_login_at = NOW()',
-			];
-			const values = [item.id, safeExternalId];
+			const setClauses = ['last_login_at = NOW()'];
+			const values = [item.id];
 
 			const updatable = [
 				'login',
@@ -740,9 +814,9 @@ export async function upsertImportedPlayers(
 				'controller',
 				'rival',
 				'rival_reason',
-				'seed',
 			];
 
+			let userChanged = false;
 			for (const field of updatable) {
 				if (!changedFields.has(field)) continue;
 				if (field === 'login') {
@@ -767,8 +841,6 @@ export async function upsertImportedPlayers(
 					usedLogins.set(nextLogin.toLowerCase(), String(item.id));
 					loginById.set(String(item.id), nextLogin.toLowerCase());
 					values.push(nextLogin);
-				} else if (field === 'seed') {
-					values.push(ntc.seed);
 				} else if (field === 'dob') {
 					values.push(changedFields.get(field) || null);
 				} else if (field === 'style') {
@@ -785,12 +857,37 @@ export async function upsertImportedPlayers(
 					values.push(changedFields.get(field));
 				}
 				setClauses.push(`${field} = $${values.length}`);
+				userChanged = true;
 			}
 
-			await dbClient.query(
-				`UPDATE users SET ${setClauses.join(', ')} WHERE id = $1`,
-				values
-			);
+			if (userChanged) {
+				await dbClient.query(
+					`UPDATE users SET ${setClauses.join(', ')} WHERE id = $1`,
+					values
+				);
+			}
+
+			if (changedFields.has('seed')) {
+				await dbClient.query(
+					`INSERT INTO event_players (event_id, user_id, seed, external_id, created_at, updated_at)
+					VALUES ($1, $2, $3, $4, NOW(), NOW())
+					ON CONFLICT (event_id, user_id)
+					DO UPDATE SET
+						seed = EXCLUDED.seed,
+						external_id = CASE WHEN event_players.external_id IS NULL OR (event_players.external_id LIKE 'name:%' AND $4 NOT LIKE 'name:%') THEN $4 ELSE event_players.external_id END,
+						updated_at = NOW()`,
+					[eventId, item.id, ntc.seed ?? null, safeExternalId || null]
+				);
+			} else if (safeExternalId && !safeExternalId.startsWith('name:')) {
+				await dbClient.query(
+					`UPDATE event_players
+					SET external_id = CASE WHEN external_id IS NULL OR external_id LIKE 'name:%' THEN $3 ELSE external_id END,
+						updated_at = NOW()
+					WHERE event_id = $1 AND user_id = $2`,
+					[eventId, item.id, safeExternalId]
+				);
+			}
+
 			updatedIds.push(item.id);
 
 			for (const level of [18, 19, 29]) {

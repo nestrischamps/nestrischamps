@@ -40,6 +40,7 @@ describe('RosterDAO', () => {
 
 		const pool = {
 			query: jest.fn(async sql => {
+				if (sql.includes('FROM events')) return { rows: [{ id: 1 }] };
 				if (sql.startsWith('SELECT')) return { rows: [existingRow] };
 				if (sql.startsWith('UPDATE users')) {
 					return { rows: [{ ...existingRow, city: '' }] };
@@ -49,13 +50,21 @@ describe('RosterDAO', () => {
 		};
 		const dao = new RosterDAO(pool);
 
-		await dao.updatePlayer(1001, { pb18: '', pb19: null, pb29: 750000 });
+		await dao.updatePlayer(
+			1001,
+			{ pb18: '', pb19: null, pb29: 750000, seed: 7 },
+			1
+		);
 
 		expect(clearSpy).toHaveBeenCalledWith({ id: 1001 }, 18);
 		expect(clearSpy).toHaveBeenCalledWith({ id: 1001 }, 19);
 		expect(setSpy).toHaveBeenCalledWith(
 			{ id: 1001 },
 			{ start_level: 29, end_level: 29, score: 750000 }
+		);
+		expect(pool.query).toHaveBeenCalledWith(
+			expect.stringContaining('INSERT INTO event_players'),
+			[1, 1001, 7]
 		);
 		expect(syncSpy).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 1001 }),
@@ -88,7 +97,7 @@ describe('RosterDAO', () => {
 		};
 		const dao = new RosterDAO(pool);
 
-		await dao.updatePlayer(1002, { login: '' });
+		await dao.updatePlayer(1002, { login: '' }, 1);
 		expect(savedLogin).toMatch(/^__user_bob_/);
 	});
 
@@ -114,7 +123,7 @@ describe('RosterDAO', () => {
 		const dao = new RosterDAO(pool);
 
 		await expect(
-			dao.updatePlayer(1003, { login: 'player1' })
+			dao.updatePlayer(1003, { login: 'player1' }, 1)
 		).rejects.toMatchObject({ status: 409 });
 	});
 });

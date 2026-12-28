@@ -195,7 +195,7 @@ describe('CsvImporter', () => {
 		const dbClient = {
 			query: jest.fn(async (sql, params) => {
 				queries.push({ sql, params });
-				if (sql.includes('FROM users u')) {
+				if (sql.includes('FROM event_players ep')) {
 					return {
 						rows: [
 							{
@@ -228,11 +228,15 @@ describe('CsvImporter', () => {
 		const setPB = jest.fn(async () => true);
 
 		const res = await upsertImportedPlayers(dbClient, parsed.players, {
+			eventId: 1,
 			setPB,
 		});
 		expect(res.inserted).toBe(1);
 		expect(res.updated).toBe(1);
 		expect(queries.some(q => /DELETE\s+FROM\s+users/i.test(q.sql))).toBe(false);
+		expect(queries.some(q => /INSERT INTO event_players/i.test(q.sql))).toBe(
+			true
+		);
 		expect(setPB).toHaveBeenCalledWith(
 			{ id: 1001 },
 			{ start_level: 18, end_level: 18, score: 1150000 },
@@ -245,6 +249,48 @@ describe('CsvImporter', () => {
 		);
 		expect(queries[0].sql).toBe('BEGIN');
 		expect(queries[queries.length - 1].sql).toBe('COMMIT');
+	});
+
+	it('reuses an existing global user when enrolling a returning player into a new event', async () => {
+		const csv = [
+			HEADER,
+			'4,Alice,Alice Smith,alice_nes,US,NY,25,,,0,roll,1150000,,,,,,,,she/her,nes',
+		].join('\n');
+		const parsed = parseCsvPlayers(csv);
+
+		const queries = [];
+		const dbClient = {
+			query: jest.fn(async (sql, params) => {
+				queries.push({ sql, params });
+				if (sql.includes('FROM event_players ep')) {
+					return { rows: [] };
+				}
+				if (sql.includes('SELECT id, login, full_name FROM users')) {
+					return {
+						rows: [{ id: 1001, login: 'alice_nes', full_name: 'Alice Smith' }],
+					};
+				}
+				if (sql.includes('SELECT id, login FROM users')) {
+					return { rows: [{ id: 1001, login: 'alice_nes' }] };
+				}
+				return { rows: [], rowCount: 1 };
+			}),
+		};
+
+		const res = await upsertImportedPlayers(dbClient, parsed.players, {
+			eventId: 2,
+			setPB: jest.fn(async () => true),
+		});
+
+		expect(res.inserted).toBe(0);
+		expect(res.updated).toBe(1);
+		expect(queries.some(q => q.sql.startsWith('INSERT INTO users'))).toBe(
+			false
+		);
+		const enroll = queries.find(q =>
+			q.sql.includes('INSERT INTO event_players')
+		);
+		expect(enroll.params.slice(0, 3)).toEqual([2, 1001, 4]);
 	});
 
 	it('truncates overlong VARCHAR fields during CSV parse', () => {
@@ -277,14 +323,14 @@ describe('CsvImporter', () => {
 		let insertedLogin = null;
 		const dbClient = {
 			query: jest.fn(async (sql, params) => {
-				if (sql.includes('FROM users u')) {
+				if (sql.includes('FROM event_players ep')) {
 					return { rows: [] };
 				}
 				if (sql.includes('SELECT id, login FROM users')) {
 					return { rows: [{ id: 1, login: 'player1' }] };
 				}
 				if (sql.startsWith('INSERT INTO users')) {
-					insertedLogin = params[1];
+					insertedLogin = params[0];
 					return { rows: [{ id: 1005 }] };
 				}
 				return { rows: [], rowCount: 1 };
@@ -292,6 +338,7 @@ describe('CsvImporter', () => {
 		};
 
 		const res = await upsertImportedPlayers(dbClient, parsed.players, {
+			eventId: 1,
 			setPB: jest.fn(async () => true),
 		});
 
@@ -315,7 +362,7 @@ describe('CsvImporter', () => {
 					txCommands.push(sql);
 					return { rows: [] };
 				}
-				if (sql.includes('FROM users u')) return { rows: [] };
+				if (sql.includes('FROM event_players ep')) return { rows: [] };
 				if (sql.includes('SELECT id, login FROM users')) return { rows: [] };
 				if (sql.startsWith('INSERT INTO users')) {
 					throw new Error('simulated DB failure');
@@ -326,6 +373,7 @@ describe('CsvImporter', () => {
 
 		await expect(
 			upsertImportedPlayers(dbClient, parsed.players, {
+				eventId: 1,
 				setPB: jest.fn(async () => true),
 			})
 		).rejects.toThrow('simulated DB failure');

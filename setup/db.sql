@@ -28,14 +28,37 @@ CREATE TABLE users (
 	elo_rank INTEGER NOT NULL DEFAULT 0,
 	elo_rating DOUBLE PRECISION NOT NULL DEFAULT 0,
 
-	external_id VARCHAR ( 128 ),
-	seed INTEGER,
-
 	created_at timestamptz NOT NULL DEFAULT NOW(),
 	last_login_at timestamptz NOT NULL DEFAULT NOW()
 );
 
-CREATE UNIQUE INDEX idx_users_external_id ON users (external_id) WHERE external_id IS NOT NULL;
+CREATE TABLE events (
+	id BIGSERIAL PRIMARY KEY,
+	slug VARCHAR ( 128 ) UNIQUE NOT NULL,
+	name VARCHAR ( 255 ) NOT NULL,
+	status VARCHAR ( 16 ) NOT NULL DEFAULT 'draft'
+		CHECK (status IN ('draft', 'active', 'paused', 'completed')),
+	config JSONB NOT NULL DEFAULT '{}'::jsonb,
+	created_at timestamptz NOT NULL DEFAULT NOW(),
+	updated_at timestamptz NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX idx_events_single_active ON events ((true)) WHERE status = 'active';
+
+CREATE TABLE event_players (
+	event_id BIGINT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+	user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	seed INTEGER,
+	external_id VARCHAR ( 128 ),
+	created_at timestamptz NOT NULL DEFAULT NOW(),
+	updated_at timestamptz NOT NULL DEFAULT NOW(),
+	PRIMARY KEY (event_id, user_id)
+);
+
+CREATE UNIQUE INDEX idx_event_players_external_id
+	ON event_players (event_id, external_id)
+	WHERE external_id IS NOT NULL;
+CREATE INDEX idx_event_players_user_id ON event_players (user_id);
 
 ALTER SEQUENCE users_id_seq RESTART WITH 1000;
 

@@ -26,6 +26,12 @@ router.get('/terms', (req, res) => {
 	res.render('terms');
 });
 
+let assignableUsersResolver = null;
+
+export function setAssignableUsersResolver(fn) {
+	assignableUsersResolver = typeof fn === 'function' ? fn : null;
+}
+
 router.get(
 	'/room/admin',
 	middlewares.assertSession,
@@ -37,7 +43,9 @@ router.get(
 		if (isPublic) {
 			data.users = null;
 		} else {
-			data.users = await UserDAO.getAssignableUsers();
+			data.users = assignableUsersResolver
+				? await assignableUsersResolver()
+				: await UserDAO.getAssignableUsers();
 
 			// Drop seed prefix (if any) - seed does not matter in admin view
 			// Being able to search players by name is much more important!

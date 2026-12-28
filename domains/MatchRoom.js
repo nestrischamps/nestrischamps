@@ -60,9 +60,9 @@ function getBasePlayerData() {
 	};
 }
 
-function formatBroadcastDisplayName(user) {
+function formatBroadcastDisplayName(user, seedOverride = null) {
 	const rawName = user?.display_name || '';
-	const seed = Number.parseInt(user?.seed, 10);
+	const seed = Number.parseInt(seedOverride ?? user?.seed, 10);
 	if (Number.isInteger(seed) && seed > 0) {
 		const cleanName = rawName.replace(/^\d+\.\s+/, '');
 		return `${seed}. ${cleanName}`;
@@ -71,6 +71,12 @@ function formatBroadcastDisplayName(user) {
 }
 
 class MatchRoom extends Room {
+	static _seedResolver = null;
+
+	static setSeedResolver(fn) {
+		MatchRoom._seedResolver = typeof fn === 'function' ? fn : null;
+	}
+
 	constructor(owner, roomid) {
 		super(owner);
 
@@ -906,7 +912,10 @@ class MatchRoom extends Room {
 		const currentIdx = this.state.players.indexOf(targetSlot);
 		if (currentIdx === -1) return;
 
-		const broadcastName = formatBroadcastDisplayName(user_data);
+		const resolvedSeed = MatchRoom._seedResolver
+			? MatchRoom._seedResolver(user_id)
+			: null;
+		const broadcastName = formatBroadcastDisplayName(user_data, resolvedSeed);
 
 		Object.assign(targetSlot, {
 			login: user_data.login,

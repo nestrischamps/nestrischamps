@@ -7,6 +7,7 @@ import {
 	parseCsvPlayers,
 	upsertImportedPlayers,
 } from '../events/CsvImporter.js';
+import { RosterDAO } from '../events/RosterDAO.js';
 
 let lastHash = null;
 
@@ -37,8 +38,11 @@ const _importUsers = async (
 		);
 	}
 
-	// Non-destructive upsert by stable external_id/login; never deletes existing users or scores.
+	// Ensure an active/default event exists and non-destructively upsert into users + event_players.
+	const rosterDAO = new RosterDAO(dbClient);
+	const defaultEvent = await rosterDAO.ensureDefaultEvent(dbClient);
 	const result = await upsertImportedPlayers(dbClient, parsed.players, {
+		eventId: defaultEvent.id,
 		allowBlankOverwrite,
 	});
 

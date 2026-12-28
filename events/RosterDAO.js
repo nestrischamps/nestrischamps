@@ -20,6 +20,9 @@ export const VALID_CONTROLLERS = [
 	'other',
 ];
 
+const DEFAULT_EVENT_SLUG = 'default';
+const DEFAULT_EVENT_NAME = 'Default Event';
+
 function slugify(value) {
 	return String(value || '')
 		.trim()
@@ -41,6 +44,8 @@ function generatePlaceholderLogin(seedText = '') {
 function formatPlayerRow(row) {
 	return {
 		...row,
+		external_id: row.external_id ?? null,
+		seed: row.seed ?? null,
 		display_name: row.display_name?.replace(/^\d+\.\s+/, '') || '',
 		dob: row.dob ? new Date(row.dob).toISOString().slice(0, 10) : '',
 		pb18: row.pb18 ? Number(row.pb18) : null,
@@ -54,28 +59,88 @@ export class RosterDAO {
 		this.pool = pool;
 	}
 
-	async listPlayers(search = '') {
+	async ensureDefaultEvent(dbClient = this.pool) {
+		const activeRes = await dbClient.query(
+			`SELECT id, slug, name, status, config, created_at, updated_at
+			FROM events
+			WHERE status = 'active'
+			LIMIT 1`
+		);
+		if (activeRes.rows[0]) {
+			return activeRes.rows[0];
+		}
+
+		const anyRes = await dbClient.query(
+			`SELECT id, slug, name, status, config, created_at, updated_at
+			FROM events
+			ORDER BY created_at ASC
+			LIMIT 1`
+		);
+		if (anyRes.rows[0]) {
+			return anyRes.rows[0];
+		}
+
+		const inserted = await dbClient.query(
+			`INSERT INTO events (slug, name, status, config, created_at, updated_at)
+			VALUES ($1, $2, 'active', '{}'::jsonb, NOW(), NOW())
+			ON CONFLICT (slug) DO NOTHING
+			RETURNING id, slug, name, status, config, created_at, updated_at`,
+			[DEFAULT_EVENT_SLUG, DEFAULT_EVENT_NAME]
+		);
+		if (inserted.rows[0]) {
+			return inserted.rows[0];
+		}
+
+		const retry = await dbClient.query(
+			`SELECT id, slug, name, status, config, created_at, updated_at
+			FROM events
+			WHERE slug = $1
+			LIMIT 1`,
+			[DEFAULT_EVENT_SLUG]
+		);
+		return retry.rows[0];
+	}
+
+	async _resolveEventId(eventId, dbClient = this.pool) {
+		if (eventId !== null && eventId !== undefined && eventId !== '') {
+			return parsePositiveInt(eventId, 'event id');
+		}
+		const ev = await this.ensureDefaultEvent(dbClient);
+		return parsePositiveInt(ev.id, 'event id');
+	}
+
+	async listPlayers(search = '', eventId = null) {
+		let resolvedEventId;
+		if (eventId !== null && eventId !== undefined && eventId !== '') {
+			resolvedEventId = parsePositiveInt(eventId, 'event id');
+		} else {
+			const ev = await this.ensureDefaultEvent();
+			if (!ev) return [];
+			resolvedEventId = parsePositiveInt(ev.id, 'event id');
+		}
+
 		const q = String(search || '').trim();
-		const params = [];
-		let where = 'u.id > 32';
+		const params = [resolvedEventId];
+		let where = 'ep.event_id = $1 AND u.id > 32';
 		if (q) {
 			params.push(`%${q}%`);
-			where += ` AND (u.display_name ILIKE $1 OR u.full_name ILIKE $1 OR u.login ILIKE $1 OR u.country_code ILIKE $1)`;
+			where += ` AND (u.display_name ILIKE $2 OR u.full_name ILIKE $2 OR u.login ILIKE $2 OR u.country_code ILIKE $2)`;
 		}
 
 		const res = await this.pool.query(
 			`SELECT
-				u.id, u.external_id, u.login, u.seed, u.display_name, u.full_name,
+				u.id, ep.external_id, u.login, ep.seed, u.display_name, u.full_name,
 				u.pronouns, u.profile_image_url, u.dob, u.country_code, u.city,
 				u.description, u.interests, u.style, u.controller,
 				u.rival, u.rival_reason, u.elo_rank, u.elo_rating,
 				MAX(CASE WHEN s.start_level = 18 THEN s.score END) AS pb18,
 				MAX(CASE WHEN s.start_level = 19 THEN s.score END) AS pb19,
 				MAX(CASE WHEN s.start_level = 29 THEN s.score END) AS pb29
-			FROM users u
+			FROM event_players ep
+			JOIN users u ON u.id = ep.user_id
 			LEFT JOIN scores s ON s.player_id = u.id AND s.start_level IN (18, 19, 29)
 			WHERE ${where}
-			GROUP BY u.id
+			GROUP BY u.id, ep.external_id, ep.seed
 			ORDER BY LOWER(COALESCE(NULLIF(u.display_name, ''), u.login)) ASC`,
 			params
 		);
@@ -83,11 +148,19 @@ export class RosterDAO {
 		return res.rows.map(formatPlayerRow);
 	}
 
-	async getPlayerById(id) {
+	async getPlayerById(id, eventId = null) {
 		const playerId = parsePositiveInt(id, 'player id');
+		let resolvedEventId;
+		if (eventId !== null && eventId !== undefined && eventId !== '') {
+			resolvedEventId = parsePositiveInt(eventId, 'event id');
+		} else {
+			const ev = await this.ensureDefaultEvent();
+			resolvedEventId = ev ? parsePositiveInt(ev.id, 'event id') : null;
+		}
+
 		const res = await this.pool.query(
 			`SELECT
-				u.id, u.external_id, u.login, u.seed, u.display_name, u.full_name,
+				u.id, ep.external_id, u.login, ep.seed, u.display_name, u.full_name,
 				u.pronouns, u.profile_image_url, u.dob, u.country_code, u.city,
 				u.description, u.interests, u.style, u.controller,
 				u.rival, u.rival_reason, u.elo_rank, u.elo_rating,
@@ -95,10 +168,11 @@ export class RosterDAO {
 				MAX(CASE WHEN s.start_level = 19 THEN s.score END) AS pb19,
 				MAX(CASE WHEN s.start_level = 29 THEN s.score END) AS pb29
 			FROM users u
+			LEFT JOIN event_players ep ON ep.user_id = u.id AND ep.event_id = $2
 			LEFT JOIN scores s ON s.player_id = u.id AND s.start_level IN (18, 19, 29)
 			WHERE u.id = $1
-			GROUP BY u.id`,
-			[playerId]
+			GROUP BY u.id, ep.external_id, ep.seed`,
+			[playerId, resolvedEventId]
 		);
 		const row = res.rows[0];
 		return row ? formatPlayerRow(row) : null;
@@ -130,7 +204,7 @@ export class RosterDAO {
 		}
 	}
 
-	async createPlayer(data = {}) {
+	async createPlayer(data = {}, eventId = null) {
 		const displayName = truncateUserField('display_name', data.display_name);
 		if (!displayName) {
 			throw new HttpError(400, 'Display name is required');
@@ -156,19 +230,27 @@ export class RosterDAO {
 			}
 		}
 
-		let res;
+		const client =
+			typeof this.pool.connect === 'function'
+				? await this.pool.connect()
+				: this.pool;
+		const manageClient = client !== this.pool;
+		let resolvedEventId;
+		let userId;
+
 		try {
-			res = await this.pool.query(
+			await client.query('BEGIN');
+			resolvedEventId = await this._resolveEventId(eventId, client);
+
+			const res = await client.query(
 				`INSERT INTO users
-				(external_id, login, secret, seed, display_name, full_name, pronouns, profile_image_url, dob, country_code, city, description, interests, style, controller, rival, rival_reason, elo_rank, elo_rating, created_at, last_login_at)
+				(login, secret, display_name, full_name, pronouns, profile_image_url, dob, country_code, city, description, interests, style, controller, rival, rival_reason, elo_rank, elo_rating, created_at, last_login_at)
 				VALUES
-				($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, NOW(), NOW())
+				($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW(), NOW())
 				RETURNING id`,
 				[
-					externalId,
 					login,
 					ulid(),
-					seed,
 					displayName,
 					truncateUserField('full_name', data.full_name),
 					truncateUserField('pronouns', data.pronouns),
@@ -191,27 +273,43 @@ export class RosterDAO {
 					eloRating,
 				]
 			);
+
+			userId = res.rows[0].id;
+
+			await client.query(
+				`INSERT INTO event_players (event_id, user_id, seed, external_id, created_at, updated_at)
+				VALUES ($1, $2, $3, $4, NOW(), NOW())`,
+				[resolvedEventId, userId, seed, externalId]
+			);
+
+			for (const [level, score] of Object.entries(pbs)) {
+				await ScoreDAO.setPB(
+					{ id: userId },
+					{ start_level: Number(level), end_level: Number(level), score },
+					client
+				);
+			}
+
+			await client.query('COMMIT');
 		} catch (err) {
+			await client.query('ROLLBACK');
 			if (err?.code === '23505') {
 				throw new HttpError(409, 'Login is already taken', { cause: err });
 			}
 			throw err;
+		} finally {
+			if (manageClient && typeof client.release === 'function') {
+				client.release();
+			}
 		}
 
-		const id = res.rows[0].id;
-		for (const [level, score] of Object.entries(pbs)) {
-			await ScoreDAO.setPB(
-				{ id },
-				{ start_level: Number(level), end_level: Number(level), score }
-			);
-		}
-
-		return this.getPlayerById(id);
+		return this.getPlayerById(userId, resolvedEventId);
 	}
 
-	async updatePlayer(id, patch = {}) {
+	async updatePlayer(id, patch = {}, eventId = null) {
 		const playerId = parsePositiveInt(id, 'player id');
-		const existing = await this.getPlayerById(playerId);
+		const resolvedEventId = await this._resolveEventId(eventId);
+		const existing = await this.getPlayerById(playerId, resolvedEventId);
 		if (!existing) return null;
 
 		let nextLogin;
@@ -299,7 +397,6 @@ export class RosterDAO {
 				patch.rival_reason !== undefined
 					? truncateUserField('rival_reason', patch.rival_reason)
 					: undefined,
-			seed: nextSeed,
 			elo_rank: nextEloRank === null ? 0 : nextEloRank,
 			elo_rating: nextEloRating === null ? 0 : nextEloRating,
 		};
@@ -326,6 +423,16 @@ export class RosterDAO {
 			throw err;
 		}
 
+		if (nextSeed !== undefined) {
+			await this.pool.query(
+				`INSERT INTO event_players (event_id, user_id, seed, created_at, updated_at)
+				VALUES ($1, $2, $3, NOW(), NOW())
+				ON CONFLICT (event_id, user_id)
+				DO UPDATE SET seed = EXCLUDED.seed, updated_at = NOW()`,
+				[resolvedEventId, playerId, nextSeed]
+			);
+		}
+
 		for (const [levelStr, pb] of Object.entries(pbUpdates)) {
 			const level = Number(levelStr);
 			if (pb === null || pb === 0) {
@@ -342,21 +449,26 @@ export class RosterDAO {
 			UserDAO.syncCachedUser(updatedRow, existing.login);
 		}
 
-		return this.getPlayerById(playerId);
+		return this.getPlayerById(playerId, resolvedEventId);
 	}
 
-	async applySeeds(seedAssignments = []) {
+	async applySeeds(seedAssignments = [], eventId = null) {
 		const client = await this.pool.connect();
 		const updatedIds = [];
 		try {
 			await client.query('BEGIN');
+			const resolvedEventId = await this._resolveEventId(eventId, client);
 			for (const { player_id, seed } of seedAssignments) {
 				if (!player_id) continue;
 				const parsedId = parsePositiveInt(player_id, 'player_id');
+				if (parsedId <= 32) continue;
 				const parsedSeed = parseOptionalInt(seed, 'seed', { min: 1 }) ?? null;
 				const res = await client.query(
-					`UPDATE users SET seed = $2 WHERE id = $1 AND id > 32`,
-					[parsedId, parsedSeed]
+					`INSERT INTO event_players (event_id, user_id, seed, created_at, updated_at)
+					VALUES ($1, $2, $3, NOW(), NOW())
+					ON CONFLICT (event_id, user_id)
+					DO UPDATE SET seed = EXCLUDED.seed, updated_at = NOW()`,
+					[resolvedEventId, parsedId, parsedSeed]
 				);
 				if (res.rowCount > 0) {
 					updatedIds.push(parsedId);
