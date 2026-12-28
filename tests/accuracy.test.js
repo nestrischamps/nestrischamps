@@ -42,12 +42,12 @@ describe('accuracy scoring', () => {
 		expect(getMoveGrade(0)).toBe(4);
 		expect(getMoveGrade(0.02)).toBe(4);
 		expect(getMoveGrade(0.021)).toBe(3);
-		expect(getMoveGrade(0.1)).toBe(3);
-		expect(getMoveGrade(0.101)).toBe(2);
-		expect(getMoveGrade(0.3)).toBe(2);
-		expect(getMoveGrade(0.301)).toBe(1);
-		expect(getMoveGrade(0.75)).toBe(1);
-		expect(getMoveGrade(0.751)).toBe(0);
+		expect(getMoveGrade(0.08)).toBe(3);
+		expect(getMoveGrade(0.081)).toBe(2);
+		expect(getMoveGrade(0.2)).toBe(2);
+		expect(getMoveGrade(0.201)).toBe(1);
+		expect(getMoveGrade(0.5)).toBe(1);
+		expect(getMoveGrade(0.501)).toBe(0);
 	});
 
 	it('caps penalized Teq loss to [0, ACCURACY_LOSS_CAP]', () => {
@@ -62,8 +62,14 @@ describe('accuracy scoring', () => {
 	it('maps mean Teq loss to accuracy in (0, 1]', () => {
 		expect(getAccuracyFromMeanLoss(-1)).toBe(1);
 		expect(getAccuracyFromMeanLoss(0)).toBe(1);
-		expect(getAccuracyFromMeanLoss(0.1)).toBeCloseTo(Math.exp(-0.1 / 0.5), 6);
-		expect(getAccuracyFromMeanLoss(0.5)).toBeCloseTo(Math.exp(-1), 6);
+		expect(getAccuracyFromMeanLoss(0.1)).toBeCloseTo(
+			Math.exp(-0.1 / ACCURACY_DECAY_SCALE),
+			6
+		);
+		expect(getAccuracyFromMeanLoss(0.5)).toBeCloseTo(
+			Math.exp(-0.5 / ACCURACY_DECAY_SCALE),
+			6
+		);
 		expect(getAccuracyFromMeanLoss(NaN)).toBeNull();
 	});
 
@@ -84,7 +90,7 @@ describe('accuracy scoring', () => {
 		expect(getMoveAccuracy(NaN)).toBeNull();
 	});
 
-	it('evaluates leafValue_1 Teq ratings using min(lossNoAdj, lossAfterAdj) and exposes (S, A) drops', () => {
+	it('uses afterAdjustmentLoss when present and falls back to noAdjustmentLoss for NNB', () => {
 		const nbBetter = evaluateMoveRating({
 			playerMoveNoAdjustment: 33.4,
 			bestMoveNoAdjustment: 33.9,
@@ -108,10 +114,13 @@ describe('accuracy scoring', () => {
 		expect(nbBetter.survivalDrop).toBeCloseTo(0.006, 6);
 		expect(nbBetter.advantageDrop).toBeCloseTo(0.1, 6);
 		expect(nbBetter.grade).toBe(2);
-		expect(nbBetter.score).toBeCloseTo(Math.exp(-0.15 / 0.5), 6);
+		expect(nbBetter.score).toBeCloseTo(
+			Math.exp(-0.15 / ACCURACY_DECAY_SCALE),
+			6
+		);
 
-		// When NNB loss is smaller than NB loss, pick NNB loss and NNB (S, A)
-		const nnbBetter = evaluateMoveRating({
+		// When AfterAdjustment exists, a smaller NoAdjustment loss must not mask a missed next box
+		const missedNextBox = evaluateMoveRating({
 			playerMoveNoAdjustment: 33.89,
 			bestMoveNoAdjustment: 33.9,
 			playerSurvivalNoAdjustment: 0.995,
@@ -126,11 +135,13 @@ describe('accuracy scoring', () => {
 			bestAdvantageAfterAdjustment: 0.35,
 		});
 
-		expect(nnbBetter.usedAdjustment).toBe(false);
-		expect(nnbBetter.evalLoss).toBeCloseTo(0.01, 6);
-		expect(nnbBetter.grade).toBe(4);
-		expect(nnbBetter.survivalDrop).toBeCloseTo(0.001, 6);
-		expect(nnbBetter.advantageDrop).toBeCloseTo(0.01, 6);
+		expect(missedNextBox.usedAdjustment).toBe(true);
+		expect(missedNextBox.evalLoss).toBeCloseTo(0.45, 6);
+		expect(missedNextBox.noAdjustmentLoss).toBeCloseTo(0.01, 6);
+		expect(missedNextBox.afterAdjustmentLoss).toBeCloseTo(0.45, 6);
+		expect(missedNextBox.grade).toBe(1);
+		expect(missedNextBox.survivalDrop).toBeCloseTo(0.016, 6);
+		expect(missedNextBox.advantageDrop).toBeCloseTo(0.35, 6);
 
 		// Pure NNB rating (no AfterAdjustment keys)
 		const nnbOnly = evaluateMoveRating({

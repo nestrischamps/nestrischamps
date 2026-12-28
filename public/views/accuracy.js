@@ -1,7 +1,7 @@
 // Teq mode (leafValue_1: STANDARD and DIG regimes)
 export const ACCURACY_LOSS_CAP = 1.5;
-export const ACCURACY_DECAY_SCALE = 0.5;
-export const MOVE_GRADE_THRESHOLDS = [0.02, 0.1, 0.3, 0.75];
+export const ACCURACY_DECAY_SCALE = 0.35;
+export const MOVE_GRADE_THRESHOLDS = [0.02, 0.08, 0.2, 0.5];
 
 export function isLeafTeqRating(ratings) {
 	return (
@@ -70,10 +70,9 @@ export function evaluateMoveRating(ratings) {
 			)
 		: null;
 
-	// Use the lower of NNB and NB loss so players are not penalized for committing
-	// to the optimal NNB placement before reacting to the next box.
-	const usedAdjustment =
-		hasAfterAdj && (!hasNoAdj || afterAdjustmentLoss <= noAdjustmentLoss);
+	// Judge against AfterAdjustment whenever a next box is present so missed
+	// next-box reads are not masked by a lower NoAdjustment loss.
+	const usedAdjustment = hasAfterAdj;
 
 	const evalLoss = usedAdjustment ? afterAdjustmentLoss : noAdjustmentLoss;
 	const bestValue = usedAdjustment
