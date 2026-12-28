@@ -1589,11 +1589,9 @@
 							></canvas>
 							<div class="y-axis" id="eval_axis">
 								<span class="tick" style="top: 6px">0</span>
-								<span class="tick" style="top: 18px">-0.25</span>
-								<span class="tick" style="top: 30px">-0.50</span>
-								<span class="tick" style="top: 42px">-0.75</span>
-								<span class="tick" style="top: 54px">-1.00</span>
-								<span class="tick" style="top: 66px">-1.25</span>
+								<span class="tick" style="top: 23px">-0.08</span>
+								<span class="tick" style="top: 32px">-0.20</span>
+								<span class="tick" style="top: 48px">-0.50</span>
 								<span class="tick" style="top: 78px">-1.50</span>
 							</div>
 						</div>
@@ -1898,6 +1896,7 @@
 			} from '/views/constants.js';
 			import {
 				ACCURACY_LOSS_CAP,
+				MOVE_GRADE_THRESHOLDS,
 				getAccuracyFromMeanLoss,
 			} from '/views/accuracy.js';
 
@@ -1944,6 +1943,11 @@
 			const PCT_CANVAS_H_WITH_DAS = 108;
 			const PCT_CANVAS_H_NO_DAS = 150;
 			const PCT_AXIS_LEVELS = [1, 0.75, 0.5, 0.25, 0];
+			const EVAL_AXIS_TICKS = [
+				0,
+				...MOVE_GRADE_THRESHOLDS.slice(1),
+				ACCURACY_LOSS_CAP,
+			];
 
 			// DOM refs
 			const streamBg = document.getElementById('stream_bg');
@@ -1957,6 +1961,7 @@
 			}
 			const trtAxisEl = document.getElementById('trt_axis');
 			const effAxisEl = document.getElementById('eff_axis');
+			const evalAxisEl = document.getElementById('eval_axis');
 			const accAxisEl = document.getElementById('acc_axis');
 			const trtValueEl = document.getElementById('trt_value');
 			const effValueEl = document.getElementById('eff_value');
@@ -2179,6 +2184,24 @@
 					if (!ticks[idx]) return;
 					ticks[idx].style.top = `${Math.round(padY + (1 - level) * plotH)}px`;
 				});
+			}
+
+			function yForEvalLoss(loss) {
+				const evalPlotH = evalCtx.canvas.height - EVAL_PAD_Y * 2;
+				const clamped = Math.max(0, Math.min(ACCURACY_LOSS_CAP, loss));
+				return EVAL_PAD_Y + Math.sqrt(clamped / ACCURACY_LOSS_CAP) * evalPlotH;
+			}
+
+			function updateEvalAxisTicks() {
+				evalAxisEl.replaceChildren(
+					...EVAL_AXIS_TICKS.map(tick => {
+						const span = document.createElement('span');
+						span.className = 'tick';
+						span.style.top = `${Math.round(yForEvalLoss(tick))}px`;
+						span.textContent = tick === 0 ? '0' : `-${tick.toFixed(2)}`;
+						return span;
+					})
+				);
 			}
 
 			function frameHasDasData(frame) {
@@ -2939,17 +2962,12 @@
 
 				// Render StackRabbit Eval Loss canvas
 				clearCanvas(evalCtx);
-				const evalPlotH = evalCtx.canvas.height - EVAL_PAD_Y * 2;
-				const yForLoss = loss =>
-					EVAL_PAD_Y +
-					(Math.max(0, Math.min(ACCURACY_LOSS_CAP, loss)) / ACCURACY_LOSS_CAP) *
-						evalPlotH;
 
 				drawVerticalGuides(evalCtx, pieces.length, drawStart, PIECE_PITCH, 28);
-				[0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5].forEach(tick => {
+				EVAL_AXIS_TICKS.forEach(tick => {
 					drawDashedHLine(
 						evalCtx,
-						yForLoss(tick),
+						yForEvalLoss(tick),
 						tick === 0 || tick === ACCURACY_LOSS_CAP ? '#2b3447' : '#181f2d'
 					);
 				});
@@ -2966,7 +2984,7 @@
 					for (let i = 0; i < visibleEvalCircles.length; i++) {
 						const pt = visibleEvalCircles[i];
 						const x = pieceXCenter(pt.slot);
-						const y = yForLoss(pt.loss);
+						const y = yForEvalLoss(pt.loss);
 						evalCtx.fillStyle = GRADE_COLORS[pt.grade];
 						evalCtx.beginPath();
 						evalCtx.arc(x, y, 2.5, 0, Math.PI * 2);
@@ -2977,7 +2995,7 @@
 					}
 
 					// Golden-yellow upward triangles at y = 0 (overlapping ridge)
-					const yBest = yForLoss(0);
+					const yBest = yForEvalLoss(0);
 					evalCtx.fillStyle = GRADE_COLORS[4];
 					evalCtx.strokeStyle = '#0a0d14';
 					evalCtx.lineWidth = 0.75;
@@ -2993,7 +3011,7 @@
 					}
 
 					// Hot-magenta downward triangles at y = -1.50 (ACCURACY_LOSS_CAP)
-					const yWorst = yForLoss(ACCURACY_LOSS_CAP);
+					const yWorst = yForEvalLoss(ACCURACY_LOSS_CAP);
 					evalCtx.fillStyle = GRADE_COLORS[0];
 					for (let i = 0; i < capBlunderSlots.length; i++) {
 						const x = pieceXCenter(capBlunderSlots[i]);
@@ -3507,6 +3525,7 @@
 			);
 			pbsCardEl.hidden = isReplayMode;
 
+			updateEvalAxisTicks();
 			applyDasVisibility(dasVisible);
 			resetUI();
 
