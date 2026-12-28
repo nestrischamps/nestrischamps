@@ -1,5 +1,7 @@
 export const INITIAL_STATE = {
 	connected: false,
+	events: [],
+	activeEvent: null,
 	players: [],
 	overflowMap: {}, // playerId -> { issues: string[], deltaPx: number }
 	pin: '',
@@ -19,8 +21,19 @@ export function eventsReducer(state, action) {
 			return {
 				...state,
 				connected: true,
+				events: Array.isArray(p.events) ? p.events : state.events,
+				activeEvent:
+					p.activeEvent !== undefined ? p.activeEvent : state.activeEvent,
 				players: Array.isArray(p.players) ? p.players : state.players,
 				error: '',
+			};
+		}
+		case 'event:updated': {
+			const p = action.payload || {};
+			return {
+				...state,
+				events: Array.isArray(p.events) ? p.events : state.events,
+				activeEvent: p.event?.status === 'active' ? p.event : state.activeEvent,
 			};
 		}
 		case 'players:updated':

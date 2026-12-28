@@ -176,12 +176,19 @@ export function ProfileCardQC({
 
 		const fontsReady = iframe.contentDocument?.fonts?.ready;
 		if (fontsReady) {
-			fontsReady.then(() => {
-				if (loadSeq !== loadedSeqRef.current || loadSeq !== reqSeqRef.current) {
-					return;
-				}
-				measureTimerRef.current = setTimeout(runCheck, 160);
-			});
+			fontsReady
+				.then(() => {
+					if (
+						loadSeq !== loadedSeqRef.current ||
+						loadSeq !== reqSeqRef.current
+					) {
+						return;
+					}
+					measureTimerRef.current = setTimeout(runCheck, 160);
+				})
+				.catch(() => {
+					measureTimerRef.current = setTimeout(runCheck, 200);
+				});
 		} else {
 			measureTimerRef.current = setTimeout(runCheck, 200);
 		}

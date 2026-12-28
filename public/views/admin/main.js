@@ -3405,14 +3405,16 @@ function bootstrapApp() {
 		window.addEventListener('focus', fetchFreshUsers);
 		try {
 			const es = new EventSource('/events/api/roster/stream');
-			es.addEventListener('players:updated', ev => {
+			const onRosterEvent = ev => {
 				try {
 					const data = JSON.parse(ev.data || '{}');
 					if (data?.players) applyFreshUsers(data.players);
 				} catch (_err) {
 					// ignore malformed SSE chunk
 				}
-			});
+			};
+			es.addEventListener('snapshot', onRosterEvent);
+			es.addEventListener('players:updated', onRosterEvent);
 			es.onerror = () => {};
 		} catch (_err) {
 			// ignore when EventSource is unavailable

@@ -8,6 +8,7 @@ import {
 	upsertImportedPlayers,
 } from '../events/CsvImporter.js';
 import { RosterDAO } from '../events/RosterDAO.js';
+import { getLocalEvents } from '../events/index.js';
 
 let lastHash = null;
 
@@ -47,6 +48,22 @@ const _importUsers = async (
 	});
 
 	lastHash = hash;
+
+	const mutatedIds = [
+		...(result.insertedIds || []),
+		...(result.updatedIds || []),
+	];
+	const localEvents = getLocalEvents();
+	if (localEvents?.onExternalImport && mutatedIds.length > 0) {
+		try {
+			await localEvents.onExternalImport(defaultEvent.id, mutatedIds);
+		} catch (syncErr) {
+			console.warn(
+				'Warning: unable to sync caches after local user import:',
+				syncErr.message
+			);
+		}
+	}
 
 	console.log(
 		`DONE - Upserted local users: ${result.inserted} inserted, ${result.updated} updated, ${result.unchanged} unchanged`

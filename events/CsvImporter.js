@@ -47,14 +47,7 @@ export const POSITIONAL_CSV_FIELDS = [
 ];
 
 const HEADER_ALIASES = {
-	external_id: [
-		'externalid',
-		'extid',
-		'registrationid',
-		'regid',
-		'playerid',
-		'id',
-	],
+	external_id: ['externalid', 'extid', 'registrationid', 'regid', 'playerid'],
 	seed: ['seed'],
 	display_name: ['displayname', 'shortname', 'tag', 'handle', 'name'],
 	full_name: ['fullname', 'realname'],
@@ -224,7 +217,10 @@ export function deriveExternalId(csv) {
 function parseOptionalInt(raw) {
 	const trimmed = String(raw ?? '').trim();
 	if (!trimmed) return null;
-	const num = Number(trimmed);
+	const normalized = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(trimmed)
+		? trimmed.replace(/,/g, '')
+		: trimmed;
+	const num = Number(normalized);
 	if (!Number.isFinite(num)) return null;
 	return Math.trunc(num);
 }
@@ -286,8 +282,12 @@ export function parseCsvPlayers(csvText, { columnMap = null } = {}) {
 
 		const rowErrors = [];
 		for (const field of NUMERIC_FIELDS) {
-			if (csv[field] && !/^(0|[1-9]\d*(\.\d+)?(E\+\d+)?)$/i.test(csv[field])) {
-				rowErrors.push(`${field} is not a valid number: [${csv[field]}]`);
+			const val = csv[field];
+			const normalized = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(val)
+				? val.replace(/,/g, '')
+				: val;
+			if (val && !/^(0|[1-9]\d*(\.\d+)?(E\+\d+)?)$/i.test(normalized)) {
+				rowErrors.push(`${field} is not a valid number: [${val}]`);
 			}
 		}
 
@@ -421,7 +421,11 @@ const DIFF_FIELDS = [
 function formatDobValue(val) {
 	if (!val) return '';
 	if (val instanceof Date) {
-		return Number.isNaN(val.getTime()) ? '' : val.toISOString().slice(0, 10);
+		if (Number.isNaN(val.getTime())) return '';
+		const y = String(val.getFullYear()).padStart(4, '0');
+		const m = String(val.getMonth() + 1).padStart(2, '0');
+		const d = String(val.getDate()).padStart(2, '0');
+		return `${y}-${m}-${d}`;
 	}
 	const str = String(val).trim();
 	const m = str.match(/^(\d{4}-\d{2}-\d{2})/);
@@ -454,11 +458,32 @@ function matchExistingUser(row, byExternalId, byLogin, byUniqueFullName) {
 export function diffPlayers(
 	parsedPlayers,
 	existingUsers = [],
-	{ allowBlankOverwrite = false } = {}
+	{ allowBlankOverwrite = false, globalUsers = [] } = {}
 ) {
 	const byExternalId = new Map();
 	const byLogin = new Map();
 	const fullNameCounts = new Map();
+
+	const globalByLogin = new Map();
+	const globalFullCounts = new Map();
+	for (const g of globalUsers) {
+		if (g.login) globalByLogin.set(String(g.login).toLowerCase(), g);
+		const fullKey = String(g.full_name || '')
+			.trim()
+			.toLowerCase();
+		if (fullKey) {
+			globalFullCounts.set(fullKey, (globalFullCounts.get(fullKey) || 0) + 1);
+		}
+	}
+	const globalByUniqueFullName = new Map();
+	for (const g of globalUsers) {
+		const fullKey = String(g.full_name || '')
+			.trim()
+			.toLowerCase();
+		if (fullKey && globalFullCounts.get(fullKey) === 1) {
+			globalByUniqueFullName.set(fullKey, g);
+		}
+	}
 
 	for (const user of existingUsers) {
 		if (user.external_id) {
@@ -517,6 +542,25 @@ export function diffPlayers(
 				external_id: row.external_id,
 				ntc: row.ntc,
 				warnings: row.errors,
+				...(() => {
+					const loginKey = row.ntc.login?.toLowerCase();
+					const fullKey = String(row.ntc.full_name || '')
+						.trim()
+						.toLowerCase();
+					const reused =
+						(loginKey && globalByLogin.get(loginKey)) ||
+						(fullKey && globalByUniqueFullName.get(fullKey)) ||
+						null;
+					return reused
+						? {
+								reuses_user_id: reused.id,
+								warnings: [
+									...(row.errors || []),
+									`Reuses existing user #${reused.id} (${reused.login}) and updates non-blank profile fields`,
+								],
+							}
+						: {};
+				})(),
 			});
 			continue;
 		}
@@ -672,6 +716,13 @@ export async function upsertImportedPlayers(
 		});
 		const insertedIds = [];
 		const updatedIds = [];
+		const matchedUserIds = new Set();
+		const usedExternalIds = new Map();
+		for (const row of existingRes.rows || []) {
+			if (row.external_id) {
+				usedExternalIds.set(String(row.external_id), String(row.id));
+			}
+		}
 
 		for (const item of diff.added) {
 			const ntc = item.ntc;
@@ -688,9 +739,19 @@ export async function upsertImportedPlayers(
 					return fullKey ? globalByUniqueFullName.get(fullKey) : null;
 				})();
 
+			if (matchedGlobal && matchedUserIds.has(String(matchedGlobal.id))) {
+				diff.errors.push({
+					row: item.row,
+					display_name: ntc.display_name,
+					err: `duplicate returning player matched user #${matchedGlobal.id}; skipped`,
+				});
+				continue;
+			}
+
 			let userId;
 			if (matchedGlobal) {
 				userId = matchedGlobal.id;
+				matchedUserIds.add(String(userId));
 				const setClauses = ['last_login_at = NOW()'];
 				const values = [userId];
 				const profileFields = [
@@ -770,6 +831,21 @@ export async function upsertImportedPlayers(
 				loginById.set(String(userId), login.toLowerCase());
 			}
 
+			const extOwner = safeExternalId
+				? usedExternalIds.get(safeExternalId)
+				: null;
+			const extForInsert =
+				safeExternalId && (!extOwner || extOwner === String(userId))
+					? safeExternalId
+					: null;
+			if (safeExternalId && extOwner && extOwner !== String(userId)) {
+				diff.errors.push({
+					row: item.row,
+					display_name: ntc.display_name,
+					err: `external_id "${safeExternalId}" already used by user #${extOwner}; enrolled without external_id`,
+				});
+			}
+
 			await dbClient.query(
 				`INSERT INTO event_players (event_id, user_id, seed, external_id, created_at, updated_at)
 				VALUES ($1, $2, $3, $4, NOW(), NOW())
@@ -778,8 +854,11 @@ export async function upsertImportedPlayers(
 					seed = COALESCE(EXCLUDED.seed, event_players.seed),
 					external_id = COALESCE(EXCLUDED.external_id, event_players.external_id),
 					updated_at = NOW()`,
-				[eventId, userId, ntc.seed ?? null, safeExternalId || null]
+				[eventId, userId, ntc.seed ?? null, extForInsert]
 			);
+			if (extForInsert) {
+				usedExternalIds.set(extForInsert, String(userId));
+			}
 
 			for (const level of [18, 19, 29]) {
 				const pb = ntc[`pb${level}`];
@@ -867,6 +946,20 @@ export async function upsertImportedPlayers(
 				);
 			}
 
+			let eventPlayerChanged = false;
+			const extOwner = safeExternalId
+				? usedExternalIds.get(safeExternalId)
+				: null;
+			const canSetExt =
+				safeExternalId && (!extOwner || extOwner === String(item.id));
+			if (safeExternalId && extOwner && extOwner !== String(item.id)) {
+				diff.errors.push({
+					row: item.row,
+					display_name: ntc.display_name,
+					err: `external_id "${safeExternalId}" already used by user #${extOwner}; kept existing external_id`,
+				});
+			}
+
 			if (changedFields.has('seed')) {
 				await dbClient.query(
 					`INSERT INTO event_players (event_id, user_id, seed, external_id, created_at, updated_at)
@@ -876,9 +969,16 @@ export async function upsertImportedPlayers(
 						seed = EXCLUDED.seed,
 						external_id = CASE WHEN event_players.external_id IS NULL OR (event_players.external_id LIKE 'name:%' AND $4 NOT LIKE 'name:%') THEN $4 ELSE event_players.external_id END,
 						updated_at = NOW()`,
-					[eventId, item.id, ntc.seed ?? null, safeExternalId || null]
+					[
+						eventId,
+						item.id,
+						ntc.seed ?? null,
+						canSetExt ? safeExternalId : null,
+					]
 				);
-			} else if (safeExternalId && !safeExternalId.startsWith('name:')) {
+				if (canSetExt) usedExternalIds.set(safeExternalId, String(item.id));
+				eventPlayerChanged = true;
+			} else if (canSetExt && !safeExternalId.startsWith('name:')) {
 				await dbClient.query(
 					`UPDATE event_players
 					SET external_id = CASE WHEN external_id IS NULL OR external_id LIKE 'name:%' THEN $3 ELSE external_id END,
@@ -886,10 +986,11 @@ export async function upsertImportedPlayers(
 					WHERE event_id = $1 AND user_id = $2`,
 					[eventId, item.id, safeExternalId]
 				);
+				usedExternalIds.set(safeExternalId, String(item.id));
+				eventPlayerChanged = true;
 			}
 
-			updatedIds.push(item.id);
-
+			let pbChanged = false;
 			for (const level of [18, 19, 29]) {
 				const key = `pb${level}`;
 				if (!changedFields.has(key)) continue;
@@ -900,7 +1001,12 @@ export async function upsertImportedPlayers(
 						{ start_level: level, end_level: level, score: pb },
 						dbClient
 					);
+					pbChanged = true;
 				}
+			}
+
+			if (userChanged || eventPlayerChanged || pbChanged) {
+				updatedIds.push(item.id);
 			}
 		}
 

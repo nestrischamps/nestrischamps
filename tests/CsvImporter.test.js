@@ -156,7 +156,7 @@ describe('CsvImporter', () => {
 				seed: 1,
 				display_name: 'ALEX THACH',
 				full_name: 'Alex Thach',
-				dob: new Date('2000-01-01T00:00:00Z'),
+				dob: new Date(2000, 0, 1),
 				country_code: 'US',
 			},
 		];
@@ -378,5 +378,65 @@ describe('CsvImporter', () => {
 			})
 		).rejects.toThrow('simulated DB failure');
 		expect(txCommands).toEqual(['BEGIN', 'ROLLBACK']);
+	});
+
+	it('parses comma-formatted PBs and does not alias exported ID to external_id', () => {
+		const csv = [
+			'ID,Display Name,Twitch,18 PB',
+			'1001,Alice,alice_nes,"1,100,000"',
+		].join('\n');
+		const parsed = parseCsvPlayers(csv);
+		expect(parsed.players[0].external_id).toBe('twitch:alice_nes');
+		expect(parsed.players[0].ntc.pb18).toBe(1100000);
+		expect(parsed.errors).toHaveLength(0);
+	});
+
+	it('flags returning global user reuse in preview diff', () => {
+		const csv = [
+			HEADER,
+			'3,Alice,Alice Smith,alice_nes,US,NY,25,,,0,roll,1100000,,,,,,,,she/her,nes',
+		].join('\n');
+		const parsed = parseCsvPlayers(csv);
+		const diff = diffPlayers(parsed.players, [], {
+			globalUsers: [{ id: 1001, login: 'alice_nes', full_name: 'Alice Smith' }],
+		});
+		expect(diff.added).toHaveLength(1);
+		expect(diff.added[0].reuses_user_id).toBe(1001);
+		expect(diff.added[0].warnings.join(' ')).toContain('Reuses existing user');
+	});
+
+	it('skips duplicate returning players matching the same global user in one batch', async () => {
+		const csv = [
+			HEADER,
+			'1,Alice,Alice Smith,alice_nes,US,NY,25,,,0,roll,1100000,,,,,,,,she/her,nes',
+			'2,Alice2,Alice Smith,other_login,US,NY,25,,,0,roll,1100000,,,,,,,,she/her,nes',
+		].join('\n');
+		const parsed = parseCsvPlayers(csv);
+		const enrollCalls = [];
+		const dbClient = {
+			query: jest.fn(async (sql, params) => {
+				if (sql.includes('FROM event_players ep')) return { rows: [] };
+				if (sql.includes('SELECT id, login, full_name FROM users')) {
+					return {
+						rows: [{ id: 1001, login: 'alice_nes', full_name: 'Alice Smith' }],
+					};
+				}
+				if (sql.includes('SELECT id, login FROM users')) {
+					return { rows: [{ id: 1001, login: 'alice_nes' }] };
+				}
+				if (sql.startsWith('INSERT INTO event_players')) {
+					enrollCalls.push(params);
+				}
+				return { rows: [], rowCount: 1 };
+			}),
+		};
+		const res = await upsertImportedPlayers(dbClient, parsed.players, {
+			eventId: 2,
+			setPB: jest.fn(async () => true),
+		});
+		expect(enrollCalls).toHaveLength(1);
+		expect(res.errors.some(e => e.err.includes('duplicate returning'))).toBe(
+			true
+		);
 	});
 });

@@ -403,7 +403,15 @@ export function CsvImportModal({
 														/>
 													</td>
 													<td>
-														<span class="tag is-success is-light">NEW</span>
+														${
+															r.reuses_user_id
+																? html`<span class="tag is-warning is-light"
+																		>REUSE</span
+																	>`
+																: html`<span class="tag is-success is-light"
+																		>NEW</span
+																	>`
+														}
 													</td>
 													<td>${r.ntc.display_name}</td>
 													<td class="ntc-mono">${r.external_id}</td>

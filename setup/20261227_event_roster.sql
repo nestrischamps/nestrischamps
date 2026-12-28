@@ -54,4 +54,4 @@ VALUES
 (30, 'player30', 'PLAYER30', '', '', 'Player 30', '', NOW(), '', '', ''),
 (31, 'player31', 'PLAYER31', '', '', 'Player 31', '', NOW(), '', '', ''),
 (32, 'player32', 'PLAYER32', '', '', 'Player 32', '', NOW(), '', '', '')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;

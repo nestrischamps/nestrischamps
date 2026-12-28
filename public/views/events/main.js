@@ -5,6 +5,7 @@ import {
 	useState,
 	useEffect,
 	useMemo,
+	useRef,
 } from '/vendor/preact-htm.standalone.mjs';
 import { INITIAL_STATE, eventsReducer, createApiClient } from './store.js';
 import { RosterTab } from './components/RosterTab.js';
@@ -16,6 +17,7 @@ const bootstrap = JSON.parse(
 function App() {
 	const [state, dispatch] = useReducer(eventsReducer, INITIAL_STATE);
 	const [toast, setToast] = useState('');
+	const toastTimerRef = useRef(null);
 
 	const api = useMemo(
 		() =>
@@ -26,8 +28,12 @@ function App() {
 	);
 
 	function notify(msg) {
+		if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
 		setToast(msg);
-		setTimeout(() => setToast(prev => (prev === msg ? '' : prev)), 3200);
+		toastTimerRef.current = setTimeout(() => {
+			toastTimerRef.current = null;
+			setToast('');
+		}, 3200);
 	}
 
 	function reportError(msg) {
@@ -36,7 +42,7 @@ function App() {
 
 	useEffect(() => {
 		const es = new EventSource('/events/api/roster/stream');
-		for (const name of ['snapshot', 'players:updated']) {
+		for (const name of ['snapshot', 'event:updated', 'players:updated']) {
 			es.addEventListener(name, ev => {
 				try {
 					const payload = JSON.parse(ev.data || '{}');
@@ -50,6 +56,30 @@ function App() {
 		es.onerror = () => dispatch({ type: 'connection', connected: false });
 		return () => es.close();
 	}, []);
+
+	async function handleSelectEvent(eventId) {
+		if (!eventId) return;
+		try {
+			await api.post(`/events/api/events/${eventId}/activate`);
+			notify('Switched active event');
+		} catch (err) {
+			reportError(err.message || 'Failed to switch event');
+		}
+	}
+
+	async function handleCreateEvent() {
+		const name = window.prompt('New event name:');
+		if (!name || !name.trim()) return;
+		try {
+			await api.post('/events/api/events', {
+				name: name.trim(),
+				activate: true,
+			});
+			notify(`Created event "${name.trim()}"`);
+		} catch (err) {
+			reportError(err.message || 'Failed to create event');
+		}
+	}
 
 	const overflowCount = Object.values(state.overflowMap).filter(
 		r => r?.issues?.length > 0
@@ -66,6 +96,30 @@ function App() {
 						<span class="has-text-weight-bold is-size-5 has-text-white"
 							>Event Console</span
 						>
+						${
+							state.events.length > 0 &&
+							html`<div class="select is-small">
+								<select
+									aria-label="Active event"
+									value=${state.activeEvent?.id || ''}
+									onChange=${e => handleSelectEvent(e.target.value)}
+								>
+									${state.events.map(
+										ev =>
+											html`<option key=${ev.id} value=${ev.id}>
+												${ev.name}
+											</option>`
+									)}
+								</select>
+							</div>`
+						}
+						<button
+							type="button"
+							class="button is-small is-dark"
+							onClick=${handleCreateEvent}
+						>
+							+ Event
+						</button>
 						<span class="tag is-dark ntc-mono">
 							${state.players.length} Players
 						</span>

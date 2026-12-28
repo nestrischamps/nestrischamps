@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import got from 'got';
 import { countries } from '../modules/countries.js';
@@ -21,7 +22,10 @@ const usNumFormatter = new Intl.NumberFormat('en-US', {
 });
 
 function escapeCsvCell(value) {
-	const str = value === null || value === undefined ? '' : String(value);
+	let str = value === null || value === undefined ? '' : String(value);
+	if (str && /^[=+\-@\t\r]/.test(str) && !/^-?\d+(\.\d+)?$/.test(str)) {
+		str = `'${str}`;
+	}
 	if (/[",\r\n]/.test(str)) {
 		return `"${str.replace(/"/g, '""')}"`;
 	}
@@ -29,7 +33,8 @@ function escapeCsvCell(value) {
 }
 
 const ROSTER_COLUMNS = [
-	{ label: 'ID', key: 'id' },
+	{ label: 'NTC User ID', key: 'id' },
+	{ label: 'External ID', key: 'external_id' },
 	{ label: 'Seed', key: 'seed' },
 	{ label: 'Display Name', key: 'display_name' },
 	{ label: 'Full Name', key: 'full_name' },
@@ -58,11 +63,27 @@ function toDelimited(rows, columns, delimiter) {
 	return [header, ...body].join('\n');
 }
 
+const MAX_CSV_BYTES = 5 * 1024 * 1024;
+
+function isAllowedGoogleRedirect(urlStr) {
+	const parsed = new URL(urlStr);
+	if (parsed.protocol !== 'https:') return false;
+	const host = parsed.hostname.toLowerCase();
+	return host === 'docs.google.com' || host.endsWith('.googleusercontent.com');
+}
+
 export function createPinMiddleware(adminPin = '') {
+	const expectedBuf = adminPin
+		? crypto.createHash('sha256').update(String(adminPin)).digest()
+		: null;
 	return function requirePin(req, res, next) {
-		if (!adminPin) return next();
-		const provided = req.headers['x-event-pin'] || req.query.pin || '';
-		if (provided === adminPin) return next();
+		if (!expectedBuf) return next();
+		const provided = String(req.headers['x-event-pin'] || '');
+		if (!provided) {
+			return res.status(401).json({ error: 'Invalid or missing event PIN' });
+		}
+		const providedBuf = crypto.createHash('sha256').update(provided).digest();
+		if (crypto.timingSafeEqual(providedBuf, expectedBuf)) return next();
 		return res.status(401).json({ error: 'Invalid or missing event PIN' });
 	};
 }
@@ -75,6 +96,8 @@ export function createRosterRouter({
 		return ev?.id ?? null;
 	},
 	onPlayersMutated = async players => players,
+	onActiveEventChanged = async () => {},
+	enableEventRoutes = true,
 	renderEventsOptions = () => ({}),
 	adminPin = process.env.LOCAL_EVENTS_ADMIN_PIN || '',
 	getCsvText = null,
@@ -83,6 +106,11 @@ export function createRosterRouter({
 	const jsonParser = express.json({ limit: '5mb' });
 	const requirePin = createPinMiddleware(adminPin);
 
+	function sanitizeColumnMap(raw) {
+		if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+		return raw;
+	}
+
 	async function resolveCsvText(body = {}) {
 		if (body.csv && String(body.csv).trim()) {
 			return String(body.csv);
@@ -90,7 +118,24 @@ export function createRosterRouter({
 		if (body.url && String(body.url).trim()) {
 			const safeUrl = sanitizeGoogleSheetsCsvUrl(body.url);
 			if (getCsvText) return getCsvText(safeUrl);
-			return got(safeUrl, { timeout: { request: 15000 } }).text();
+			const res = await got(safeUrl, {
+				timeout: { request: 15000 },
+				maxRedirects: 5,
+				hooks: {
+					beforeRedirect: [
+						options => {
+							if (!isAllowedGoogleRedirect(options.url.href)) {
+								throw new HttpError(400, 'Redirected to disallowed host');
+							}
+						},
+					],
+				},
+			});
+			const text = String(res.body || '');
+			if (Buffer.byteLength(text, 'utf8') > MAX_CSV_BYTES) {
+				throw new HttpError(413, 'CSV exceeds 5 MB limit');
+			}
+			return text;
 		}
 		throw new HttpError(400, 'Provide CSV content or a published CSV URL');
 	}
@@ -102,8 +147,16 @@ export function createRosterRouter({
 		return ev?.id ?? null;
 	}
 
-	async function notifyPlayersChanged(mutatedPlayerIds = null, eventId = null) {
-		if (Array.isArray(mutatedPlayerIds) && mutatedPlayerIds.length > 0) {
+	async function notifyPlayersChanged(
+		mutatedPlayerIds = null,
+		eventId = null,
+		{ skipSync = false } = {}
+	) {
+		if (
+			!skipSync &&
+			Array.isArray(mutatedPlayerIds) &&
+			mutatedPlayerIds.length > 0
+		) {
 			await rosterDAO.syncUsersByIds(mutatedPlayerIds);
 		}
 		const activeEventId = eventId ?? (await resolveActiveEventId());
@@ -140,6 +193,12 @@ export function createRosterRouter({
 			const activeEventId = await resolveActiveEventId();
 			if (closed || res.writableEnded || res.destroyed) return;
 			const players = await rosterDAO.listPlayers('', activeEventId);
+			const events =
+				enableEventRoutes && typeof rosterDAO.listEvents === 'function'
+					? await rosterDAO.listEvents()
+					: [];
+			const activeEvent =
+				events.find(e => String(e.id) === String(activeEventId)) || null;
 			if (closed || res.writableEnded || res.destroyed) return;
 
 			res.writeHead(200, {
@@ -150,11 +209,61 @@ export function createRosterRouter({
 			});
 			res.flushHeaders?.();
 
-			if (rosterBus.sendTo(res, 'snapshot', { players })) {
+			if (rosterBus.sendTo(res, 'snapshot', { players, events, activeEvent })) {
 				rosterBus.addClient(res);
 			}
 		})
 	);
+
+	if (enableEventRoutes) {
+		router.get(
+			'/events/api/events',
+			asyncHandler(async (_req, res) => {
+				const events = await rosterDAO.listEvents();
+				const activeEvent =
+					events.find(e => e.status === 'active') || events[0] || null;
+				res.json({ events, activeEventId: activeEvent?.id ?? null });
+			})
+		);
+
+		router.post(
+			'/events/api/events',
+			requirePin,
+			jsonParser,
+			asyncHandler(async (req, res) => {
+				const activate = req.body?.activate !== false;
+				const event = await rosterDAO.createEvent({
+					name: req.body?.name,
+					slug: req.body?.slug,
+					activate,
+				});
+				const events = await rosterDAO.listEvents();
+				if (activate) {
+					await onActiveEventChanged(event);
+					await notifyPlayersChanged(null, event.id, { skipSync: true });
+				}
+				rosterBus.broadcast('event:updated', { event, events });
+				res.status(201).json({ event, events });
+			})
+		);
+
+		router.post(
+			'/events/api/events/:id/activate',
+			requirePin,
+			asyncHandler(async (req, res) => {
+				const event = await rosterDAO.activateEvent(req.params.id);
+				if (!event) {
+					res.status(404).json({ error: 'Event not found' });
+					return;
+				}
+				const events = await rosterDAO.listEvents();
+				await onActiveEventChanged(event);
+				await notifyPlayersChanged(null, event.id, { skipSync: true });
+				rosterBus.broadcast('event:updated', { event, events });
+				res.json({ event, events });
+			})
+		);
+	}
 
 	// ---- Profile Card Live Preview ----
 	router.post(
@@ -244,7 +353,9 @@ export function createRosterRouter({
 				res.status(404).json({ error: 'Player not found' });
 				return;
 			}
-			await notifyPlayersChanged([player.id], activeEventId);
+			await notifyPlayersChanged([player.id], activeEventId, {
+				skipSync: true,
+			});
 			res.json({ player });
 		})
 	);
@@ -256,12 +367,17 @@ export function createRosterRouter({
 		asyncHandler(async (req, res) => {
 			const csvText = await resolveCsvText(req.body);
 			const parsed = parseCsvPlayers(csvText, {
-				columnMap: req.body?.columnMap || null,
+				columnMap: sanitizeColumnMap(req.body?.columnMap),
 			});
 			const activeEventId = await resolveActiveEventId();
 			const existing = await rosterDAO.listPlayers('', activeEventId);
+			const globalUsers =
+				typeof rosterDAO.listGlobalUserMatchKeys === 'function'
+					? await rosterDAO.listGlobalUserMatchKeys()
+					: [];
 			const diff = diffPlayers(parsed.players, existing, {
 				allowBlankOverwrite: Boolean(req.body?.allowBlankOverwrite),
+				globalUsers,
 			});
 			res.json({
 				headers: parsed.headers,
@@ -282,7 +398,7 @@ export function createRosterRouter({
 		asyncHandler(async (req, res) => {
 			const csvText = await resolveCsvText(req.body);
 			const parsed = parseCsvPlayers(csvText, {
-				columnMap: req.body?.columnMap || null,
+				columnMap: sanitizeColumnMap(req.body?.columnMap),
 			});
 			const activeEventId = await resolveActiveEventId();
 			const pool = rosterDAO.pool || dbPool;

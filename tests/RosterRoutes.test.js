@@ -70,7 +70,7 @@ describe('Roster routes, cache sync, and EventBus safety', () => {
 			json: jest.fn(),
 		};
 
-		requirePin({ headers: {}, query: {} }, res, next);
+		requirePin({ headers: {}, query: { pin: '2468' } }, res, next);
 		expect(res.status).toHaveBeenCalledWith(401);
 		expect(next).not.toHaveBeenCalled();
 
@@ -297,6 +297,25 @@ describe('Roster routes, cache sync, and EventBus safety', () => {
 		expect(changed).toBe(true);
 		expect(room.state.players[0].display_name).toBe('4. Alice');
 		expect(room.state.players[0].country_code).toBe('SG');
+
+		// Omitting seed falls back to MatchRoom._seedResolver instead of stripping it
+		room.refreshParticipantSlots({
+			id: 1055,
+			login: 'new_login',
+			display_name: 'Alice',
+			country_code: 'SG',
+		});
+		expect(room.state.players[0].display_name).toBe('3. Alice');
+
+		// Explicit null clears the seed
+		room.refreshParticipantSlots({
+			id: 1055,
+			login: 'new_login',
+			display_name: 'Alice',
+			seed: null,
+			country_code: 'SG',
+		});
+		expect(room.state.players[0].display_name).toBe('Alice');
 
 		MatchRoom.setSeedResolver(null);
 		room.close('test');

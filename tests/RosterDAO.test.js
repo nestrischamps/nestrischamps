@@ -52,18 +52,19 @@ describe('RosterDAO', () => {
 
 		await dao.updatePlayer(
 			1001,
-			{ pb18: '', pb19: null, pb29: 750000, seed: 7 },
+			{ city: 'NYC', pb18: '', pb19: null, pb29: 750000, seed: 7 },
 			1
 		);
 
-		expect(clearSpy).toHaveBeenCalledWith({ id: 1001 }, 18);
-		expect(clearSpy).toHaveBeenCalledWith({ id: 1001 }, 19);
+		expect(clearSpy).toHaveBeenCalledWith({ id: 1001 }, 18, {}, pool);
+		expect(clearSpy).toHaveBeenCalledWith({ id: 1001 }, 19, {}, pool);
 		expect(setSpy).toHaveBeenCalledWith(
 			{ id: 1001 },
-			{ start_level: 29, end_level: 29, score: 750000 }
+			{ start_level: 29, end_level: 29, score: 750000 },
+			pool
 		);
 		expect(pool.query).toHaveBeenCalledWith(
-			expect.stringContaining('INSERT INTO event_players'),
+			expect.stringContaining('UPDATE event_players'),
 			[1, 1001, 7]
 		);
 		expect(syncSpy).toHaveBeenCalledWith(
@@ -125,5 +126,36 @@ describe('RosterDAO', () => {
 		await expect(
 			dao.updatePlayer(1003, { login: 'player1' }, 1)
 		).rejects.toMatchObject({ status: 409 });
+	});
+
+	it('rejects editing station accounts (id <= 32)', async () => {
+		const pool = { query: jest.fn() };
+		const dao = new RosterDAO(pool);
+
+		await expect(
+			dao.updatePlayer(1, { display_name: 'Nope' }, 1)
+		).rejects.toMatchObject({ status: 400 });
+		expect(pool.query).not.toHaveBeenCalled();
+	});
+
+	it('reports idx_event_players_external_id collisions accurately', async () => {
+		const pool = {
+			query: jest.fn(async sql => {
+				if (sql.startsWith('INSERT INTO users'))
+					return { rows: [{ id: 1010 }] };
+				if (sql.startsWith('INSERT INTO event_players')) {
+					const err = new Error('dup external_id');
+					err.code = '23505';
+					err.constraint = 'idx_event_players_external_id';
+					throw err;
+				}
+				return { rows: [] };
+			}),
+		};
+		const dao = new RosterDAO(pool);
+
+		await expect(
+			dao.createPlayer({ display_name: 'Dup', external_id: 'ext:1' }, 1)
+		).rejects.toThrow(/External ID/);
 	});
 });

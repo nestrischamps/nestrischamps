@@ -971,14 +971,40 @@ class MatchRoom extends Room {
 		this.state.players.forEach((slot, pidx) => {
 			if (String(slot.on_behalf_of_user) !== targetParticipantId) return;
 
+			const resolvedSeed =
+				participant.seed !== undefined
+					? participant.seed
+					: MatchRoom._seedResolver
+						? MatchRoom._seedResolver(targetParticipantId)
+						: null;
+
 			slot.login = participant.login || slot.login;
 			slot.display_name =
-				formatBroadcastDisplayName(participant) || slot.display_name;
+				formatBroadcastDisplayName(participant, resolvedSeed) ||
+				slot.display_name;
 			slot.country_code = participant.country_code || slot.country_code;
 
 			const cleanAvatar = sanitizeAssetUrl(participant.profile_image_url);
 			if (cleanAvatar) {
 				slot.profile_image_url = cleanAvatar;
+			}
+
+			if (slot.id) {
+				const slotIdStr = String(slot.id);
+				const cachedProducer = this._onBehalfProducerUsers.get(slotIdStr);
+				if (
+					cachedProducer?.on_behalf_of_user &&
+					String(cachedProducer.on_behalf_of_user.id) === targetParticipantId
+				) {
+					cachedProducer.on_behalf_of_user.display_name = slot.display_name;
+				}
+				const liveProducer = this.getProducer(slot.id);
+				if (
+					liveProducer?.on_behalf_of_user &&
+					String(liveProducer.on_behalf_of_user.id) === targetParticipantId
+				) {
+					liveProducer.on_behalf_of_user.display_name = slot.display_name;
+				}
 			}
 
 			this.sendToViews(['setLogin', pidx, slot.login]);

@@ -41,22 +41,148 @@ function generatePlaceholderLogin(seedText = '') {
 	);
 }
 
+function formatLocalDate(val) {
+	if (!val) return '';
+	if (val instanceof Date) {
+		if (Number.isNaN(val.getTime())) return '';
+		const y = String(val.getFullYear()).padStart(4, '0');
+		const m = String(val.getMonth() + 1).padStart(2, '0');
+		const d = String(val.getDate()).padStart(2, '0');
+		return `${y}-${m}-${d}`;
+	}
+	const str = String(val).trim();
+	const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
+	return match ? match[1] : str;
+}
+
 function formatPlayerRow(row) {
 	return {
 		...row,
 		external_id: row.external_id ?? null,
 		seed: row.seed ?? null,
 		display_name: row.display_name?.replace(/^\d+\.\s+/, '') || '',
-		dob: row.dob ? new Date(row.dob).toISOString().slice(0, 10) : '',
+		dob: formatLocalDate(row.dob),
 		pb18: row.pb18 ? Number(row.pb18) : null,
 		pb19: row.pb19 ? Number(row.pb19) : null,
 		pb29: row.pb29 ? Number(row.pb29) : null,
 	};
 }
 
+function mapUniqueViolation(err) {
+	const constraint = String(err?.constraint || '');
+	if (constraint === 'idx_event_players_external_id') {
+		return new HttpError(409, 'External ID is already used in this event', {
+			cause: err,
+		});
+	}
+	if (constraint.includes('slug')) {
+		return new HttpError(409, 'Event slug is already taken', { cause: err });
+	}
+	return new HttpError(409, 'Login is already taken', { cause: err });
+}
+
+async function safeRollback(client) {
+	try {
+		await client.query('ROLLBACK');
+	} catch (_rbErr) {
+		// ignore rollback failure so original error propagates
+	}
+}
+
 export class RosterDAO {
 	constructor(pool = dbPool) {
 		this.pool = pool;
+	}
+
+	async listEvents(dbClient = this.pool) {
+		const res = await dbClient.query(
+			`SELECT id, slug, name, status, config, created_at, updated_at
+			FROM events
+			ORDER BY (status = 'active') DESC, updated_at DESC, id DESC`
+		);
+		return res.rows;
+	}
+
+	async createEvent({ name, slug, activate = true } = {}) {
+		const cleanName = String(name || '')
+			.trim()
+			.slice(0, 255);
+		if (!cleanName) {
+			throw new HttpError(400, 'Event name is required');
+		}
+		const cleanSlug =
+			slugify(slug || cleanName) || `event-${ulid().slice(-6).toLowerCase()}`;
+		const client =
+			typeof this.pool.connect === 'function'
+				? await this.pool.connect()
+				: this.pool;
+		const manageClient = client !== this.pool;
+		try {
+			await client.query('BEGIN');
+			if (activate) {
+				await client.query(
+					`UPDATE events SET status = 'paused', updated_at = NOW() WHERE status = 'active'`
+				);
+			}
+			const res = await client.query(
+				`INSERT INTO events (slug, name, status, config, created_at, updated_at)
+				VALUES ($1, $2, $3, '{}'::jsonb, NOW(), NOW())
+				RETURNING id, slug, name, status, config, created_at, updated_at`,
+				[cleanSlug, cleanName, activate ? 'active' : 'draft']
+			);
+			await client.query('COMMIT');
+			return res.rows[0];
+		} catch (err) {
+			await safeRollback(client);
+			if (err?.code === '23505') {
+				throw mapUniqueViolation(err);
+			}
+			throw err;
+		} finally {
+			if (manageClient && typeof client.release === 'function') {
+				client.release();
+			}
+		}
+	}
+
+	async activateEvent(id) {
+		const eventId = parsePositiveInt(id, 'event id');
+		const client =
+			typeof this.pool.connect === 'function'
+				? await this.pool.connect()
+				: this.pool;
+		const manageClient = client !== this.pool;
+		try {
+			await client.query('BEGIN');
+			const exists = await client.query(
+				`SELECT id FROM events WHERE id = $1 LIMIT 1`,
+				[eventId]
+			);
+			if (!exists.rows[0]) {
+				await client.query('COMMIT');
+				return null;
+			}
+			await client.query(
+				`UPDATE events SET status = 'paused', updated_at = NOW()
+				WHERE status = 'active' AND id <> $1`,
+				[eventId]
+			);
+			const res = await client.query(
+				`UPDATE events SET status = 'active', updated_at = NOW()
+				WHERE id = $1
+				RETURNING id, slug, name, status, config, created_at, updated_at`,
+				[eventId]
+			);
+			await client.query('COMMIT');
+			return res.rows[0] || null;
+		} catch (err) {
+			await safeRollback(client);
+			throw err;
+		} finally {
+			if (manageClient && typeof client.release === 'function') {
+				client.release();
+			}
+		}
 	}
 
 	async ensureDefaultEvent(dbClient = this.pool) {
@@ -83,12 +209,22 @@ export class RosterDAO {
 		const inserted = await dbClient.query(
 			`INSERT INTO events (slug, name, status, config, created_at, updated_at)
 			VALUES ($1, $2, 'active', '{}'::jsonb, NOW(), NOW())
-			ON CONFLICT (slug) DO NOTHING
+			ON CONFLICT DO NOTHING
 			RETURNING id, slug, name, status, config, created_at, updated_at`,
 			[DEFAULT_EVENT_SLUG, DEFAULT_EVENT_NAME]
 		);
 		if (inserted.rows[0]) {
 			return inserted.rows[0];
+		}
+
+		const retryActive = await dbClient.query(
+			`SELECT id, slug, name, status, config, created_at, updated_at
+			FROM events
+			WHERE status = 'active'
+			LIMIT 1`
+		);
+		if (retryActive.rows[0]) {
+			return retryActive.rows[0];
 		}
 
 		const retry = await dbClient.query(
@@ -99,6 +235,13 @@ export class RosterDAO {
 			[DEFAULT_EVENT_SLUG]
 		);
 		return retry.rows[0];
+	}
+
+	async listGlobalUserMatchKeys() {
+		const res = await this.pool.query(
+			`SELECT id, login, full_name FROM users WHERE id > 32`
+		);
+		return res.rows;
 	}
 
 	async _resolveEventId(eventId, dbClient = this.pool) {
@@ -148,7 +291,7 @@ export class RosterDAO {
 		return res.rows.map(formatPlayerRow);
 	}
 
-	async getPlayerById(id, eventId = null) {
+	async getPlayerById(id, eventId = null, { requireMembership = false } = {}) {
 		const playerId = parsePositiveInt(id, 'player id');
 		let resolvedEventId;
 		if (eventId !== null && eventId !== undefined && eventId !== '') {
@@ -157,6 +300,10 @@ export class RosterDAO {
 			const ev = await this.ensureDefaultEvent();
 			resolvedEventId = ev ? parsePositiveInt(ev.id, 'event id') : null;
 		}
+
+		const joinClause = requireMembership
+			? 'JOIN event_players ep ON ep.user_id = u.id AND ep.event_id = $2'
+			: 'LEFT JOIN event_players ep ON ep.user_id = u.id AND ep.event_id = $2';
 
 		const res = await this.pool.query(
 			`SELECT
@@ -168,7 +315,7 @@ export class RosterDAO {
 				MAX(CASE WHEN s.start_level = 19 THEN s.score END) AS pb19,
 				MAX(CASE WHEN s.start_level = 29 THEN s.score END) AS pb29
 			FROM users u
-			LEFT JOIN event_players ep ON ep.user_id = u.id AND ep.event_id = $2
+			${joinClause}
 			LEFT JOIN scores s ON s.player_id = u.id AND s.start_level IN (18, 19, 29)
 			WHERE u.id = $1
 			GROUP BY u.id, ep.external_id, ep.seed`,
@@ -292,9 +439,9 @@ export class RosterDAO {
 
 			await client.query('COMMIT');
 		} catch (err) {
-			await client.query('ROLLBACK');
+			await safeRollback(client);
 			if (err?.code === '23505') {
-				throw new HttpError(409, 'Login is already taken', { cause: err });
+				throw mapUniqueViolation(err);
 			}
 			throw err;
 		} finally {
@@ -308,8 +455,13 @@ export class RosterDAO {
 
 	async updatePlayer(id, patch = {}, eventId = null) {
 		const playerId = parsePositiveInt(id, 'player id');
+		if (playerId <= 32) {
+			throw new HttpError(400, 'Cannot edit local station accounts');
+		}
 		const resolvedEventId = await this._resolveEventId(eventId);
-		const existing = await this.getPlayerById(playerId, resolvedEventId);
+		const existing = await this.getPlayerById(playerId, resolvedEventId, {
+			requireMembership: true,
+		});
 		if (!existing) return null;
 
 		let nextLogin;
@@ -401,7 +553,7 @@ export class RosterDAO {
 			elo_rating: nextEloRating === null ? 0 : nextEloRating,
 		};
 
-		const setClauses = ['last_login_at = NOW()'];
+		const setClauses = [];
 		const values = [playerId];
 		for (const [col, val] of Object.entries(allowed)) {
 			if (val === undefined) continue;
@@ -409,39 +561,56 @@ export class RosterDAO {
 			setClauses.push(`${col} = $${values.length}`);
 		}
 
+		const client =
+			typeof this.pool.connect === 'function'
+				? await this.pool.connect()
+				: this.pool;
+		const manageClient = client !== this.pool;
 		let updatedRow;
+
 		try {
-			const res = await this.pool.query(
-				`UPDATE users SET ${setClauses.join(', ')} WHERE id = $1 RETURNING *`,
-				values
-			);
-			updatedRow = res.rows[0];
+			await client.query('BEGIN');
+
+			if (setClauses.length > 0) {
+				const res = await client.query(
+					`UPDATE users SET ${setClauses.join(', ')} WHERE id = $1 RETURNING *`,
+					values
+				);
+				updatedRow = res.rows[0];
+			}
+
+			if (nextSeed !== undefined) {
+				await client.query(
+					`UPDATE event_players
+					SET seed = $3, updated_at = NOW()
+					WHERE event_id = $1 AND user_id = $2`,
+					[resolvedEventId, playerId, nextSeed]
+				);
+			}
+
+			for (const [levelStr, pb] of Object.entries(pbUpdates)) {
+				const level = Number(levelStr);
+				if (pb === null || pb === 0) {
+					await ScoreDAO.clearManualPB({ id: playerId }, level, {}, client);
+				} else if (pb > 0) {
+					await ScoreDAO.setPB(
+						{ id: playerId },
+						{ start_level: level, end_level: level, score: pb },
+						client
+					);
+				}
+			}
+
+			await client.query('COMMIT');
 		} catch (err) {
+			await safeRollback(client);
 			if (err?.code === '23505') {
-				throw new HttpError(409, 'Login is already taken', { cause: err });
+				throw mapUniqueViolation(err);
 			}
 			throw err;
-		}
-
-		if (nextSeed !== undefined) {
-			await this.pool.query(
-				`INSERT INTO event_players (event_id, user_id, seed, created_at, updated_at)
-				VALUES ($1, $2, $3, NOW(), NOW())
-				ON CONFLICT (event_id, user_id)
-				DO UPDATE SET seed = EXCLUDED.seed, updated_at = NOW()`,
-				[resolvedEventId, playerId, nextSeed]
-			);
-		}
-
-		for (const [levelStr, pb] of Object.entries(pbUpdates)) {
-			const level = Number(levelStr);
-			if (pb === null || pb === 0) {
-				await ScoreDAO.clearManualPB({ id: playerId }, level);
-			} else if (pb > 0) {
-				await ScoreDAO.setPB(
-					{ id: playerId },
-					{ start_level: level, end_level: level, score: pb }
-				);
+		} finally {
+			if (manageClient && typeof client.release === 'function') {
+				client.release();
 			}
 		}
 
@@ -452,7 +621,11 @@ export class RosterDAO {
 		return this.getPlayerById(playerId, resolvedEventId);
 	}
 
-	async applySeeds(seedAssignments = [], eventId = null) {
+	async applySeeds(
+		seedAssignments = [],
+		eventId = null,
+		{ clearOthers = false } = {}
+	) {
 		const client = await this.pool.connect();
 		const updatedIds = [];
 		try {
@@ -464,25 +637,44 @@ export class RosterDAO {
 				if (parsedId <= 32) continue;
 				const parsedSeed = parseOptionalInt(seed, 'seed', { min: 1 }) ?? null;
 				const res = await client.query(
-					`INSERT INTO event_players (event_id, user_id, seed, created_at, updated_at)
-					VALUES ($1, $2, $3, NOW(), NOW())
-					ON CONFLICT (event_id, user_id)
-					DO UPDATE SET seed = EXCLUDED.seed, updated_at = NOW()`,
+					`UPDATE event_players
+					SET seed = $3, updated_at = NOW()
+					WHERE event_id = $1 AND user_id = $2`,
 					[resolvedEventId, parsedId, parsedSeed]
 				);
 				if (res.rowCount > 0) {
 					updatedIds.push(parsedId);
 				}
 			}
+			if (clearOthers) {
+				const cleared =
+					updatedIds.length > 0
+						? await client.query(
+								`UPDATE event_players
+								SET seed = NULL, updated_at = NOW()
+								WHERE event_id = $1 AND seed IS NOT NULL AND NOT (user_id = ANY($2::bigint[]))
+								RETURNING user_id`,
+								[resolvedEventId, updatedIds]
+							)
+						: await client.query(
+								`UPDATE event_players
+								SET seed = NULL, updated_at = NOW()
+								WHERE event_id = $1 AND seed IS NOT NULL
+								RETURNING user_id`,
+								[resolvedEventId]
+							);
+				for (const row of cleared.rows || []) {
+					updatedIds.push(row.user_id);
+				}
+			}
 			await client.query('COMMIT');
 		} catch (err) {
-			await client.query('ROLLBACK');
+			await safeRollback(client);
 			throw err;
 		} finally {
 			client.release();
 		}
 
-		await this.syncUsersByIds(updatedIds);
 		return { updated: updatedIds.length, updatedIds };
 	}
 }
