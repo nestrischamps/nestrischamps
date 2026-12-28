@@ -21,6 +21,23 @@ const URL_REPLAY_RE = /^\/replay\/([a-z0-9_-]+)\/((\d+)(-(\d+)){0,4})/;
 
 const urlRegexMatch = document.location.pathname.match(URL_REPLAY_RE);
 
+const REPLAY_SPEED_OPTIONS = [
+	'das',
+	'10',
+	'12',
+	'13',
+	'14',
+	'15',
+	'18',
+	'20',
+	'24',
+	'30',
+];
+
+function formatSpeedLabel(speed) {
+	return speed === 'das' ? 'DAS' : `${speed.replace('_', '.')} Hz`;
+}
+
 // Replay constants (i.e. one-off query-string tunables)
 const autoplay = QueryString.get('autoplay') != '0',
 	start_ts = (() => {
@@ -200,6 +217,22 @@ async function startReplay(_showFrame, { defaultSrabbitRate = false } = {}) {
 	refs.faster.onclick = faster;
 	refs.getlink.onclick = getLink;
 
+	if (refs.srabbit_speed) {
+		refs.srabbit_speed.onchange = () => {
+			const url = new URL(document.location.href);
+			if (refs.srabbit_speed.value) {
+				url.searchParams.set('srabbit_input_speed', refs.srabbit_speed.value);
+			} else {
+				url.searchParams.delete('srabbit_input_speed');
+			}
+			const elapsed = getElapsedFromReference(reference_frame);
+			if (elapsed >= 10) {
+				url.searchParams.set('ts', elapsed);
+			}
+			document.location.href = url.toString();
+		};
+	}
+
 	registerKeybinds();
 
 	if (autoplay) play();
@@ -209,6 +242,7 @@ function registerKeybinds() {
 	document.addEventListener('keydown', event => {
 		// leave browser and OS shortcuts alone
 		if (event.ctrlKey || event.metaKey) return;
+		if (event.target?.tagName === 'SELECT') return;
 
 		const keyName = event.key;
 
@@ -295,6 +329,42 @@ function addReplayControl() {
 
 		replay_buttons.appendChild(button);
 	});
+
+	if (useStackRabbit) {
+		const select = document.createElement('select');
+		select.className = 'srabbit_speed';
+		select.title = 'StackRabbit input speed';
+
+		const inferredSpeeds = new Set(
+			games.map(game => inferReplayInputSpeed(game))
+		);
+		const autoLabel =
+			inferredSpeeds.size === 1
+				? `SR: Auto (${formatSpeedLabel([...inferredSpeeds][0])})`
+				: 'SR: Auto';
+
+		const autoOption = document.createElement('option');
+		autoOption.value = '';
+		autoOption.textContent = autoLabel;
+		select.appendChild(autoOption);
+
+		const options =
+			srabbit_input_speed_param &&
+			!REPLAY_SPEED_OPTIONS.includes(srabbit_input_speed_param)
+				? [...REPLAY_SPEED_OPTIONS, srabbit_input_speed_param]
+				: REPLAY_SPEED_OPTIONS;
+
+		options.forEach(speed => {
+			const option = document.createElement('option');
+			option.value = speed;
+			option.textContent = formatSpeedLabel(speed);
+			select.appendChild(option);
+		});
+
+		select.value = srabbit_input_speed_param ?? '';
+		dom_refs.srabbit_speed = select;
+		replay_buttons.appendChild(select);
+	}
 
 	const playhead = document.createElement('input');
 	playhead.type = 'range';
