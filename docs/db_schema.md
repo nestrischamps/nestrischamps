@@ -36,7 +36,8 @@ erDiagram
 		varchar slug UK "max 128"
 		varchar name "max 255"
 		varchar status "draft, active, paused, completed"
-		jsonb config "event settings"
+		jsonb config "ranking rules, wave defaults, webhook"
+		jsonb station_state "wave timer and 1..32 station assignments"
 		timestamptz created_at
 		timestamptz updated_at
 	}
@@ -71,17 +72,6 @@ erDiagram
 		varchar frame_file "max 256"
 		boolean competition
 		boolean manual
-	}
-
-	events {
-		bigint id PK
-		varchar slug UK "max 128"
-		varchar name "max 255"
-		varchar status "draft, active, paused, completed"
-		jsonb config "ranking rules, wave defaults, webhook"
-		jsonb station_state "wave timer and 1..32 station assignments"
-		timestamptz created_at
-		timestamptz updated_at
 	}
 
 	qual_scores {
@@ -149,10 +139,9 @@ erDiagram
 - Manual PB uniqueness: `IDX_scores_manual_scores` enforces a unique `(player_id, start_level, competition) WHERE manual` on `scores`. This lets users record personal-best overrides per start level and competition mode.
 - Per-event roster and seeds: `users` stores only long-term player profile fields. Event membership, sheet import keys (`external_id`), and whole-event seeds (`seed`) live in `event_players`, keyed by `(event_id, user_id)`.
 - Non-destructive roster imports: `idx_event_players_external_id` enforces uniqueness on `event_players(event_id, external_id) WHERE external_id IS NOT NULL` so re-importing a sheet updates existing participants in place without colliding across events or deleting users or scores.
-- Single active event: `idx_events_single_active` enforces at most one row in `events` with `status = 'active'`.
+- Single active event: `idx_events_single_active` enforces at most one row in `events` with `status = 'active'`. Ranking configuration and live wave/station assignments are stored in `config` and `station_state` JSONB columns.
 - Separate seeds on overlays: `event_players.seed` is kept separate from `users.display_name` so Match Admin searches clean names while broadcast overlays render `<seed>. <name>` for the active event.
 - Identity uniqueness: `user_identities` enforces unique `(provider, provider_user_id)` and `(provider, login)`; `user_emails` enforces unique `(user_id, email)`.
 - Sessions: `sessions` is managed by `connect-pg-simple` and has no foreign keys.
-- Single active event: `idx_events_single_active` enforces at most one row in `events` with `status = 'active'`. Ranking configuration and live wave/station assignments are stored in `config` and `station_state` JSONB columns.
 - Qualifier score overrides and auditing: `qual_scores` references `scores` and `events` optionally so manual entries can exist without touching `scores`. `idx_qual_scores_event_score_unique` prevents duplicate auto-capture links for `(event_id, score_id)`. Overrides (`*_override`) keep the underlying `scores` row immutable, and `audit_log` records every change.
 - Tri-state PB approvals: `qual_scores.pb_approved` is nullable (`NULL` = pending review, `true` = approved for profile card PBs, `false` = ignored).
