@@ -1,7 +1,7 @@
 # RFC: Live Move Accuracy Metric for Classic NES Tetris
 
 - Status: Draft (open for community feedback)
-- Reference engine: [GregoryCannon/StackRabbit](https://github.com/GregoryCannon/StackRabbit) `master@709e212` (`leafValue_1` neural evaluator + exact deduplicated expectimax, see [rate_move_integration_guide.md](https://github.com/GregoryCannon/StackRabbit/blob/709e212/docs/rate_move_integration_guide.md))
+- Reference engine: [GregoryCannon/StackRabbit](https://github.com/GregoryCannon/StackRabbit) `master@709e212` (`leafValue_1` neural evaluator + expectimax over exact NES transition probabilities with stage-breadth pruning, see [rate_move_integration_guide.md](https://github.com/GregoryCannon/StackRabbit/blob/709e212/docs/rate_move_integration_guide.md))
 
 ## Summary
 
@@ -9,7 +9,7 @@ This RFC defines a live full-game move accuracy metric (`0%` to `100%`) for Clas
 
 - Every placed piece in `STANDARD` or `DIG` mode is compared against StackRabbit's best reachable move for that player's movement profile (DAS, tap Hz, or roll Hz) in calibrated `Teq` units.
 - Each move's Teq loss is `min(lossNoAdj, lossAfterAdj)` when the next box is visible, capped at `1.50 Teq`, and averaged across the game before mapping to `0%` to `100%` via `exp(-meanLoss / 0.50)`.
-- `LINEOUT` moves (slow killscreen where `max5TapHeight < 4`, such as 10-12 Hz or DAS on Level 29) are skipped rather than blended into Teq accuracy.
+- `LINEOUT` moves (slow killscreen where `max5TapHeight < 4`, such as up to 15 Hz tapping or DAS on Level 29) are skipped rather than blended into Teq accuracy.
 - Recommended engine settings are fixed (`expectimaxDepth = 2`, default `stageBreadths`, no `timeBudgetMs`, `aggressionLevel = 'safe'`) so scores stay deterministic and comparable across matches while fitting inside a 100 ms per-move WASM budget.
 - Implementation details specific to NestrisChamps are separated into the [Addendum](#addendum-nestrischamps-implementation).
 
@@ -38,13 +38,13 @@ In chess broadcasts, engine accuracy gives commentators a quick way to contrast 
 
 If you play Tetris but do not follow engine internals, here is what each `leafValue_1` StackRabbit term means:
 
-- `Teq` (Tetris-equivalent): the physical unit of StackRabbit's evaluation. `1.00 Teq` equals one Tetris at the current level: `1200 * (level + 1)` NES points (22,800 pts on Level 18; 24,000 pts on Level 19; 36,000 pts on Level 29). Burning a single costs roughly `-0.16` to `-0.21 Teq` net of line opportunity cost.
+- `Teq` (Tetris-equivalent): the physical unit of StackRabbit's evaluation. `1.00 Teq` equals one Tetris at the current level: `1200 * (level + 1)` NES points (22,800 pts on Level 18; 24,000 pts on Level 19; 36,000 pts on Level 29). Burning a single costs roughly `-0.11` to `-0.18 Teq` net of line opportunity cost (`-0.13` to `-0.18 Teq` on typical L18/L19 play).
 - `survivalChance` (`S` in `[0, 1]`): calibrated probability that optimal play recovers from the resulting board to a clean low stack before topping out.
-- `advantageTeq` (`A`): expected Tetrises gained or lost along the trajectory to recovery (including any immediate line-clear reward).
-- Combined score (`V`): `immediateReward + max(0, lambda * S + A_leaf)`, where `lambda` is the death price for `(level, hasNextBox, aggressionLevel)` (`9.45` in NB `safe`, `33.75` in L18 NNB `safe`, `18.90` in L19+ NNB `safe`). Because `lambda * S` shifts the baseline, raw `player / best` ratios are meaningless and raw NNB vs NB scores cannot be compared directly; always take within-branch differences (`best - player`).
+- `advantageTeq` (`A`): expected Tetrises gained or lost along the trajectory to recovery, including immediate line-clear reward (`A = immediateReward + A_leaf`).
+- Combined score (`V`): at static leaf evaluation (`expectimaxDepth = 0`), `V = immediateReward + max(0, lambda * S + A_leaf)`, where `lambda` is the death price for `(level, hasNextBox, aggressionLevel)` (`9.45` in NB `safe`, `33.75` in L18 NNB `safe`, `18.90` in L19+ NNB `safe`); at `expectimaxDepth >= 1`, `V` is the expectimax backup over future piece transitions. Because `lambda * S` shifts the baseline, raw `player / best` ratios are meaningless and raw NNB vs NB scores cannot be compared directly; always take within-branch differences (`best - player`).
 - `NoAdjustment` vs `AfterAdjustment`: `NoAdjustment` evaluates the placement before knowing the next piece (NNB); `AfterAdjustment` evaluates it with the known next piece (NB). Taking `min(lossNoAdj, lossAfterAdj)` avoids penalizing players who already committed to the optimal NNB placement before reacting to the next box.
-- `expectimaxDepth` (`0..4`): depth of exact deduplicated expectimax over the NES piece transition distribution (`0` = static `leafValue_1` evaluation; `2` = 2-ply exact expectimax, zero RNG).
-- `LINEOUT` mode: slow killscreen regimes (`max5TapHeight < 4`, such as 10-12 Hz tapping or DAS on Level 29) fall back to legacy heuristic eval points and omit `*Survival*` and `*Advantage*` keys from `rateMove`.
+- `expectimaxDepth` (`0..4`): depth of expectimax over exact NES piece transition probabilities with stage-breadth pruning (`[12, 4]` default at depth 2; zero Monte Carlo RNG).
+- `LINEOUT` mode: slow killscreen regimes (`max5TapHeight < 4`, covering all standard speeds up through 15 Hz and DAS on Level 29, while 18+ Hz stays in Teq mode) fall back to legacy heuristic eval points and omit `*Survival*` and `*Advantage*` keys from `rateMove`.
 - Aggression level (`safe`, `aggro`, `hyper`): sets `lambda` (how much avoiding a top-out is worth in Tetrises).
 - Movement profile (DAS or Hz): the assumed shifting speed (for example DAS, 12 Hz tap, or 20 Hz roll). It decides which board placements are physically reachable for that player.
 
@@ -61,7 +61,7 @@ flowchart LR
         B --> C["rateMove<br/>(B_i -> B_i+1, depth 2, player profile)"]
         C --> D{"Match found &<br/>Teq mode?"}
         D -- "No (OCR glitch or LINEOUT)" --> E["Skip move"]
-        D -- "Yes" --> F["lossNoAdj = max(0, bestNoAdj - playerNoAdj)<br/>lossAfterAdj = max(0, bestAfterAdj - playerAfterAdj)<br/>lossTeq = min(lossNoAdj, lossAfterAdj)"]
+        D -- "Yes" --> F["lossNoAdj = max(0, bestNoAdj - playerNoAdj)<br/>lossAfterAdj = max(0, bestAfterAdj - playerAfterAdj) (if NB)<br/>lossTeq = min(lossNoAdj, lossAfterAdj) (if NB, else lossNoAdj)"]
     end
 
     subgraph Metric["2. Full-game accuracy (this RFC)"]
@@ -76,10 +76,11 @@ flowchart LR
 
 When piece `i + 1` spawns, StackRabbit `rateMove` evaluates the transition from `B_i` to `B_{i+1}`:
 
-- Mode gate: check `typeof res.playerSurvivalNoAdjustment === 'number'`. If absent (`LINEOUT` fallback), skip the move completely so non-Teq legacy killscreen points are never mixed into Teq accuracy.
+- Mode gate: check `typeof res.playerSurvivalNoAdjustment === 'number'`. If absent (`LINEOUT` fallback), skip the move completely so non-Teq legacy killscreen points are never mixed into Teq accuracy. On a transition from Teq into `LINEOUT` (e.g. a <= 15 Hz or DAS player reaching Level 29), overall accuracy holds its final pre-`LINEOUT` value; on an all-`LINEOUT` game (e.g. a 12 Hz Level 29 start), overlays should display an unrated/placeholder state (`UNRATED (LINEOUT)`, `-`, or `--`) rather than a loading spinner.
+- Final top-out piece: because `rateMove` evaluates `B_i -> B_{i+1}` when piece `i + 1` spawns, the final piece that tops out the board has no subsequent spawn and is not rated.
 - Unmatched transitions (for example from a dropped frame or OCR glitch): skip instead of scoring as a blunder.
 - Next-box games (`preview !== null`): `lossTeq = min(max(0, bestNoAdj - playerNoAdj), max(0, bestAfterAdj - playerAfterAdj))`.
-- No-next-box games (`preview === null`): `lossTeq = max(0, bestNoAdj - playerNoAdj)`.
+- No-next-box games (`preview === null`): `lossTeq = max(0, bestNoAdj - playerNoAdj)`. Note that NNB uses a higher death price `lambda` (`33.75` on L18 `safe` and `18.90` on L19+ `safe`, vs `9.45` in NB `safe`), so survival drops carry 2x to 3.57x larger Teq penalties in NNB-only games than in NB games.
 - Optional coaching diagnostics: expose `survivalDrop = bestSurvival - playerSurvival` and `advantageDrop = bestAdvantage - playerAdvantage` from whichever branch (`NoAdjustment` or `AfterAdjustment`) produced `lossTeq`.
 
 ### Full-game accuracy formula
@@ -106,7 +107,7 @@ Symbols and proposed defaults:
 | `LOSS_CAP` | Tuning constant | `1.50` Teq | Caps any single move's contribution (`exp(-1.50 / 0.50) ≈ 5%`), keeping 2-3 fatal top-out moves (`3` to `5+ Teq`) from skewing a 400-piece game. |
 | `DECAY_SCALE` | Tuning constant | `0.50` Teq | Matches StackRabbit's per-move curve (`0 -> 100%`, `0.10 -> 82%`, `0.30 -> 55%`, `0.75 -> 22%`, `1.50 -> 5%`). |
 
-Note: unlike the earlier heuristic-eval draft, no negative-board scaling factor or deadzone subtraction is needed because `leafValue_1` already outputs calibrated Teq values across clean and messy boards.
+No board-health rescaling or deadzone subtraction is needed because `leafValue_1` already outputs calibrated Teq values across clean and messy boards.
 
 Move-grade cutoffs (from [rate_move_integration_guide.md](https://github.com/GregoryCannon/StackRabbit/blob/709e212/docs/rate_move_integration_guide.md)):
 
@@ -114,7 +115,7 @@ Move-grade cutoffs (from [rate_move_integration_guide.md](https://github.com/Gre
 - Good / Excellent: `0.02 < lossTeq <= 0.10`
 - Inaccuracy: `0.10 < lossTeq <= 0.30`
 - Mistake: `0.30 < lossTeq <= 0.75`
-- Blunder: `lossTeq > 0.75` *(open question: Greg noted `0.50 Teq` may be closer to a true blunder)*
+- Blunder: `lossTeq > 0.75`
 
 ### How the decay curve works
 
@@ -132,9 +133,9 @@ Step 3 (`exp(-meanLoss / 0.50)`) maps mean capped Teq loss smoothly into `(0, 1]
 ```mermaid
 xychart-beta
     title "Game accuracy vs mean capped loss (DECAY_SCALE = 0.50 Teq)"
-    x-axis "Mean capped loss (Teq)" [0, 0.02, 0.05, 0.10, 0.15, 0.20, 0.30, 0.40, 0.50, 0.75, 1.00, 1.25, 1.50]
+    x-axis "Mean capped loss (Teq)" [0, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00, 1.10, 1.20, 1.30, 1.40, 1.50]
     y-axis "Game accuracy (%)" 0 --> 100
-    line [100, 96, 90, 82, 74, 67, 55, 45, 37, 22, 14, 8, 5]
+    line [100, 82, 67, 55, 45, 37, 30, 25, 20, 17, 14, 11, 9, 7, 6, 5]
 ```
 
 Commentator one-liner: "Every piece is measured in Tetrises of expected value lost compared to StackRabbit's best placement, capped at 1.5 Tetrises on any single drop. Lower average loss per piece means higher accuracy."
@@ -220,11 +221,11 @@ Clean opening, then a `0.45 Teq` mistake and a `2.80 Teq` misdrop/survival blund
 
 ### Canonical engine profile
 
-StackRabbit's `leafValue_1` expectimax search is exact and zero-variance when `timeBudgetMs` is omitted:
+StackRabbit's `leafValue_1` expectimax search uses exact NES piece transition probabilities with deterministic stage-breadth pruning (zero RNG) when `timeBudgetMs` is omitted:
 
 | Setting | Recommended value | Rationale |
 | --- | --- | --- |
-| `expectimaxDepth` | `2` | Fixed 2-ply exact expectimax. Matches depth 3 grades 99% of the time while staying well under a 100 ms WASM budget. |
+| `expectimaxDepth` | `2` | Fixed 2-ply expectimax with stage-breadth pruning. Matches depth 3 grades 99% of the time while staying well under a 100 ms WASM budget. |
 | `stageBreadths` | omitted (`""`, defaults to `[12, 4]`) | Uses StackRabbit's calibrated 1T defaults. |
 | `timeBudgetMs` | omitted (`""`) | Fixed-depth mode guarantees identical results across fast and slow machines. |
 | `aggressionLevel` | `'safe'` | Keeps one fixed death price `lambda` across all broadcasts. |
@@ -241,15 +242,20 @@ V8 WASM benchmark timings (100 sampled moves across games `692278` and `692297`,
 
 Any change to `expectimaxDepth`, `stageBreadths`, `aggressionLevel`, or the `leafValue_1` weights should be treated as a new metric version (just like Stockfish upgrades on Lichess or CAPS v1 to CAPS2 on Chess.com).
 
-### Player movement profile input
+### Player movement profile and `(level, lines)` normalization
 
-Each placement is judged against the best move physically reachable for that player's fixed baseline capability. Suggested defaults when only a broad playstyle is known:
+Each placement is judged against the best move physically reachable for that player's fixed baseline capability. Canonical movement profiles when only a broad playstyle is known:
 
-- `das`: StackRabbit DAS mode
-- `tap`: 12 Hz timeline
-- `hybrid`: 13.5 or 15 Hz timeline
-- `roll`: 20 Hz timeline (supporting Level 29+ play in Teq mode without hitting `LINEOUT`)
+- `das`: `dasCharge = 16` with `inputFrameTimeline = 'X.........'` (6 Hz quick-tap slot, which maps deterministically to StackRabbit's 10 Hz DAS-equivalent timeline; see below).
+- `tap`: 12 Hz timeline (`'X....'`).
+- `hybrid`: 13.5 Hz (`'X....X...X...'`) or 15 Hz (`'X...'`) timeline (note: both still enter `LINEOUT` on Level 29).
+- `roll`: 20 Hz timeline (`'X..'`), which stays in Teq mode on Level 29+.
 - Optional explicit Hz override for players with a known speed (for example 11 Hz tap or 24 Hz roll).
+
+Canonical `(level, lines)` normalization for low-level starts:
+
+- StackRabbit only accepts `level >= 18`, so games below Level 18 normalize `level` to `18`.
+- Under `lineoutAt29` (speeds up through 15 Hz and DAS), StackRabbit treats any state with `lines >= 230` as past the Level 29 transition (returning constant `{S = 1.0, A = 0.0}`). Because low-level starts (e.g. Level 0-9) reach 230 lines as early as Level 23, any `19 <= level <= 28` whose `lines >= (level - 6) * 10 + 10` is mapped onto `(level - 6) * 10 + (lines % 10)`, preserving exact `lines % 10` transition cadence and lines remaining to Level 29 while leaving 18/19-start games untouched. (Level-locked Level 18 trainers above 230 lines map to `120 + (lines % 10)`.)
 
 Live auto-detection of input speed from game frames is rejected:
 
@@ -259,10 +265,10 @@ Live auto-detection of input speed from game frames is rejected:
 
 ### How StackRabbit currently models DAS
 
-In StackRabbit ([main.cpp](https://github.com/GregoryCannon/StackRabbit/blob/709e212/src/backend/main.cpp) and [engine_endpoints.md](https://github.com/GregoryCannon/StackRabbit/blob/709e212/docs/engine_endpoints.md)):
+In StackRabbit ([main.cpp](https://github.com/GregoryCannon/StackRabbit/blob/709e212/src/backend/main.cpp), [utils.hpp](https://github.com/GregoryCannon/StackRabbit/blob/709e212/src/backend/utils.hpp#L209-L221), and [engine_endpoints.md](https://github.com/GregoryCannon/StackRabbit/blob/709e212/docs/engine_endpoints.md)):
 
 - Frame-exact single-piece DAS charge simulation (`0..16`, documented in [DAS_explainer.md](https://github.com/GregoryCannon/StackRabbit/blob/709e212/docs/DAS_explainer.md)) is used in `PRECOMPUTE` and `GET_LOCK_VALUE_LOOKUP_DAS`.
-- In `rateMove`, passing `dasCharge >= 0` uses the DAS-equivalent tapper timeline (`getDasEquivalentInputTimeline`), regardless of whether `dasCharge` is `0` or `16`.
+- In `rateMove`, passing `dasCharge >= 0` uses `getDasEquivalentInputTimeline(inputFrameTimeline)`, regardless of whether `dasCharge` is `0` or `16`. Because that helper switches on `inputFrameTimeline` length (`X..` -> ~12 Hz, `X...` -> ~11 Hz, `X.........` -> 10 Hz), clients must pin `inputFrameTimeline = 'X.........'` for standard DAS so results stay identical across tools.
 
 ## 7. Prior Art: Chess Accuracy
 
@@ -294,10 +300,11 @@ Feedback on any of these questions is welcome directly on this PR:
    - Option B: always judge against charged DAS.
    - Tradeoff: losing DAS during a tuck is normal DAS play, while losing DAS from a mistimed tap is an execution mistake. Board state alone cannot cleanly separate them.
 5. Cumulative vs rolling window vs exponential moving average (EMA):
-   - Cumulative `meanLoss` (proposed): weights every piece in the game equally, matching full-game TRT and Efficiency.
-   - Fixed rolling window (for example last 20, 50, or 100 pieces, already shown alongside overall accuracy in NTC's `stats` layout): highlights recent form, though values jump slightly as old mistakes exit the window.
+   - Cumulative `meanLoss` (proposed): weights every rated move in the game equally, matching full-game TRT and Efficiency.
+   - Fixed rolling window (for example last 20, 50, or 100 rated moves, already shown alongside overall accuracy in NTC's `stats` layout): highlights recent form, though values jump slightly as old mistakes exit the window and freeze if subsequent moves are skipped (`LINEOUT`).
    - Exponential moving average (`emaLoss_t = alpha * cappedLoss_t + (1 - alpha) * emaLoss_{t-1}`): gives a single live number that weights recent play more heavily while fading earlier mistakes smoothly.
-6. Position weighting: on an empty board an `O` piece has almost no bad moves, while a high-stack dig can swing several Teq. Is unweighted `meanLoss` better for simplicity, or should high-leverage positions carry extra weight?
+6. NNB vs NB `lambda` asymmetry: because NNB uses a much larger death price (`33.75` on L18 `safe` and `18.90` on L19+ `safe`, vs `9.45` in NB `safe`), should NNB-only games keep raw `lossTeq` (punishing survival risk 2x to 3.57x harder than NB) or reweight `(S, A)` with a shared grading `lambda` as noted in `rate_move_integration_guide.md`?
+7. Position weighting: on an empty board an `O` piece has almost no bad moves, while a high-stack dig can swing several Teq. Is unweighted `meanLoss` better for simplicity, or should high-leverage positions carry extra weight?
 
 ---
 
@@ -316,9 +323,9 @@ How NestrisChamps specifically computes, transports, and renders this metric:
   - `LOSS_CAP` -> `ACCURACY_LOSS_CAP` (`1.5`)
   - `DECAY_SCALE` -> `ACCURACY_DECAY_SCALE` (`0.5`)
   - Grade thresholds -> `MOVE_GRADE_THRESHOLDS` (`[0.02, 0.1, 0.3, 0.75]`)
-- Low-level start L28 guard (`public/views/StackRabbit.js`): `normalizeStackRabbitLines` clamps `lines >= 230` to `229` on Level 28 so low-level starts reaching Level 28 above 230 lines do not hit StackRabbit's post-230 terminal state.
+- Low-level start line normalization (`public/views/StackRabbit.js`): `normalizeStackRabbitLines` maps out-of-window L19..L28 line counts onto `(level - 6) * 10 + (lines % 10)` (and L18 >= 230 onto `120 + (lines % 10)`) so low-level starts reaching 230 lines at L23..L28 preserve exact `lines % 10` cadence and do not hit StackRabbit's post-230 terminal state.
 - Game state and seekable replays: `BaseGame` stays synchronous and worker-free so Node.js tools and tests keep working. Async StackRabbit ratings attach to `game.pieces[i].rating`, reusing the existing `frame.pieces` `ArrayView` with zero extra per-frame memory and no spoilers when seeking through replays.
 - Parallel WASM execution: `StackRabbitPool` runs a pool of WASM workers up to `navigator.hardwareConcurrency` (defaulting to 4) and routes each RPC to the least-busy worker, trading RAM for multi-core throughput in multi-player layouts and sped-up replays.
-- Display formatting: rendered through `getPercent()` (`00%` to `99%`, `100`, or `---` before the first rated move), matching existing 3-character TRT boxes.
+- Display formatting: `getPercent()` formats rated accuracy values (`00%` to `99%`, or `100`), matching existing 3-character TRT boxes; before the first rated move, `Player` renders `-` and `stats` renders `--` (with an `UNRATED (LINEOUT)` hint on all-`LINEOUT` games).
 - Per-player movement profiles in match rooms: NestrisChamps stores `user.style` (`das`, `tap`, `roll`, `hybrid`) on user profiles. Match rooms can propagate it per slot alongside `display_name` and `country_code` (covering both remote players and local producers assigned to registered DB users), with an optional admin slot override for guests and an optional profile Hz override.
 - OCR and `LINEOUT` resilience: unmatched transitions (`player move not found`) and `LINEOUT` ratings (missing `playerSurvivalNoAdjustment`) are skipped cleanly so capture glitches and slow-killscreen fallback regimes do not distort the running average.
