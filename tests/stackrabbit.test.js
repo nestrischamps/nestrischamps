@@ -245,7 +245,7 @@ describe('StackRabbit WASM worker integration', () => {
 		expect(rating).not.toHaveProperty('bestMoveAfterAdjustment');
 	});
 
-	it('falls back to legacy LINEOUT ratings on L29 10 Hz (omits Survival and Advantage keys)', async () => {
+	it('falls back to legacy LINEOUT ratings on L29 10 Hz and skips them in BaseGame accuracy', async () => {
 		const emptyBoard = '0'.repeat(200);
 		const secondBoard = '0'.repeat(190) + '0001111000';
 		const rating = await worker.rpc('rateMove', {
@@ -265,6 +265,33 @@ describe('StackRabbit WASM worker integration', () => {
 		expect(typeof rating.bestMoveAfterAdjustment).toBe('number');
 		expect(rating).not.toHaveProperty('playerSurvivalNoAdjustment');
 		expect(rating).not.toHaveProperty('playerAdvantageNoAdjustment');
+
+		const game = new BaseGame({ seekableFrames: true });
+		game.setFrame({
+			gameid: 1,
+			ctime: 1000,
+			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+			level: 29,
+			lines: 230,
+			score: 500000,
+			cur_piece: 'I',
+			preview: 'O',
+			field: emptyBoard.split('').map(Number),
+		});
+		game.setFrame({
+			gameid: 1,
+			ctime: 1500,
+			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+			level: 29,
+			lines: 230,
+			score: 500000,
+			cur_piece: 'O',
+			preview: 'T',
+			field: secondBoard.split('').map(Number),
+		});
+
+		expect(game.recordMoveRating(0, rating)).toBeNull();
+		expect(game.getAccuracy().count).toBe(0);
 	});
 
 	it('returns structured candidates with survivalChance and advantageTeq from getTopMoves', async () => {
@@ -494,7 +521,6 @@ describe('StackRabbit WASM worker integration', () => {
 
 		const evt = game.recordMoveRating(0, rating);
 		expect(evt).not.toBeNull();
-		expect(evt.rating.mode).toBe('teq');
 		expect(evt.rating.score).toBeGreaterThan(0);
 		expect(evt.rating.score).toBeLessThanOrEqual(1);
 		expect(game.data.accuracy.overall).toBeCloseTo(evt.rating.score, 6);

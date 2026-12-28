@@ -1,14 +1,9 @@
 import {
 	ACCURACY_DECAY_SCALE,
 	ACCURACY_LOSS_CAP,
-	LEGACY_BEST_TOLERANCE,
-	LEGACY_DECAY_SCALE,
-	LEGACY_LOSS_CAP,
 	createEmptyAccuracy,
 	evaluateMoveRating,
 	getAccuracyFromMeanLoss,
-	getAccuracyFromNormalizedLoss,
-	getBoardScaleFactor,
 	getMoveAccuracy,
 	getMoveGrade,
 	getPenalizedLoss,
@@ -20,7 +15,6 @@ describe('accuracy scoring', () => {
 		expect(createEmptyAccuracy()).toEqual({
 			count: 0,
 			total_loss: 0,
-			total_normalized_loss: 0,
 			mean_loss: null,
 			overall: null,
 			grades: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 },
@@ -56,57 +50,24 @@ describe('accuracy scoring', () => {
 		expect(getMoveGrade(0.751)).toBe(0);
 	});
 
-	it('maps legacy LINEOUT adjusted eval loss to discrete grades 0..4', () => {
-		expect(getMoveGrade(0, { legacy: true })).toBe(4);
-		expect(getMoveGrade(1, { legacy: true })).toBe(4);
-		expect(getMoveGrade(1.01, { legacy: true })).toBe(3);
-		expect(getMoveGrade(5, { legacy: true })).toBe(3);
-		expect(getMoveGrade(5.01, { legacy: true })).toBe(2);
-		expect(getMoveGrade(10, { legacy: true })).toBe(2);
-		expect(getMoveGrade(10.01, { legacy: true })).toBe(1);
-		expect(getMoveGrade(20, { legacy: true })).toBe(1);
-		expect(getMoveGrade(20.01, { legacy: true })).toBe(0);
-	});
-
-	it('computes board scale factor for legacy LINEOUT ratings', () => {
-		expect(getBoardScaleFactor(30)).toBe(1);
-		expect(getBoardScaleFactor(0)).toBe(1);
-		expect(getBoardScaleFactor(-50)).toBe(1.5);
-		expect(getBoardScaleFactor(-200)).toBe(3);
-		expect(getBoardScaleFactor(-300)).toBe(4);
-		expect(getBoardScaleFactor(-1000)).toBe(4);
-		expect(getBoardScaleFactor(NaN)).toBe(1);
-	});
-
-	it('caps penalized loss in Teq and legacy modes', () => {
+	it('caps penalized Teq loss to [0, ACCURACY_LOSS_CAP]', () => {
 		expect(getPenalizedLoss(-0.1)).toBe(0);
 		expect(getPenalizedLoss(0)).toBe(0);
 		expect(getPenalizedLoss(0.3)).toBe(0.3);
 		expect(getPenalizedLoss(2.5)).toBe(ACCURACY_LOSS_CAP);
 		expect(getPenalizedLoss(NaN)).toBeNull();
 		expect(getPenalizedLoss(Infinity)).toBeNull();
-
-		expect(getPenalizedLoss(LEGACY_BEST_TOLERANCE, { legacy: true })).toBe(0);
-		expect(getPenalizedLoss(5, { legacy: true })).toBe(4);
-		expect(getPenalizedLoss(200, { legacy: true })).toBe(LEGACY_LOSS_CAP);
 	});
 
-	it('maps mean loss and normalized loss to accuracy in (0, 1]', () => {
-		expect(getAccuracyFromNormalizedLoss(-1)).toBe(1);
-		expect(getAccuracyFromNormalizedLoss(0)).toBe(1);
-		expect(getAccuracyFromNormalizedLoss(1)).toBeCloseTo(Math.exp(-1), 6);
-		expect(getAccuracyFromNormalizedLoss(NaN)).toBeNull();
-
+	it('maps mean Teq loss to accuracy in (0, 1]', () => {
+		expect(getAccuracyFromMeanLoss(-1)).toBe(1);
 		expect(getAccuracyFromMeanLoss(0)).toBe(1);
 		expect(getAccuracyFromMeanLoss(0.1)).toBeCloseTo(Math.exp(-0.1 / 0.5), 6);
 		expect(getAccuracyFromMeanLoss(0.5)).toBeCloseTo(Math.exp(-1), 6);
-		expect(getAccuracyFromMeanLoss(12, { legacy: true })).toBeCloseTo(
-			Math.exp(-1),
-			6
-		);
+		expect(getAccuracyFromMeanLoss(NaN)).toBeNull();
 	});
 
-	it('computes continuous move accuracy in Teq and legacy modes', () => {
+	it('computes continuous move accuracy with cap and exponential decay', () => {
 		expect(getMoveAccuracy(0)).toBe(1);
 		expect(getMoveAccuracy(0.1)).toBeCloseTo(
 			Math.exp(-0.1 / ACCURACY_DECAY_SCALE),
@@ -118,12 +79,6 @@ describe('accuracy scoring', () => {
 		);
 		expect(getMoveAccuracy(10)).toBeCloseTo(
 			Math.exp(-ACCURACY_LOSS_CAP / ACCURACY_DECAY_SCALE),
-			6
-		);
-
-		expect(getMoveAccuracy(13, { legacy: true })).toBeCloseTo(Math.exp(-1), 6);
-		expect(getMoveAccuracy(100, { legacy: true })).toBeCloseTo(
-			Math.exp(-LEGACY_LOSS_CAP / LEGACY_DECAY_SCALE),
 			6
 		);
 		expect(getMoveAccuracy(NaN)).toBeNull();
@@ -145,7 +100,6 @@ describe('accuracy scoring', () => {
 			bestAdvantageAfterAdjustment: 0.3,
 		});
 
-		expect(nbBetter.mode).toBe('teq');
 		expect(nbBetter.usedAdjustment).toBe(true);
 		expect(nbBetter.evalLoss).toBeCloseTo(0.15, 6);
 		expect(nbBetter.lossTeq).toBeCloseTo(0.15, 6);
@@ -188,40 +142,28 @@ describe('accuracy scoring', () => {
 			bestAdvantageNoAdjustment: 0.2,
 		});
 
-		expect(nnbOnly.mode).toBe('teq');
 		expect(nnbOnly.usedAdjustment).toBe(false);
 		expect(nnbOnly.evalLoss).toBeCloseTo(0.4, 6);
 		expect(nnbOnly.afterAdjustmentLoss).toBeNull();
 		expect(nnbOnly.grade).toBe(1);
 	});
 
-	it('falls back to legacy board-scaled scoring for LINEOUT ratings', () => {
-		const negativeBoard = evaluateMoveRating({
-			playerMoveAfterAdjustment: -212,
-			bestMoveAfterAdjustment: -200,
-		});
-
-		expect(negativeBoard.mode).toBe('legacy');
-		expect(negativeBoard.lossTeq).toBeNull();
-		expect(negativeBoard.evalLoss).toBe(12);
-		expect(negativeBoard.scaleFactor).toBe(3);
-		expect(negativeBoard.adjustedLoss).toBe(4);
-		expect(negativeBoard.penalizedLoss).toBe(3);
-		expect(negativeBoard.normalizedLoss).toBeCloseTo(3 / 12, 6);
-		expect(negativeBoard.grade).toBe(3);
-		expect(negativeBoard.score).toBeCloseTo(
-			getMoveAccuracy(4, { legacy: true }),
-			6
-		);
-	});
-
-	it('returns null for invalid ratings payloads', () => {
+	it('skips legacy LINEOUT ratings and invalid payloads by returning null', () => {
+		expect(
+			evaluateMoveRating({
+				playerMoveNoAdjustment: -6.98,
+				bestMoveNoAdjustment: 6.71,
+				playerMoveAfterAdjustment: -12.6,
+				bestMoveAfterAdjustment: 3.35,
+			})
+		).toBeNull();
 		expect(evaluateMoveRating(null)).toBeNull();
 		expect(evaluateMoveRating({})).toBeNull();
 		expect(
 			evaluateMoveRating({
+				playerSurvivalNoAdjustment: 0.99,
 				playerMoveAfterAdjustment: NaN,
-				bestMoveAfterAdjustment: 30,
+				bestMoveAfterAdjustment: 9.7,
 			})
 		).toBeNull();
 	});

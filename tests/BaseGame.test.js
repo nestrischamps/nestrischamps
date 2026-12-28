@@ -333,7 +333,6 @@ describe('BaseGame', () => {
 			expect(g.getAccuracy()).toEqual({
 				count: 0,
 				total_loss: 0,
-				total_normalized_loss: 0,
 				mean_loss: null,
 				overall: null,
 				grades: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 },
@@ -354,7 +353,6 @@ describe('BaseGame', () => {
 				bestAdvantageAfterAdjustment: 0.25,
 			});
 			expect(evt0.pieceIndex).toBe(0);
-			expect(evt0.rating.mode).toBe('teq');
 			expect(evt0.rating.penalizedLoss).toBe(0);
 			expect(evt0.rating.score).toBe(1);
 			expect(evt0.accuracy.count).toBe(1);
@@ -397,23 +395,19 @@ describe('BaseGame', () => {
 			expect(g.data.accuracy.mean_loss).toBeCloseTo(1.0, 6);
 			expect(g.data.accuracy.overall).toBeCloseTo(Math.exp(-2), 6);
 
-			// Legacy LINEOUT fallback blends smoothly via normalizedLoss (adjustedLoss=4 -> penalized=3 -> norm=0.25 -> 0.125 Teq-eq)
-			g.recordMoveRating(2, {
-				playerMoveAfterAdjustment: -212,
-				bestMoveAfterAdjustment: -200,
-			});
-			expect(g.data.accuracy.count).toBe(3);
-			expect(g.data.accuracy.grades[3]).toBe(1);
-			expect(g.data.accuracy.total_loss).toBeCloseTo(2.125, 6);
-			expect(g.data.accuracy.mean_loss).toBeCloseTo(2.125 / 3, 6);
-			expect(g.data.accuracy.overall).toBeCloseTo(
-				Math.exp(-(1 + 3 + 0.25) / 3),
-				6
-			);
-			expect(g.data.accuracy.overall).toBeCloseTo(
-				Math.exp(-g.data.accuracy.mean_loss / 0.5),
-				6
-			);
+			// Legacy LINEOUT ratings (missing playerSurvivalNoAdjustment) are skipped cleanly
+			expect(
+				g.recordMoveRating(2, {
+					playerMoveNoAdjustment: -6.98,
+					bestMoveNoAdjustment: 6.71,
+					playerMoveAfterAdjustment: -12.6,
+					bestMoveAfterAdjustment: 3.35,
+				})
+			).toBeNull();
+			expect(g.data.accuracy.count).toBe(2);
+			expect(g.data.accuracy.total_loss).toBeCloseTo(2.0, 6);
+			expect(g.data.accuracy.mean_loss).toBeCloseTo(1.0, 6);
+			expect(g.data.accuracy.overall).toBeCloseTo(Math.exp(-2), 6);
 
 			// Out-of-bounds or invalid payloads return null safely
 			expect(

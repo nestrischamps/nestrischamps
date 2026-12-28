@@ -5,10 +5,9 @@ import { GAME_MODE_STATE, PLAY_STATE } from '../js/MemoryFrame.js';
 import Board from './Board.js';
 import { peek } from './utils.js';
 import {
-	ACCURACY_DECAY_SCALE,
 	createEmptyAccuracy,
 	evaluateMoveRating,
-	getAccuracyFromNormalizedLoss,
+	getAccuracyFromMeanLoss,
 } from './accuracy.js';
 import {
 	PIECES,
@@ -1121,20 +1120,17 @@ export default class BaseGame {
 		const acc = this.data.accuracy;
 
 		if (piece_evt.rating) {
-			acc.total_normalized_loss -= piece_evt.rating.normalizedLoss;
+			acc.total_loss -= piece_evt.rating.penalizedLoss;
 			acc.grades[piece_evt.rating.grade]--;
 			acc.count--;
 		}
 
 		piece_evt.rating = rating;
 		acc.count++;
-		acc.total_normalized_loss += rating.normalizedLoss;
+		acc.total_loss += rating.penalizedLoss;
 		acc.grades[rating.grade]++;
-		acc.total_loss = acc.total_normalized_loss * ACCURACY_DECAY_SCALE;
 		acc.mean_loss = acc.total_loss / acc.count;
-		acc.overall = getAccuracyFromNormalizedLoss(
-			acc.total_normalized_loss / acc.count
-		);
+		acc.overall = getAccuracyFromMeanLoss(acc.mean_loss);
 
 		const accuracy = { ...acc, grades: { ...acc.grades } };
 		const event = { pieceIndex, piece: piece_evt, rating, accuracy };
@@ -1171,18 +1167,15 @@ export default class BaseGame {
 			if (!rating) continue;
 
 			acc.count++;
-			acc.total_normalized_loss += rating.normalizedLoss;
+			acc.total_loss += rating.penalizedLoss;
 			acc.grades[rating.grade]++;
 
 			if (windowSize && acc.count >= windowSize) break;
 		}
 
 		if (acc.count > 0) {
-			acc.total_loss = acc.total_normalized_loss * ACCURACY_DECAY_SCALE;
 			acc.mean_loss = acc.total_loss / acc.count;
-			acc.overall = getAccuracyFromNormalizedLoss(
-				acc.total_normalized_loss / acc.count
-			);
+			acc.overall = getAccuracyFromMeanLoss(acc.mean_loss);
 		}
 
 		return acc;
