@@ -473,13 +473,10 @@ export class StationRegistry {
 		const id = this._assertStationId(stationId);
 		const key = String(id);
 		const existing = this.state.stations[key];
-		if (!existing?.player_id && action !== 'reset') {
+		if (!existing?.player_id) {
 			return this.getStationsSnapshot()[id - 1];
 		}
-		const entry = existing || {
-			player_id: null,
-			stopped: false,
-		};
+		const entry = existing;
 		const nowMs = this.now();
 
 		if (action === 'extend') {

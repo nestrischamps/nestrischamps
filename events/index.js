@@ -132,10 +132,14 @@ export async function mountLocalEvents(app) {
 	async function getOrEnsureActiveEventId() {
 		if (registry.activeEvent?.id != null) return registry.activeEvent.id;
 		const ev = await rosterDAO.ensureDefaultEvent();
-		if (ev) {
-			await registry.setActiveEvent(ev);
+		if (ev?.id != null) {
+			const fullEvent = await eventDAO.getEventById(ev.id);
+			if (fullEvent?.status === 'active') {
+				await registry.setActiveEvent(fullEvent);
+			}
+			return fullEvent?.id ?? ev.id;
 		}
-		return ev?.id ?? null;
+		return null;
 	}
 
 	async function onExternalImport(eventId, mutatedPlayerIds = []) {
