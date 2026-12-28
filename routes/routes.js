@@ -27,9 +27,14 @@ router.get('/terms', (req, res) => {
 });
 
 let assignableUsersResolver = null;
+let profileCardPBResolver = null;
 
 export function setAssignableUsersResolver(fn) {
 	assignableUsersResolver = typeof fn === 'function' ? fn : null;
+}
+
+export function setProfileCardPBResolver(fn) {
+	profileCardPBResolver = typeof fn === 'function' ? fn : null;
 }
 
 router.get(
@@ -242,7 +247,9 @@ router.get('/view/profile_card/:login', async (req, res) => {
 		return;
 	}
 
-	const pbs = await ScoreDAO.getPBs181929(user);
+	const pbs = profileCardPBResolver
+		? await profileCardPBResolver(user)
+		: await ScoreDAO.getPBs181929(user);
 
 	res.render('profile_card', {
 		user,

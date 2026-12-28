@@ -95,3 +95,23 @@ Because the profile card font is not monospaced, text length limits are approxim
 ## Seeds on Broadcast Overlays
 
 Seeds and sheet import keys (`external_id`) live in `event_players`, keyed by `(event_id, user_id)`, rather than on `users`. Each player has one whole-event seed per event, and you can create or switch events directly from the header dropdown in `/events` (a `Default Event` is created automatically on first load if no events exist). Match Admin searches by clean name, while broadcast overlays automatically render `<seed>. <name>` when a positive integer seed is set for the active event.
+
+## Qualifier Operations (Optional)
+
+Run the qualifier migration after the roster migration on existing databases:
+
+```sh
+psql "$DATABASE_URL" -f setup/20261227_qualifier_ops.sql
+```
+
+This adds `events.station_state` and evolves `qual_scores` with audit logs, overrides, and tri-state `pb_approved` (`NULL` pending, `true` approved, `false` ignored). `IDX_scores_manual_scores` is untouched.
+
+![Qualifier operations view in the Event Console](./assets/event_ops.webp)
+
+- Events and waves: create or activate an event in the Event Console header, assign players to stations 1 to 32, and run timed waves with optional grace periods for in-progress games.
+- Ranking rules: choose `threshold_kicker` (for example 999,999 maxouts + kicker, 1.1M+, 1.2M+), `tiered_points`, or `top_n` from the Standings tab. Ties on `earliest_achieved_at` use the timestamp of the final counted qualifying game.
+- Audit and recovery: edit, reassign, void/restore, or add manual qualifier scores without altering raw game rows. Unlinked station scores can be recovered from the Qualifier Ops tab.
+- PB approvals: in `Ask` mode, qualifier scores exceeding a player's PB wait for `Approve` or `Ignore` in the Roster tab. Ignored scores stay dismissed.
+- Venue board: open `/view/qual/<slug>` (or append `?mode=obs`) for a live auto-refreshing standings board without Google Tag Manager scripts.
+- Google Sheets webhook push: paste the Apps Script Web App template from the `Sync & Export` tab into your tournament sheet. The server sends any configured secret in the JSON body (`data.secret`) and treats only HTTP 2xx responses with `{ "ok": true }` as successful.
+- Legacy routes: when qualifier hooks are active on private servers, legacy `/system/qual/:name/*` routes return `410 Gone` so callers do not fail silently.

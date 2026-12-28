@@ -72,9 +72,14 @@ function formatBroadcastDisplayName(user, seedOverride = null) {
 
 class MatchRoom extends Room {
 	static _seedResolver = null;
+	static _stationResolver = null;
 
 	static setSeedResolver(fn) {
 		MatchRoom._seedResolver = typeof fn === 'function' ? fn : null;
+	}
+
+	static setStationResolver(fn) {
+		MatchRoom._stationResolver = typeof fn === 'function' ? fn : null;
 	}
 
 	constructor(owner, roomid) {
@@ -784,12 +789,37 @@ class MatchRoom extends Room {
 							? { profile_image_url: prevSlot.profile_image_url }
 							: {}),
 						on_behalf_of_user: prevSlot.on_behalf_of_user,
+						...(prevSlot.manual_override ? { manual_override: true } : {}),
 					}
 				: {};
+
+		const stationResolved =
+			p_id && !preMappedOnBehalf.on_behalf_of_user && MatchRoom._stationResolver
+				? MatchRoom._stationResolver(p_id)
+				: null;
+		const stationOverlay = stationResolved
+			? {
+					login: stationResolved.login || player_data.login,
+					display_name:
+						formatBroadcastDisplayName(stationResolved) ||
+						player_data.display_name,
+					country_code:
+						stationResolved.country_code || player_data.country_code,
+					...(sanitizeAssetUrl(stationResolved.profile_image_url)
+						? {
+								profile_image_url: sanitizeAssetUrl(
+									stationResolved.profile_image_url
+								),
+							}
+						: {}),
+					on_behalf_of_user: String(stationResolved.id),
+				}
+			: {};
 
 		this.state.players[p_num] = _.cloneDeep({
 			...getBasePlayerData(),
 			...player_data,
+			...stationOverlay,
 			...preMappedOnBehalf,
 			victories: 0,
 			ready: false,
@@ -809,7 +839,11 @@ class MatchRoom extends Room {
 			this._clearOrphanedOnBehalfOfUser(old_player_id);
 		}
 
-		if (user && preMappedOnBehalf.on_behalf_of_user) {
+		if (
+			user &&
+			preMappedOnBehalf.on_behalf_of_user &&
+			!MatchRoom._stationResolver
+		) {
 			user.on_behalf_of_user = {
 				id: preMappedOnBehalf.on_behalf_of_user,
 				display_name: preMappedOnBehalf.display_name,
@@ -900,9 +934,13 @@ class MatchRoom extends Room {
 		const assignedProducerId = targetSlot.id;
 		let producerUserRecord = null;
 
-		// Only update global producer user's on_behalf_of_user when a valid producer is currently assigned to this slot.
-		// If unassigned, the mapping stays on the slot and attaches automatically in setPlayer() when a producer is assigned.
-		if (assignedProducerId && /^[1-9]\d*$/.test(String(assignedProducerId))) {
+		// Only update global producer user's on_behalf_of_user when local events
+		// is not managing station attribution, and a valid producer is assigned.
+		if (
+			!MatchRoom._stationResolver &&
+			assignedProducerId &&
+			/^[1-9]\d*$/.test(String(assignedProducerId))
+		) {
 			producerUserRecord = await UserDAO.getUserById(assignedProducerId);
 			if (this.state.players[p_num] !== targetSlot) return;
 		}
@@ -922,6 +960,7 @@ class MatchRoom extends Room {
 			display_name: broadcastName,
 			country_code: user_data.country_code,
 			on_behalf_of_user: user_id,
+			manual_override: true,
 		});
 
 		if (producerUserRecord) {
@@ -936,7 +975,7 @@ class MatchRoom extends Room {
 				producerUserRecord
 			);
 		}
-		if (assignedProducerId) {
+		if (!MatchRoom._stationResolver && assignedProducerId) {
 			const assignedProducer = this.getProducer(assignedProducerId);
 			if (assignedProducer) {
 				assignedProducer.on_behalf_of_user = {
@@ -961,6 +1000,50 @@ class MatchRoom extends Room {
 				this.sendToViews(['setProfileImageURL', currentIdx, cleanAvatar]);
 			}
 		}
+	}
+
+	refreshStationSlot(stationId, participant) {
+		const targetId = String(stationId);
+		let changed = false;
+
+		this.state.players.forEach((slot, pidx) => {
+			if (String(slot.id) !== targetId) return;
+			if (slot.manual_override) return;
+
+			if (participant) {
+				const cleanAvatar = sanitizeAssetUrl(participant.profile_image_url);
+				Object.assign(slot, {
+					login: participant.login || slot.login,
+					display_name:
+						formatBroadcastDisplayName(participant) || slot.display_name,
+					country_code: participant.country_code || '',
+					profile_image_url: cleanAvatar || '',
+					on_behalf_of_user: String(participant.id),
+				});
+			} else {
+				const prodUser = this.getProducer(slot.id);
+				const base = prodUser
+					? this.getProducerFields(prodUser)
+					: getBasePlayerData();
+				slot.login = base.login || '';
+				slot.display_name = base.display_name || '';
+				slot.country_code = base.country_code || '';
+				slot.profile_image_url = base.profile_image_url || '';
+				delete slot.on_behalf_of_user;
+			}
+
+			this.sendToViews(['setLogin', pidx, slot.login]);
+			this.sendToViews(['setDisplayName', pidx, slot.display_name]);
+			this.sendToViews(['setCountryCode', pidx, slot.country_code]);
+			this.sendToViews(['setProfileImageURL', pidx, slot.profile_image_url]);
+			changed = true;
+		});
+
+		if (changed) {
+			this.sendStateToAdmin();
+		}
+
+		return changed;
 	}
 
 	refreshParticipantSlots(participant) {

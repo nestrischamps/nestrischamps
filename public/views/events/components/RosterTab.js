@@ -44,7 +44,7 @@ export function RosterTab({
 	onError,
 }) {
 	const [query, setQuery] = useState('');
-	const [filter, setFilter] = useState('all'); // 'all' | 'overflow'
+	const [filter, setFilter] = useState('all'); // 'all' | 'overflow' | 'pb'
 	const [selectedId, setSelectedId] = useState(null);
 	const [draft, setDraft] = useState(null);
 	const [dirty, setDirty] = useState(false);
@@ -64,13 +64,25 @@ export function RosterTab({
 	const cancelQcRef = useRef(false);
 	const hiddenFrameRef = useRef(null);
 
-	const { players, overflowMap } = state;
+	const { players, overflowMap, pendingPBs = [], activeEvent = null } = state;
+	const pbByPlayer = useMemo(() => {
+		const map = new Map();
+		for (const p of pendingPBs) {
+			const k = String(p.player_id);
+			if (!map.has(k)) map.set(k, []);
+			map.get(k).push(p);
+		}
+		return map;
+	}, [pendingPBs]);
 
 	const filtered = useMemo(() => {
 		const q = query.trim().toLowerCase();
 		return players.filter(p => {
 			if (filter === 'overflow') {
 				if (!(overflowMap[String(p.id)]?.issues?.length > 0)) return false;
+			}
+			if (filter === 'pb') {
+				if (!pbByPlayer.has(String(p.id))) return false;
 			}
 			if (!q) return true;
 			return (
@@ -80,7 +92,7 @@ export function RosterTab({
 				(p.country_code || '').toLowerCase().includes(q)
 			);
 		});
-	}, [players, query, filter, overflowMap]);
+	}, [players, query, filter, overflowMap, pbByPlayer]);
 
 	const overflowCount = Object.values(overflowMap).filter(
 		r => r?.issues?.length > 0
@@ -143,7 +155,21 @@ export function RosterTab({
 				setDirty(false);
 				onNotify?.(`Added ${res.player.display_name}`);
 			} else if (selectedId) {
-				const res = await api.patch(`/events/api/players/${selectedId}`, draft);
+				const original = state.players.find(
+					p => String(p.id) === String(selectedId)
+				);
+				const payload = { ...draft };
+				if (original) {
+					for (const key of ['pb18', 'pb19', 'pb29']) {
+						if (String(payload[key] ?? '') === String(original[key] ?? '')) {
+							delete payload[key];
+						}
+					}
+				}
+				const res = await api.patch(
+					`/events/api/players/${selectedId}`,
+					payload
+				);
 				setDirty(false);
 				onNotify?.(`Saved ${res.player.display_name}`);
 				if (advanceNext) {
@@ -259,6 +285,40 @@ export function RosterTab({
 		}
 	}
 
+	async function togglePbMode() {
+		if (!activeEvent) return;
+		try {
+			const nextMode = activeEvent.config?.pb_mode === 'auto' ? 'ask' : 'auto';
+			await api.patch(`/events/api/events/${activeEvent.id}`, {
+				config: { pb_mode: nextMode },
+			});
+			onNotify?.(`PB mode set to ${nextMode}`);
+		} catch (err) {
+			onError?.(err.message || 'Failed to update PB mode');
+		}
+	}
+
+	async function handlePbAction(qualScoreId, action) {
+		if (!activeEvent) return;
+		try {
+			await api.post(`/events/api/events/${activeEvent.id}/pb/${qualScoreId}`, {
+				action,
+			});
+		} catch (err) {
+			onError?.(err.message || 'Failed to update PB status');
+		}
+	}
+
+	async function approveAllPBs() {
+		if (!activeEvent) return;
+		try {
+			await api.post(`/events/api/events/${activeEvent.id}/pb/approve-all`);
+			onNotify?.('Approved all pending PB updates');
+		} catch (err) {
+			onError?.(err.message || 'Failed to approve pending PBs');
+		}
+	}
+
 	return html`
 		<div class="ntc-roster-layout">
 			<div class="ntc-panel-card p-3">
@@ -289,6 +349,13 @@ export function RosterTab({
 							onClick=${() => setFilter('overflow')}
 						>
 							Overflow (${overflowCount})
+						</button>
+						<button
+							type="button"
+							class=${`button is-small ${filter === 'pb' ? 'is-warning' : 'is-dark'}`}
+							onClick=${() => setFilter('pb')}
+						>
+							PB (${pendingPBs.length})
 						</button>
 					</div>
 
@@ -331,6 +398,31 @@ export function RosterTab({
 					>
 						Check All Cards
 					</button>
+					${
+						activeEvent &&
+						html`
+							<button
+								type="button"
+								class="button is-small is-dark"
+								title="Toggle whether qualifier high scores auto-update profile card PBs"
+								onClick=${togglePbMode}
+							>
+								PB: ${activeEvent.config?.pb_mode === 'auto' ? 'Auto' : 'Ask'}
+							</button>
+						`
+					}
+					${
+						pendingPBs.length > 0 &&
+						html`
+							<button
+								type="button"
+								class="button is-small is-warning"
+								onClick=${approveAllPBs}
+							>
+								Approve All (${pendingPBs.length})
+							</button>
+						`
+					}
 				</div>
 
 				${
@@ -383,6 +475,7 @@ export function RosterTab({
 							}
 							${filtered.map(p => {
 								const ov = overflowMap[String(p.id)];
+								const pbs = pbByPlayer.get(String(p.id)) || [];
 								const isSel = String(p.id) === String(selectedId);
 								return html`
 									<tr
@@ -421,6 +514,10 @@ export function RosterTab({
 										<td>${(p.style || '').toUpperCase()}</td>
 										<td class="has-text-right ntc-mono">
 											${p.pb18 ? formatScore(p.pb18) : '-'}
+											${
+												pbs.length > 0 &&
+												html`<span class="ntc-qc-badge is-pb ml-1">+PB</span>`
+											}
 										</td>
 										<td>
 											${
@@ -504,6 +601,40 @@ export function RosterTab({
 											}
 										</div>
 									</div>
+
+									${
+										!isNew &&
+										(pbByPlayer.get(String(selectedId)) || []).map(
+											pb => html`
+												<div
+													key=${pb.qual_score_id}
+													class="notification is-warning is-light is-size-7 py-2 px-3 mb-2 is-flex is-justify-content-space-between is-align-items-center"
+												>
+													<span>
+														New Lvl ${pb.start_level} PB:
+														${formatScore(pb.current_pb)} →
+														<strong>${formatScore(pb.score)}</strong>
+													</span>
+													<div class="buttons mb-0">
+														<button
+															type="button"
+															class="button is-small is-success"
+															onClick=${() => handlePbAction(pb.qual_score_id, 'approve')}
+														>
+															Approve
+														</button>
+														<button
+															type="button"
+															class="button is-small is-dark"
+															onClick=${() => handlePbAction(pb.qual_score_id, 'ignore')}
+														>
+															Ignore
+														</button>
+													</div>
+												</div>
+											`
+										)
+									}
 
 									<div class="columns is-variable is-2">
 										<div class="column is-narrow">

@@ -105,6 +105,29 @@ export function sanitizeGoogleSheetsCsvUrl(rawUrl) {
 	return `https://docs.google.com${parsed.pathname}${qs ? `?${qs}` : ''}`;
 }
 
+export function sanitizeAppsScriptWebhookUrl(rawUrl) {
+	const trimmed = String(rawUrl || '').trim();
+	let parsed;
+	try {
+		parsed = new URL(trimmed);
+	} catch (err) {
+		throw new HttpError(400, 'Invalid webhook URL', { cause: err });
+	}
+	if (parsed.protocol !== 'https:' || parsed.hostname !== 'script.google.com') {
+		throw new HttpError(
+			400,
+			'Webhook URL must be an https://script.google.com Apps Script URL'
+		);
+	}
+	if (
+		!/^\/macros\/(?:u\/\d+\/)?s\/[A-Za-z0-9_-]+\/exec$/.test(parsed.pathname)
+	) {
+		throw new HttpError(400, 'Webhook URL must match /macros/s/<id>/exec');
+	}
+	const qs = parsed.searchParams.toString();
+	return `https://script.google.com${parsed.pathname}${qs ? `?${qs}` : ''}`;
+}
+
 export function asyncHandler(fn) {
 	return (req, res, _next) => {
 		Promise.resolve(fn(req, res, _next)).catch(err => {
