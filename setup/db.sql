@@ -39,6 +39,7 @@ CREATE TABLE events (
 	status VARCHAR ( 16 ) NOT NULL DEFAULT 'draft'
 		CHECK (status IN ('draft', 'active', 'paused', 'completed')),
 	config JSONB NOT NULL DEFAULT '{}'::jsonb,
+	station_state JSONB NOT NULL DEFAULT '{}'::jsonb,
 	created_at timestamptz NOT NULL DEFAULT NOW(),
 	updated_at timestamptz NOT NULL DEFAULT NOW()
 );
@@ -97,20 +98,6 @@ CREATE INDEX IDX_scores_player_session ON scores (player_id, session);
 CREATE INDEX IDX_scores_player_level ON scores (player_id, start_level);
 CREATE INDEX IDX_scores_player_datetime ON scores (player_id, datetime);
 CREATE INDEX IDX_scores_datetime ON scores (datetime);
-
-CREATE TABLE events (
-	id BIGSERIAL PRIMARY KEY,
-	slug VARCHAR ( 128 ) UNIQUE NOT NULL,
-	name VARCHAR ( 255 ) NOT NULL,
-	status VARCHAR ( 16 ) NOT NULL DEFAULT 'draft'
-		CHECK (status IN ('draft', 'active', 'paused', 'completed')),
-	config JSONB NOT NULL DEFAULT '{}'::jsonb,
-	station_state JSONB NOT NULL DEFAULT '{}'::jsonb,
-	created_at timestamptz NOT NULL DEFAULT NOW(),
-	updated_at timestamptz NOT NULL DEFAULT NOW()
-);
-
-CREATE UNIQUE INDEX idx_events_single_active ON events ((true)) WHERE status = 'active';
 
 create table qual_scores (
 	id BIGSERIAL PRIMARY KEY,

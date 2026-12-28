@@ -13,6 +13,9 @@ CREATE TABLE IF NOT EXISTS events (
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE events
+	ADD COLUMN IF NOT EXISTS station_state JSONB NOT NULL DEFAULT '{}'::jsonb;
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_events_single_active
 	ON events ((true))
 	WHERE status = 'active';

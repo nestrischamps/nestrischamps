@@ -282,11 +282,14 @@ describe('StationRegistry', () => {
 		expect(s2Rem).toBe(3000);
 	});
 
-	it('clears lastQualScoreByStation and broadcasts scores and pending PBs on event switch', async () => {
+	it('clears lastQualScoreByStation and refreshes event-scoped players on event switch', async () => {
 		const { registry, eventDAO, eventBus } = createMocks(activeEvent);
+		const onPlayersRefreshed = jest.fn();
+		registry.onPlayersRefreshed = onPlayersRefreshed;
 		eventDAO.listQualScores = jest.fn(async () => [{ id: 77, score: 888888 }]);
 		eventDAO.getPendingPBs = jest.fn(async () => [{ qual_score_id: 77 }]);
 		await registry.init();
+		expect(eventDAO.listPlayers).toHaveBeenCalledWith('', 10);
 		registry.lastQualScoreByStation.set(1, { id: 5, score: 500000 });
 
 		await registry.setActiveEvent({
@@ -297,6 +300,15 @@ describe('StationRegistry', () => {
 		});
 
 		expect(registry.lastQualScoreByStation.size).toBe(0);
+		expect(eventDAO.listPlayers).toHaveBeenLastCalledWith('', 2);
+		expect(onPlayersRefreshed).toHaveBeenCalledTimes(2);
+		expect(onPlayersRefreshed).toHaveBeenLastCalledWith(expect.any(Array), {
+			fromEventSwitch: true,
+		});
+		expect(eventBus.broadcast).toHaveBeenCalledWith(
+			'players:updated',
+			expect.objectContaining({ players: expect.any(Array) })
+		);
 		expect(eventBus.broadcast).toHaveBeenCalledWith('scores:updated', {
 			eventId: 2,
 			scores: [{ id: 77, score: 888888 }],

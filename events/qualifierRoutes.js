@@ -139,7 +139,7 @@ export function createQualifierRouter({
 
 			const activeEvent = registry.activeEvent;
 			const events = await eventDAO.listEvents();
-			const players = await rosterDAO.listPlayers('');
+			const players = await rosterDAO.listPlayers('', activeEvent?.id ?? null);
 			const snapshot = {
 				events,
 				activeEvent,
@@ -251,11 +251,16 @@ export function createQualifierRouter({
 				player_id: row.player_id,
 				seed: idx + 1,
 			}));
-			const result = await rosterDAO.applySeeds(seedAssignments);
-			const players = await registry.refreshPlayersCache();
-			onSeedsApplied(players, result.updatedIds);
-			rosterBus?.broadcast('players:updated', { players });
-			eventBus.broadcast('players:updated', { players });
+			const result = await rosterDAO.applySeeds(seedAssignments, req.params.id);
+			const isActive =
+				registry.activeEvent &&
+				String(registry.activeEvent.id) === String(req.params.id);
+			if (isActive) {
+				const players = await registry.refreshPlayersCache();
+				onSeedsApplied(players, result.updatedIds);
+				rosterBus?.broadcast('players:updated', { players });
+				eventBus.broadcast('players:updated', { players });
+			}
 			await broadcastStandings(req.params.id);
 			res.json({ updated: result.updated, seeds: seedAssignments });
 		})
@@ -404,7 +409,10 @@ export function createQualifierRouter({
 				res.status(404).json({ error: 'Event not found' });
 				return;
 			}
-			const player = await rosterDAO.getPlayerById(req.body?.player_id);
+			const player = await rosterDAO.getPlayerById(
+				req.body?.player_id,
+				event.id
+			);
 			if (!player) {
 				throw new HttpError(400, 'Valid player_id is required');
 			}
@@ -551,7 +559,7 @@ export function createQualifierRouter({
 					exported_at: new Date().toISOString(),
 					standings: await registry.getStandings(event.id),
 					scores: await eventDAO.listQualScores(event.id),
-					roster: await rosterDAO.listPlayers(''),
+					roster: await rosterDAO.listPlayers('', event.id),
 				};
 				const data = dataset === 'all' ? payload : payload[dataset];
 				res.setHeader(
@@ -568,7 +576,7 @@ export function createQualifierRouter({
 			} else if (dataset === 'scores') {
 				rows = await eventDAO.listQualScores(event.id);
 			} else {
-				rows = await rosterDAO.listPlayers('');
+				rows = await rosterDAO.listPlayers('', event.id);
 			}
 
 			const cols = buildDatasetColumns(dataset);
@@ -605,7 +613,7 @@ export function createQualifierRouter({
 			);
 			const standings = await registry.getStandings(event.id);
 			const scores = await eventDAO.listQualScores(event.id);
-			const roster = await rosterDAO.listPlayers('');
+			const roster = await rosterDAO.listPlayers('', event.id);
 
 			const payload = {
 				action: req.body?.test ? 'test' : 'sync',

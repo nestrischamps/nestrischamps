@@ -28,6 +28,7 @@ export class StationRegistry {
 		eventBus,
 		userLookup = () => null,
 		onStationAssigned = () => {},
+		onPlayersRefreshed = () => {},
 		now = () => Date.now(),
 		telemetryIntervalMs = 1000,
 	}) {
@@ -36,6 +37,7 @@ export class StationRegistry {
 		this.eventBus = eventBus;
 		this.userLookup = userLookup;
 		this.onStationAssigned = onStationAssigned;
+		this.onPlayersRefreshed = onPlayersRefreshed;
 		this.now = now;
 		this.telemetryIntervalMs = telemetryIntervalMs;
 
@@ -58,9 +60,9 @@ export class StationRegistry {
 	}
 
 	async init() {
-		await this.refreshPlayersCache();
 		const active = await this.eventDAO.getActiveEvent();
 		this._loadEvent(active);
+		await this.refreshPlayersCache({ notifyStations: false });
 		return active;
 	}
 
@@ -82,13 +84,18 @@ export class StationRegistry {
 		this.standingsCache.delete(String(event.id));
 	}
 
-	async refreshPlayersCache({ notifyStations = true } = {}) {
+	async refreshPlayersCache({
+		notifyStations = true,
+		eventId = this.activeEvent?.id ?? null,
+		fromEventSwitch = false,
+	} = {}) {
 		const reader = this.rosterDAO || this.eventDAO;
-		const players = await reader.listPlayers('');
+		const players = await reader.listPlayers('', eventId);
 		this.playersCache.clear();
 		for (const p of players) {
 			this.playersCache.set(String(p.id), p);
 		}
+		this.onPlayersRefreshed(players, { fromEventSwitch });
 		if (notifyStations) {
 			for (let id = 1; id <= MAX_STATIONS; id++) {
 				const participant = this.getAssignedParticipant(id);
@@ -110,10 +117,15 @@ export class StationRegistry {
 
 	async setActiveEvent(event) {
 		this._loadEvent(event);
+		const players = await this.refreshPlayersCache({
+			notifyStations: false,
+			fromEventSwitch: true,
+		});
 		for (let id = 1; id <= MAX_STATIONS; id++) {
 			this.onStationAssigned(id, this.getAssignedParticipant(id));
 		}
 		this.eventBus?.broadcast('event:updated', { event: this.activeEvent });
+		this.eventBus?.broadcast('players:updated', { players });
 		this.eventBus?.broadcast('stations:updated', {
 			wave: this.getWaveSnapshot(),
 			stations: this.getStationsSnapshot(),
