@@ -142,11 +142,75 @@
 				white-space: nowrap;
 			}
 
-			canvas.plot {
-				display: block;
+			.plot-wrap {
+				position: relative;
 				width: 944px;
 				background: var(--surface-alt);
 				border-radius: 2px;
+				overflow: hidden;
+			}
+
+			canvas.plot {
+				position: relative;
+				z-index: 1;
+				display: block;
+				width: 944px;
+				background: transparent;
+			}
+
+			.hover-cursor {
+				position: absolute;
+				top: 0;
+				bottom: 0;
+				left: 0;
+				z-index: 0;
+				display: none;
+				pointer-events: none;
+				background: rgba(56, 189, 248, 0.14);
+			}
+
+			.hover-cursor::after {
+				content: '';
+				position: absolute;
+				top: 0;
+				bottom: 0;
+				width: 1px;
+				background: rgba(56, 189, 248, 0.72);
+			}
+
+			.plot-wrap[data-hover-group='clear'] .hover-cursor {
+				width: 4px;
+			}
+
+			.plot-wrap[data-hover-group='clear'] .hover-cursor::after {
+				left: 2px;
+			}
+
+			.plot-wrap[data-hover-group='piece'] .hover-cursor {
+				width: 3px;
+			}
+
+			.plot-wrap[data-hover-group='piece'] .hover-cursor::after {
+				left: 1px;
+			}
+
+			.panel.is-hovering {
+				border-color: rgba(56, 189, 248, 0.45);
+			}
+
+			.panel.is-hovering .rail-kpi .kpi-value,
+			.panel.is-hovering #piece_count,
+			.panel.is-hovering .iconv-mini-val,
+			.panel.is-hovering .iconv-mini-pct {
+				color: #7dd3fc;
+			}
+
+			.hover-tag {
+				font-family: var(--font-mono);
+				font-size: 10px;
+				font-weight: 700;
+				color: #7dd3fc;
+				margin-left: 6px;
 			}
 
 			.y-axis {
@@ -1275,7 +1339,13 @@
 				<section class="panel" id="clear_timeline">
 					<div class="track-row clear-track">
 						<div class="rail-kpi">
-							<span class="micro-label">Tetris Rate</span>
+							<span class="micro-label"
+								>Tetris Rate<span
+									class="hover-tag"
+									id="clear_hover_tag"
+									hidden
+								></span
+							></span>
 							<span class="kpi-value" id="trt_value">00%</span>
 							<div class="clear-counts" id="clear_counts">
 								<span title="Singles"
@@ -1296,12 +1366,15 @@
 								>
 							</div>
 						</div>
-						<canvas
-							class="plot"
-							id="trt_canvas"
-							width="944"
-							height="108"
-						></canvas>
+						<div class="plot-wrap" data-hover-group="clear">
+							<div class="hover-cursor"></div>
+							<canvas
+								class="plot"
+								id="trt_canvas"
+								width="944"
+								height="108"
+							></canvas>
+						</div>
 						<div class="y-axis" id="trt_axis">
 							<span class="tick" style="top: 6px">100%</span>
 							<span class="tick" style="top: 30px">75%</span>
@@ -1319,12 +1392,15 @@
 							<span class="kpi-value" id="eff_value">00%</span>
 							<span class="kpi-sub" id="eff_raw">0 / 300</span>
 						</div>
-						<canvas
-							class="plot"
-							id="eff_canvas"
-							width="944"
-							height="108"
-						></canvas>
+						<div class="plot-wrap" data-hover-group="clear">
+							<div class="hover-cursor"></div>
+							<canvas
+								class="plot"
+								id="eff_canvas"
+								width="944"
+								height="108"
+							></canvas>
+						</div>
 						<div class="y-axis" id="eff_axis">
 							<span class="tick" style="top: 6px">100%</span>
 							<span class="tick" style="top: 30px">75%</span>
@@ -1405,12 +1481,15 @@
 								</div>
 							</div>
 
-							<canvas
-								class="plot"
-								id="pieces_canvas"
-								width="944"
-								height="140"
-							></canvas>
+							<div class="plot-wrap" data-hover-group="piece">
+								<div class="hover-cursor"></div>
+								<canvas
+									class="plot"
+									id="pieces_canvas"
+									width="944"
+									height="140"
+								></canvas>
+							</div>
 
 							<div class="piece-axis-list" id="piece_axis_list">
 								<div class="piece-axis-item" data-piece="T">
@@ -1459,12 +1538,15 @@
 								<span class="iconv-drt-val" id="iconv_drt_ratio">0/0</span>
 							</div>
 						</div>
-						<canvas
-							class="plot"
-							id="iconv_canvas"
-							width="944"
-							height="25"
-						></canvas>
+						<div class="plot-wrap" data-hover-group="piece">
+							<div class="hover-cursor"></div>
+							<canvas
+								class="plot"
+								id="iconv_canvas"
+								width="944"
+								height="25"
+							></canvas>
+						</div>
 						<div class="iconv-gutter">
 							<span class="iconv-mini-pct" id="iconv_track_pct">--</span>
 							<span class="iconv-drt-pct" id="iconv_drt_pct">--</span>
@@ -1513,12 +1595,15 @@
 									>LOSSES <span id="das_losses">00</span></span
 								>
 							</div>
-							<canvas
-								class="plot"
-								id="das_canvas"
-								width="944"
-								height="84"
-							></canvas>
+							<div class="plot-wrap" data-hover-group="piece">
+								<div class="hover-cursor"></div>
+								<canvas
+									class="plot"
+									id="das_canvas"
+									width="944"
+									height="84"
+								></canvas>
+							</div>
 							<div class="y-axis">
 								<span class="tick" style="top: 6px">16</span>
 								<span class="tick" style="top: 33px">10</span>
@@ -1538,7 +1623,8 @@
 								style="justify-content: space-between"
 							>
 								<span class="track-head-stat"
-									>LAST: <strong id="eval_last">--</strong></span
+									><span id="eval_last_label">LAST:</span>
+									<strong id="eval_last">--</strong></span
 								>
 								<div class="grade-legend">
 									<span>
@@ -1581,12 +1667,15 @@
 								<span class="kpi-value" id="eval_mean_loss">--</span>
 								<span class="kpi-sub" id="eval_rated_count">RATED 000</span>
 							</div>
-							<canvas
-								class="plot"
-								id="eval_canvas"
-								width="944"
-								height="84"
-							></canvas>
+							<div class="plot-wrap" data-hover-group="piece">
+								<div class="hover-cursor"></div>
+								<canvas
+									class="plot"
+									id="eval_canvas"
+									width="944"
+									height="84"
+								></canvas>
+							</div>
 							<div class="y-axis" id="eval_axis">
 								<span class="tick" style="top: 6px">0</span>
 								<span class="tick" style="top: 23px">-0.08</span>
@@ -1623,12 +1712,15 @@
 								<span class="kpi-value" id="acc_value">--</span>
 								<span class="kpi-sub" id="acc_l20_sub">LAST 20 --</span>
 							</div>
-							<canvas
-								class="plot"
-								id="acc_canvas"
-								width="944"
-								height="108"
-							></canvas>
+							<div class="plot-wrap" data-hover-group="piece">
+								<div class="hover-cursor"></div>
+								<canvas
+									class="plot"
+									id="acc_canvas"
+									width="944"
+									height="108"
+								></canvas>
+							</div>
 							<div class="y-axis" id="acc_axis">
 								<span class="tick" style="top: 6px">100%</span>
 								<span class="tick" style="top: 30px">75%</span>
@@ -1681,12 +1773,15 @@
 									<span class="state-pill clean_slope" id="pill_cs">CS</span>
 								</div>
 							</div>
-							<canvas
-								class="plot"
-								id="board_canvas"
-								width="944"
-								height="148"
-							></canvas>
+							<div class="plot-wrap" data-hover-group="piece">
+								<div class="hover-cursor"></div>
+								<canvas
+									class="plot"
+									id="board_canvas"
+									width="944"
+									height="148"
+								></canvas>
+							</div>
 							<div class="y-axis">
 								<span class="tick" style="top: 4px">20</span>
 								<span class="tick" style="top: 52px">10</span>
@@ -2003,7 +2098,46 @@
 			const dasOkEl = document.getElementById('das_ok');
 			const dasGreatEl = document.getElementById('das_great');
 
+			const evalLastLabelEl = document.getElementById('eval_last_label');
 			const evalLastEl = document.getElementById('eval_last');
+			const clearHoverTagEl = document.getElementById('clear_hover_tag');
+			const clearTimelineEl = document.getElementById('clear_timeline');
+			const piecesPanelEl = document.getElementById('pieces_panel');
+			const dasPanelEl = document.getElementById('das_panel');
+			const evalPanelEl = document.getElementById('eval_panel');
+			const boardPanelEl = document.getElementById('board_panel');
+			const pieceHoverPanels = [
+				piecesPanelEl,
+				dasPanelEl,
+				evalPanelEl,
+				boardPanelEl,
+			];
+			const hoverWraps = {
+				clear: Array.from(
+					document.querySelectorAll('.plot-wrap[data-hover-group="clear"]')
+				),
+				piece: Array.from(
+					document.querySelectorAll('.plot-wrap[data-hover-group="piece"]')
+				),
+			};
+			const hoverCursors = {
+				clear: hoverWraps.clear.map(el => el.querySelector('.hover-cursor')),
+				piece: hoverWraps.piece.map(el => el.querySelector('.hover-cursor')),
+			};
+			const hoverState = { group: null, slot: -1 };
+			const clearHoverMeta = { clears: [], drawStart: 0 };
+			const pieceHoverMeta = {
+				frame: null,
+				pieces: [],
+				drawStart: 0,
+				hasDasData: false,
+				dasLossesPrefix: [],
+			};
+			const evalHoverMeta = {
+				recentLosses: [],
+				slots: [],
+				liveSnapshot: null,
+			};
 			const evalMeanLossEl = document.getElementById('eval_mean_loss');
 			const evalRatedCountEl = document.getElementById('eval_rated_count');
 			const gradePctEls = {
@@ -2392,18 +2526,15 @@
 				}
 			}
 
-			function renderClearTracks(frame) {
-				const clears = frame?.clears || [];
-				const last = peek(clears);
-
-				if (last) {
-					trtValueEl.textContent = getPercent(last.tetris_rate);
+			function renderClearKPIs(entry, hoverIdx = null) {
+				if (entry) {
+					trtValueEl.textContent = getPercent(entry.tetris_rate);
 					effValueEl.textContent = getPercent(
-						getEfficiencyRatio(last.efficiency)
+						getEfficiencyRatio(entry.efficiency)
 					);
-					effRawEl.textContent = `${Math.round(last.efficiency)} / 300`;
+					effRawEl.textContent = `${Math.round(entry.efficiency)} / 300`;
 					for (let n = 1; n <= 4; n++) {
-						clearCountEls[n].textContent = last.clears[n]?.count ?? 0;
+						clearCountEls[n].textContent = entry.clears[n]?.count ?? 0;
 					}
 				} else {
 					trtValueEl.textContent = '00%';
@@ -2414,8 +2545,34 @@
 					}
 				}
 
+				if (hoverIdx !== null) {
+					clearHoverTagEl.textContent = `#${hoverIdx + 1}`;
+					clearHoverTagEl.hidden = false;
+				} else {
+					clearHoverTagEl.hidden = true;
+				}
+			}
+
+			function renderClearTracks(frame) {
+				const clears = frame?.clears || [];
+				const last = peek(clears);
+				const drawStart = Math.max(0, clears.length - MAX_CLEARS);
+				clearHoverMeta.clears = clears;
+				clearHoverMeta.drawStart = drawStart;
+
 				renderClearGraph(trtCtx, clears, c => c.tetris_rate);
 				renderClearGraph(effCtx, clears, c => getEfficiencyRatio(c.efficiency));
+
+				if (hoverState.group === 'clear') {
+					const idx = drawStart + hoverState.slot;
+					if (idx >= 0 && idx < clears.length) {
+						renderClearKPIs(clears[idx], idx);
+					} else {
+						clearHover();
+					}
+				} else {
+					renderClearKPIs(last, null);
+				}
 			}
 
 			// Level palette sync for piece sprites
@@ -2581,40 +2738,21 @@
 				renderLevelPalette(level);
 			}
 
-			// Group B Track 1: Piece Distribution & Droughts
-			function renderPieceDistribution(frame) {
-				const pieces = frame?.pieces || [];
-				const lastPiece = peek(pieces);
-				const total = pieces.length;
-
-				pieceCountEl.textContent = total.toString().padStart(3, '0');
-				dev28El.textContent = lastPiece
-					? (lastPiece.deviation_28 * 100).toFixed(1)
+			function renderPieceDistributionKPIs(piece, displayCount) {
+				pieceCountEl.textContent = displayCount.toString().padStart(3, '0');
+				dev28El.textContent = piece
+					? (piece.deviation_28 * 100).toFixed(1)
 					: '0.0';
-				dev56El.textContent = lastPiece
-					? (lastPiece.deviation_56 * 100).toFixed(1)
+				dev56El.textContent = piece
+					? (piece.deviation_56 * 100).toFixed(1)
 					: '0.0';
-				devAllEl.textContent = lastPiece
-					? (lastPiece.deviation * 100).toFixed(1)
+				devAllEl.textContent = piece
+					? (piece.deviation * 100).toFixed(1)
 					: '0.0';
 
-				clearCanvas(piecesCtx);
-				const drawStart = Math.max(0, total - MAX_PIECES);
-				const drawEnd = total - 1;
-
-				drawVerticalGuides(piecesCtx, total, drawStart, PIECE_PITCH, 28);
-
-				// Horizontal row dividers inside the canvas
-				piecesCtx.fillStyle = 'rgba(28, 35, 51, 0.7)';
-				for (let r = 1; r < PIECES.length; r++) {
-					piecesCtx.fillRect(0, r * 20, PIECE_PLOT_W, 1);
-				}
-
-				PIECES.forEach((name, rowIdx) => {
+				PIECES.forEach(name => {
 					const ui = pieceRows[name];
-					const data = lastPiece?.pieces?.[name];
-					const yTop = rowIdx * 20;
-
+					const data = piece?.pieces?.[name];
 					if (!data) {
 						ui.count.textContent = '000';
 						ui.pct.textContent = '00%';
@@ -2641,6 +2779,38 @@
 						'panic',
 						isPanic && data.drought < data.max_drought
 					);
+				});
+			}
+
+			// Group B Track 1: Piece Distribution & Droughts
+			function renderPieceDistribution(frame) {
+				const pieces = frame?.pieces || [];
+				const lastPiece = peek(pieces);
+				const total = pieces.length;
+
+				clearCanvas(piecesCtx);
+				const drawStart = Math.max(0, total - MAX_PIECES);
+				const drawEnd = total - 1;
+				pieceHoverMeta.frame = frame;
+				pieceHoverMeta.pieces = pieces;
+				pieceHoverMeta.drawStart = drawStart;
+
+				if (hoverState.group !== 'piece') {
+					renderPieceDistributionKPIs(lastPiece, total);
+				}
+
+				drawVerticalGuides(piecesCtx, total, drawStart, PIECE_PITCH, 28);
+
+				// Horizontal row dividers inside the canvas
+				piecesCtx.fillStyle = 'rgba(28, 35, 51, 0.7)';
+				for (let r = 1; r < PIECES.length; r++) {
+					piecesCtx.fillRect(0, r * 20, PIECE_PLOT_W, 1);
+				}
+
+				PIECES.forEach((name, rowIdx) => {
+					const data = lastPiece?.pieces?.[name];
+					const yTop = rowIdx * 20;
+					if (!data) return;
 
 					const droughtColor = name === 'I' ? '#ff9f1c' : '#4b5568';
 					const indexes = data.indexes ? data.indexes.slice(0) : [];
@@ -2761,6 +2931,24 @@
 				}
 			}
 
+			function renderDasKPIs(piece, cumulativeLosses, hasDasData) {
+				if (piece && hasDasData) {
+					dasAvgEl.textContent = piece.das.avg.toFixed(1).padStart(4, '0');
+					dasLossesEl.textContent = cumulativeLosses
+						.toString()
+						.padStart(2, '0');
+					dasGreatEl.textContent = piece.das.great.toString().padStart(3, '0');
+					dasOkEl.textContent = piece.das.ok.toString().padStart(3, '0');
+					dasBadEl.textContent = piece.das.bad.toString().padStart(3, '0');
+				} else {
+					dasAvgEl.textContent = '--.-';
+					dasLossesEl.textContent = '00';
+					dasGreatEl.textContent = '000';
+					dasOkEl.textContent = '000';
+					dasBadEl.textContent = '000';
+				}
+			}
+
 			function renderDasGraph(frame) {
 				if (!dasVisible) return;
 				const pieces = frame?.pieces || [];
@@ -2771,25 +2959,20 @@
 						lastPiece.das.great + lastPiece.das.ok + lastPiece.das.bad > 0)
 				);
 				const allPieces = hasDasData ? pieces.slice(0) : [];
+				const dasLossesPrefix = [];
+				let lossCount = 0;
 
-				if (lastPiece && hasDasData) {
-					let lossCount = 0;
+				if (hasDasData) {
 					for (let i = 0; i < allPieces.length; i++) {
 						if (allPieces[i].das_loss) lossCount++;
+						dasLossesPrefix.push(lossCount);
 					}
-					dasAvgEl.textContent = lastPiece.das.avg.toFixed(1).padStart(4, '0');
-					dasLossesEl.textContent = lossCount.toString().padStart(2, '0');
-					dasGreatEl.textContent = lastPiece.das.great
-						.toString()
-						.padStart(3, '0');
-					dasOkEl.textContent = lastPiece.das.ok.toString().padStart(3, '0');
-					dasBadEl.textContent = lastPiece.das.bad.toString().padStart(3, '0');
-				} else {
-					dasAvgEl.textContent = '--.-';
-					dasLossesEl.textContent = '00';
-					dasGreatEl.textContent = '000';
-					dasOkEl.textContent = '000';
-					dasBadEl.textContent = '000';
+				}
+				pieceHoverMeta.hasDasData = hasDasData;
+				pieceHoverMeta.dasLossesPrefix = dasLossesPrefix;
+
+				if (hoverState.group !== 'piece') {
+					renderDasKPIs(lastPiece, lossCount, hasDasData);
 				}
 
 				clearCanvas(dasCtx);
@@ -2837,6 +3020,76 @@
 				}
 			}
 
+			function renderEvalAndAccuracyKPIs(snapshot, hoverPieceIdx = null) {
+				const isHover = hoverPieceIdx !== null;
+				evalLastLabelEl.textContent = isHover
+					? `MOVE #${hoverPieceIdx + 1}:`
+					: 'LAST:';
+
+				if (!snapshot || snapshot.ratedCount <= 0) {
+					evalRatedCountEl.textContent = 'RATED 000';
+					evalMeanLossEl.textContent = '--';
+					evalLastEl.textContent = isHover ? 'UNRATED' : '--';
+					evalLastEl.style.color = '';
+					for (let g = 0; g <= 4; g++) gradePctEls[g].textContent = '0%';
+					accValueEl.textContent = '--';
+					accL20HeadEl.textContent = '--';
+					accL50HeadEl.textContent = '--';
+					accL100HeadEl.textContent = '--';
+					accL20SubEl.textContent = 'LAST 20 --';
+					return;
+				}
+
+				const { ratedCount, meanLoss, rating, grades, lossCount } = snapshot;
+				evalRatedCountEl.textContent = `RATED ${ratedCount
+					.toString()
+					.padStart(3, '0')}`;
+
+				const meanLossStr = meanLoss.toFixed(2);
+				evalMeanLossEl.textContent =
+					meanLossStr === '0.00' ? '0.00' : `-${meanLossStr}`;
+
+				if (rating) {
+					if (rating.grade === 4) {
+						evalLastEl.textContent = GRADE_LABELS[4];
+						evalLastEl.style.color = GRADE_COLORS[4];
+					} else {
+						evalLastEl.textContent = `-${rating.evalLoss.toFixed(2)} Teq`;
+						evalLastEl.style.color = GRADE_COLORS[rating.grade];
+					}
+				} else {
+					evalLastEl.textContent = isHover ? 'UNRATED' : '--';
+					evalLastEl.style.color = '';
+				}
+
+				for (let g = 0; g <= 4; g++) {
+					gradePctEls[g].textContent = `${Math.round(
+						(grades[g] / ratedCount) * 100
+					)}%`;
+				}
+
+				const overallAcc = getAccuracyFromMeanLoss(meanLoss);
+				accValueEl.textContent = getPercent(overallAcc);
+
+				const getWindowAccuracyStr = windowSize => {
+					const end = lossCount;
+					const start = Math.max(0, end - windowSize);
+					const count = end - start;
+					if (count <= 0) return '--';
+					let sum = 0;
+					for (let i = start; i < end; i++) {
+						sum += evalHoverMeta.recentLosses[i];
+					}
+					return getPercent(getAccuracyFromMeanLoss(sum / count));
+				};
+
+				const l20Str = getWindowAccuracyStr(20);
+				accL20HeadEl.textContent = l20Str;
+				accL20SubEl.textContent = `LAST 20 ${l20Str}`;
+				accL50HeadEl.textContent = getWindowAccuracyStr(50);
+				accL100HeadEl.textContent = getWindowAccuracyStr(100);
+			}
+
 			// Group B Tracks 3 & 4: StackRabbit Eval Loss + Running Accuracy
 			function renderEvalAndAccuracy(frame) {
 				const pieces = frame?.pieces || [];
@@ -2856,12 +3109,22 @@
 				const visibleEvalCircles = [];
 				const bestSlots = [];
 				const capBlunderSlots = [];
+				const hoverSlots = [];
 
 				for (let idx = 0; idx < rawPieces.length; idx++) {
 					const piece = rawPieces[idx];
 					const rating = piece?.rating;
 					if (!rating) {
 						if (piece?.rating_skipped) skippedCount++;
+						if (idx >= drawStart) {
+							hoverSlots[idx - drawStart] = {
+								rating: null,
+								ratedCount,
+								meanLoss: ratedCount > 0 ? totalPenalizedLoss / ratedCount : 0,
+								grades: { ...grades },
+								lossCount: recentLosses.length,
+							};
+						}
 						continue;
 					}
 
@@ -2873,6 +3136,13 @@
 
 					if (idx >= drawStart) {
 						const slot = idx - drawStart;
+						hoverSlots[slot] = {
+							rating,
+							ratedCount,
+							meanLoss: totalPenalizedLoss / ratedCount,
+							grades: { ...grades },
+							lossCount: recentLosses.length,
+						};
 						visibleAccPoints.push({
 							slot,
 							grade: rating.grade,
@@ -2895,6 +3165,20 @@
 					}
 				}
 
+				const liveSnapshot = {
+					rating: lastRating,
+					ratedCount,
+					meanLoss: ratedCount > 0 ? totalPenalizedLoss / ratedCount : 0,
+					grades: { ...grades },
+					lossCount: recentLosses.length,
+				};
+				if (pieces.length > 0 && pieces.length - 1 >= drawStart) {
+					hoverSlots[pieces.length - 1 - drawStart] = {
+						...liveSnapshot,
+						rating: null,
+					};
+				}
+
 				const guideCount =
 					pieces.length > 0 ? Math.floor((pieces.length - 1) / 28) : 0;
 				const renderKey = `${pieces.length > 0 ? 1 : 0}|${drawStart}|${guideCount}|${ratedCount}|${skippedCount}|${totalPenalizedLoss}|${lastRating ? lastRating.evalLoss : ''}|${lastRating ? lastRating.grade : ''}`;
@@ -2906,58 +3190,12 @@
 				}
 				lastEvalRenderKey = renderKey;
 				lastRenderedRating = lastRating;
+				evalHoverMeta.recentLosses = recentLosses;
+				evalHoverMeta.slots = hoverSlots;
+				evalHoverMeta.liveSnapshot = liveSnapshot;
 
-				// Update Eval header & left rail KPIs
-				evalRatedCountEl.textContent = `RATED ${ratedCount
-					.toString()
-					.padStart(3, '0')}`;
-
-				if (ratedCount > 0) {
-					const meanLoss = totalPenalizedLoss / ratedCount;
-					const meanLossStr = meanLoss.toFixed(2);
-					evalMeanLossEl.textContent =
-						meanLossStr === '0.00' ? '0.00' : `-${meanLossStr}`;
-
-					if (lastRating) {
-						if (lastRating.grade === 4) {
-							evalLastEl.textContent = GRADE_LABELS[4];
-							evalLastEl.style.color = GRADE_COLORS[4];
-						} else {
-							evalLastEl.textContent = `-${lastRating.evalLoss.toFixed(2)} Teq`;
-							evalLastEl.style.color = GRADE_COLORS[lastRating.grade];
-						}
-					}
-
-					for (let g = 0; g <= 4; g++) {
-						gradePctEls[g].textContent = `${Math.round(
-							(grades[g] / ratedCount) * 100
-						)}%`;
-					}
-
-					const overallAcc = getAccuracyFromMeanLoss(meanLoss);
-					accValueEl.textContent = getPercent(overallAcc);
-
-					const getWindowAccuracyStr = windowSize => {
-						const slice = recentLosses.slice(-windowSize);
-						const mean = slice.reduce((s, v) => s + v, 0) / slice.length;
-						return getPercent(getAccuracyFromMeanLoss(mean));
-					};
-
-					const l20Str = getWindowAccuracyStr(20);
-					accL20HeadEl.textContent = l20Str;
-					accL20SubEl.textContent = `LAST 20 ${l20Str}`;
-					accL50HeadEl.textContent = getWindowAccuracyStr(50);
-					accL100HeadEl.textContent = getWindowAccuracyStr(100);
-				} else {
-					evalMeanLossEl.textContent = '--';
-					evalLastEl.textContent = '--';
-					evalLastEl.style.color = '';
-					for (let g = 0; g <= 4; g++) gradePctEls[g].textContent = '0%';
-					accValueEl.textContent = '--';
-					accL20HeadEl.textContent = '--';
-					accL50HeadEl.textContent = '--';
-					accL100HeadEl.textContent = '--';
-					accL20SubEl.textContent = 'LAST 20 --';
+				if (hoverState.group !== 'piece') {
+					renderEvalAndAccuracyKPIs(liveSnapshot, null);
 				}
 
 				// Render StackRabbit Eval Loss canvas
@@ -3105,40 +3343,40 @@
 				}
 			}
 
-			// Group B Track 5: Height & State
-			function renderBoardStats(frame) {
-				const pieces = frame?.pieces || [];
-				const lastPiece = peek(pieces);
-
-				if (lastPiece) {
-					const height = Math.max(
-						0,
-						Math.min(20, 20 - lastPiece.board.top_idx)
-					);
+			function renderBoardKPIs(piece) {
+				if (piece) {
+					const height = Math.max(0, Math.min(20, 20 - piece.board.top_idx));
 					stackHeightEl.textContent = height.toString().padStart(2, '0');
-					const isReady = Boolean(lastPiece.board.tetris_ready);
-					const isCovered = !isReady && Boolean(lastPiece.board.covered);
+					const isReady = Boolean(piece.board.tetris_ready);
+					const isCovered = !isReady && Boolean(piece.board.covered);
 					pillEls.tetris_ready.classList.toggle('active', isReady);
 					pillEls.tetris_ready.classList.toggle('covered', isCovered);
 					pillEls.tetris_ready.textContent = isCovered ? 'CV' : 'TR';
 					pillEls.clean_slope.classList.toggle(
 						'active',
-						Boolean(lastPiece.board.clean_slope)
+						Boolean(piece.board.clean_slope)
 					);
 					pillEls.double_well.classList.toggle(
 						'active',
-						Boolean(lastPiece.board.double_well)
+						Boolean(piece.board.double_well)
 					);
-					pillEls.drought.classList.toggle(
-						'active',
-						Boolean(lastPiece.in_drought)
-					);
+					pillEls.drought.classList.toggle('active', Boolean(piece.in_drought));
 				} else {
 					stackHeightEl.textContent = '00';
 					pillEls.tetris_ready.textContent = 'TR';
 					Object.values(pillEls).forEach(el =>
 						el.classList.remove('active', 'covered')
 					);
+				}
+			}
+
+			// Group B Track 5: Height & State
+			function renderBoardStats(frame) {
+				const pieces = frame?.pieces || [];
+				const lastPiece = peek(pieces);
+
+				if (hoverState.group !== 'piece') {
+					renderBoardKPIs(lastPiece);
 				}
 
 				clearCanvas(boardCtx);
@@ -3249,6 +3487,169 @@
 				}
 			}
 
+			function renderIConversionTrackKPIs(frame, maxPieceIdx = null) {
+				if (maxPieceIdx === null) {
+					const conv = player.game
+						? player.game.getIConversion(frame)
+						: BaseGame.getIConversion(frame);
+					iconvTrackRatioEl.textContent = `${conv.tetrises}/${conv.i_pieces}`;
+					iconvTrackPctEl.textContent =
+						conv.rate !== null ? getPercent(conv.rate) : '--';
+					iconvDrtRatioEl.textContent = `${conv.drought_tetrises}/${conv.drought_i_pieces}`;
+					iconvDrtPctEl.textContent =
+						conv.drought_rate !== null ? getPercent(conv.drought_rate) : '--';
+					return;
+				}
+
+				const lastPiece = peek(frame?.pieces || []);
+				const iData = lastPiece?.pieces?.I;
+				const indexes = iData?.indexes || [];
+				let iPieces = 0;
+				let tetrises = 0;
+				let drtI = 0;
+				let drtTetrises = 0;
+				let prevIIdx = -1;
+
+				for (let i = 0; i < indexes.length; i++) {
+					const evt = indexes[i];
+					if (evt.index > maxPieceIdx) break;
+					iPieces++;
+					const cleared = evt.clear?.cleared || 0;
+					if (cleared === 4) tetrises++;
+					if (evt.index - prevIIdx - 1 >= DROUGHT_PANIC_THRESHOLD) {
+						drtI++;
+						if (cleared === 4) drtTetrises++;
+					}
+					prevIIdx = evt.index;
+				}
+
+				iconvTrackRatioEl.textContent = `${tetrises}/${iPieces}`;
+				iconvTrackPctEl.textContent =
+					iPieces > 0 ? getPercent(Math.min(1, tetrises / iPieces)) : '--';
+				iconvDrtRatioEl.textContent = `${drtTetrises}/${drtI}`;
+				iconvDrtPctEl.textContent =
+					drtI > 0 ? getPercent(drtTetrises / drtI) : '--';
+			}
+
+			function setGroupCursor(group, slot, pitch) {
+				const cursors = hoverCursors[group];
+				const x = slot * pitch;
+				for (let i = 0; i < cursors.length; i++) {
+					cursors[i].style.display = 'block';
+					cursors[i].style.transform = `translateX(${x}px)`;
+				}
+			}
+
+			function hideAllCursors() {
+				for (const group of ['clear', 'piece']) {
+					for (let i = 0; i < hoverCursors[group].length; i++) {
+						hoverCursors[group][i].style.display = 'none';
+					}
+				}
+			}
+
+			function clearHover() {
+				if (hoverState.group === null) return;
+				const prevGroup = hoverState.group;
+				hoverState.group = null;
+				hoverState.slot = -1;
+				hideAllCursors();
+
+				clearTimelineEl.classList.remove('is-hovering');
+				pieceHoverPanels.forEach(panel =>
+					panel.classList.remove('is-hovering')
+				);
+
+				const frame = window.curFrame || player.game?.getLastFrame() || null;
+				if (prevGroup === 'clear') {
+					renderClearKPIs(peek(clearHoverMeta.clears), null);
+				} else if (prevGroup === 'piece') {
+					const pieces = pieceHoverMeta.pieces;
+					renderPieceDistributionKPIs(peek(pieces), pieces.length);
+					renderIConversionTrackKPIs(frame, null);
+					if (dasVisible) {
+						const losses =
+							pieceHoverMeta.dasLossesPrefix.length > 0
+								? peek(pieceHoverMeta.dasLossesPrefix)
+								: 0;
+						renderDasKPIs(peek(pieces), losses, pieceHoverMeta.hasDasData);
+						lastInstantDas = undefined;
+						renderInstantDas(frame?.raw?.instant_das ?? -1);
+					}
+					renderEvalAndAccuracyKPIs(evalHoverMeta.liveSnapshot, null);
+					renderBoardKPIs(peek(pieces));
+				}
+			}
+
+			function applyClearHover(slot) {
+				const idx = clearHoverMeta.drawStart + slot;
+				if (slot < 0 || idx >= clearHoverMeta.clears.length) {
+					clearHover();
+					return;
+				}
+				if (hoverState.group === 'piece') clearHover();
+				hoverState.group = 'clear';
+				hoverState.slot = slot;
+				setGroupCursor('clear', slot, CLEAR_PITCH);
+				clearTimelineEl.classList.add('is-hovering');
+				renderClearKPIs(clearHoverMeta.clears[idx], idx);
+			}
+
+			function applyPieceHover(slot) {
+				const idx = pieceHoverMeta.drawStart + slot;
+				if (slot < 0 || idx >= pieceHoverMeta.pieces.length) {
+					clearHover();
+					return;
+				}
+				if (hoverState.group === 'clear') clearHover();
+				hoverState.group = 'piece';
+				hoverState.slot = slot;
+				setGroupCursor('piece', slot, PIECE_PITCH);
+				pieceHoverPanels.forEach(panel => panel.classList.add('is-hovering'));
+
+				const piece = pieceHoverMeta.pieces[idx];
+				renderPieceDistributionKPIs(piece, idx + 1);
+				renderIConversionTrackKPIs(pieceHoverMeta.frame, idx);
+				if (dasVisible) {
+					const cumLosses = pieceHoverMeta.dasLossesPrefix[idx] ?? 0;
+					renderDasKPIs(piece, cumLosses, pieceHoverMeta.hasDasData);
+					lastInstantDas = undefined;
+					renderInstantDas(piece?.das?.cur ?? -1);
+				}
+				const evalSnap = evalHoverMeta.slots[slot] || null;
+				renderEvalAndAccuracyKPIs(evalSnap, idx);
+				renderBoardKPIs(piece);
+			}
+
+			function attachHoverListeners(group, pitch, plotW, applyFn) {
+				const wraps = hoverWraps[group];
+				for (let i = 0; i < wraps.length; i++) {
+					const wrap = wraps[i];
+					wrap.addEventListener('pointermove', event => {
+						const rect = wrap.getBoundingClientRect();
+						if (rect.width <= 0) return;
+						const x = ((event.clientX - rect.left) / rect.width) * plotW;
+						const slot = Math.floor(x / pitch);
+						if (hoverState.group === group && hoverState.slot === slot) return;
+						applyFn(slot);
+					});
+					wrap.addEventListener('pointerleave', event => {
+						if (
+							event.relatedTarget &&
+							event.relatedTarget.closest?.(
+								`.plot-wrap[data-hover-group="${group}"]`
+							)
+						) {
+							return;
+						}
+						if (hoverState.group === group) clearHover();
+					});
+				}
+			}
+
+			attachHoverListeners('clear', CLEAR_PITCH, CLEAR_PLOT_W, applyClearHover);
+			attachHoverListeners('piece', PIECE_PITCH, PIECE_PLOT_W, applyPieceHover);
+
 			function renderIConversion(frame) {
 				const conv = player.game
 					? player.game.getIConversion(frame)
@@ -3262,10 +3663,12 @@
 
 				iconvRatioEl.textContent = ratioStr;
 				iconvPctEl.textContent = pctStr;
-				iconvTrackRatioEl.textContent = ratioStr;
-				iconvTrackPctEl.textContent = pctStr;
-				iconvDrtRatioEl.textContent = drtRatioStr;
-				iconvDrtPctEl.textContent = drtPctStr;
+				if (hoverState.group !== 'piece') {
+					iconvTrackRatioEl.textContent = ratioStr;
+					iconvTrackPctEl.textContent = pctStr;
+					iconvDrtRatioEl.textContent = drtRatioStr;
+					iconvDrtPctEl.textContent = drtPctStr;
+				}
 
 				if (conv.i_pieces > 0) {
 					const tetrisPct = Math.min(
@@ -3373,6 +3776,7 @@
 				renderDroughtGauges(null);
 				renderLevelPalette(0);
 				resetGamePBs();
+				clearHover();
 			}
 
 			function showFrame(frame) {
@@ -3381,7 +3785,9 @@
 				syncDasVisibility(frame, { redrawOnChange: false });
 				renderStageForFrame(frame);
 				renderTelemetry(frame);
-				renderInstantDas(frame.raw.instant_das);
+				if (hoverState.group !== 'piece') {
+					renderInstantDas(frame.raw.instant_das);
+				}
 				renderClearTracks(frame);
 				renderPieceDistribution(frame);
 				renderIConversionTrack(frame);
@@ -3389,6 +3795,9 @@
 				renderEvalAndAccuracy(frame);
 				renderBoardStats(frame);
 				renderDroughtGauges(frame);
+				if (hoverState.group === 'piece') {
+					applyPieceHover(hoverState.slot);
+				}
 			}
 
 			// Subtle Tetris flash overlay
@@ -3412,7 +3821,9 @@
 			player.onGameReset = resetUI;
 			player.onValidFrame = frame => {
 				syncDasVisibility(frame);
-				renderInstantDas(frame.raw.instant_das);
+				if (hoverState.group !== 'piece') {
+					renderInstantDas(frame.raw.instant_das);
+				}
 			};
 			player.onScore = renderTelemetry;
 			player.onLevel = renderTelemetry;
@@ -3430,10 +3841,19 @@
 				renderEvalAndAccuracy(frame);
 				renderBoardStats(frame);
 				renderDroughtGauges(frame);
+				if (hoverState.group === 'piece') {
+					applyPieceHover(hoverState.slot);
+				}
 			};
 			player.onMoveRating = () => {
 				const lastFrame = player.game?.getLastFrame();
 				if (lastFrame) renderEvalAndAccuracy(lastFrame);
+				if (hoverState.group === 'piece') {
+					renderEvalAndAccuracyKPIs(
+						evalHoverMeta.slots[hoverState.slot] || null,
+						pieceHoverMeta.drawStart + hoverState.slot
+					);
+				}
 			};
 
 			// Chat support
