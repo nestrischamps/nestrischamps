@@ -4,7 +4,7 @@ In a local tournament, players typically do not log into personal NESTrisChamps 
 
 ## Database Migration
 
-On a fresh database, `setup/db.sql` already includes all columns and `player1`..`player32`. On an existing 16-station local database, run:
+On a fresh database, `setup/db.sql` already includes all tables, enum values, and `player1`..`player32`. On an existing 16-station local database, run:
 
 ```sh
 psql "$DATABASE_URL" -f setup/20261227_event_roster.sql
@@ -40,7 +40,7 @@ The importer in [events/CsvImporter.js](../events/CsvImporter.js) detects column
 20. `Pronouns` - string
 21. `Controller` - one of `nes`, `goofy-foot`, `hyperkin-cadet`, `padless`, `keyboard`, `other`
 
-Overlong text values are truncated to the `users` table `VARCHAR` limits so a verbose form answer never aborts the import. If a Twitch handle collides with a station account (`player1`..`player32`) or another user, the importer warns and generates a placeholder login instead of failing.
+Overlong text values are truncated to the database `VARCHAR` limits (`external_id` up to 128 chars on `event_players`) so a verbose form answer never aborts the import. If a Twitch handle collides with a station account (`player1`..`player32`) or another user, the importer warns and generates a placeholder login instead of failing.
 
 ## Publishing as CSV
 
@@ -55,7 +55,7 @@ Open `/events` (also linked from `/room/admin` on private servers):
 1. Click `Import CSV`, paste the published Google Sheets CSV URL (or upload/paste CSV content), and preview the diff.
 2. Verify any unmapped columns using the column mapper, then apply the import.
 3. Imports are transactional and non-destructive: existing users and scores are never deleted. Blank cells do not overwrite existing values unless you opt in.
-4. Click `Re-sync Sheet` later to re-import updated seeds or fields from the remembered sheet URL.
+4. Click `Re-sync Sheet` later to re-import updated seeds or fields from the remembered sheet URL (stored in your browser's `localStorage`).
 
 Optional environment variable on open LANs:
 
@@ -86,7 +86,7 @@ Because the profile card font is not monospaced, text length limits are approxim
 1. Click `Check All Cards` to render every player card offscreen and flag vertical overflow, Twitch-bar collision, or horizontal clipping.
 2. Switch to the `Overflow` filter to review only flagged cards.
 3. Use `↑`/`↓` arrow keys (or `Prev` / `Next`) to step through players, trim fields, and click `Save` or `Save & Next`.
-4. Edits update the `users` table, refresh the in-memory user cache, and update any matching seated slot in Match Admin.
+4. Edits update `users`, `event_players.seed`, and manual `scores` PBs in one transaction, refresh the in-memory user cache, and update any matching seated slot in Match Admin.
 
 ![Profile card fitting cleanly in the Event Console](./assets/event_roster_fit.webp)
 
@@ -94,4 +94,4 @@ Because the profile card font is not monospaced, text length limits are approxim
 
 ## Seeds on Broadcast Overlays
 
-Seeds and sheet import keys (`external_id`) live in `event_players`, keyed by `(event_id, user_id)`, rather than on `users`. Each player has one whole-event seed per event, and a default event is created automatically on first import. Match Admin searches by clean name, while broadcast overlays automatically render `<seed>. <name>` when a positive integer seed is set for the active event.
+Seeds and sheet import keys (`external_id`) live in `event_players`, keyed by `(event_id, user_id)`, rather than on `users`. Each player has one whole-event seed per event, and you can create or switch events directly from the header dropdown in `/events` (a `Default Event` is created automatically on first load if no events exist). Match Admin searches by clean name, while broadcast overlays automatically render `<seed>. <name>` when a positive integer seed is set for the active event.

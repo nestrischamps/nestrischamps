@@ -113,7 +113,7 @@ erDiagram
 	users ||--o{ user_identities : "links OAuth"
 	users ||--o{ user_emails : "owns"
 	users ||--o{ qual_scores : "station (player_id)"
-	users |o--o{ qual_scores : "participant (on_behalf_of_user_id)"
+	users ||--o{ qual_scores : "participant (on_behalf_of_user_id)"
 	scores ||--o{ qual_scores : "qualifies"
 ```
 
