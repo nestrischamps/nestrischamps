@@ -255,7 +255,7 @@ Each placement is judged against the best move physically reachable for that pla
 Canonical `(level, lines)` normalization for low-level starts:
 
 - StackRabbit only accepts `level >= 18`, so games below Level 18 normalize `level` to `18`.
-- Under `lineoutAt29` (speeds up through 15 Hz and DAS), StackRabbit treats any state with `lines >= 230` as past the Level 29 transition (returning constant `{S = 1.0, A = 0.0}`). Because low-level starts (e.g. Level 0-9) reach 230 lines as early as Level 23, any `19 <= level <= 28` whose `lines >= (level - 6) * 10 + 10` is mapped onto `(level - 6) * 10 + (lines % 10)`, preserving exact `lines % 10` transition cadence and lines remaining to Level 29 while leaving 18/19-start games untouched. (Level-locked Level 18 trainers above 230 lines map to `120 + (lines % 10)`.)
+- Under `lineoutAt29` (speeds up through 15 Hz and DAS), StackRabbit treats any state with `lines >= 230` as past the Level 29 transition (returning constant `{S = 1.0, A = 0.0}`). Because low-level starts (e.g. Level 0-9) reach 230 lines as early as Level 23, any `19 <= level <= 28` whose `lines >= (level - 6) * 10 + 10` is mapped onto `(level - 6) * 10 + (lines % 10)`, preserving exact `lines % 10` transition cadence and lines remaining to Level 29 while leaving 18/19-start games untouched. (Level-locked Level 18 trainers at or above 230 lines map to `120 + (lines % 10)`.)
 
 Live auto-detection of input speed from game frames is rejected:
 
@@ -265,7 +265,7 @@ Live auto-detection of input speed from game frames is rejected:
 
 ### How StackRabbit currently models DAS
 
-In StackRabbit ([main.cpp](https://github.com/GregoryCannon/StackRabbit/blob/709e212/src/backend/main.cpp), [utils.hpp](https://github.com/GregoryCannon/StackRabbit/blob/709e212/src/backend/utils.hpp#L209-L221), and [engine_endpoints.md](https://github.com/GregoryCannon/StackRabbit/blob/709e212/docs/engine_endpoints.md)):
+In StackRabbit ([main.cpp](https://github.com/GregoryCannon/StackRabbit/blob/709e212/src/backend/main.cpp), [utils.hpp](https://github.com/GregoryCannon/StackRabbit/blob/709e212/src/backend/utils.hpp#L209-L224), and [engine_endpoints.md](https://github.com/GregoryCannon/StackRabbit/blob/709e212/docs/engine_endpoints.md)):
 
 - Frame-exact single-piece DAS charge simulation (`0..16`, documented in [DAS_explainer.md](https://github.com/GregoryCannon/StackRabbit/blob/709e212/docs/DAS_explainer.md)) is used in `PRECOMPUTE` and `GET_LOCK_VALUE_LOOKUP_DAS`.
 - In `rateMove`, passing `dasCharge >= 0` uses `getDasEquivalentInputTimeline(inputFrameTimeline)`, regardless of whether `dasCharge` is `0` or `16`. Because that helper switches on `inputFrameTimeline` length (`X..` -> ~12 Hz, `X...` -> ~11 Hz, `X.........` -> 10 Hz), clients must pin `inputFrameTimeline = 'X.........'` for standard DAS so results stay identical across tools.
