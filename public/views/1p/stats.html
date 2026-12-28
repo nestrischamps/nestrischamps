@@ -2900,8 +2900,9 @@
 				if (ratedCount > 0) {
 					const meanNormalizedLoss = totalNormalizedLoss / ratedCount;
 					const meanTeqLoss = meanNormalizedLoss * ACCURACY_DECAY_SCALE;
+					const meanTeqStr = meanTeqLoss.toFixed(2);
 					evalMeanLossEl.textContent =
-						meanTeqLoss === 0 ? '0.00' : `-${meanTeqLoss.toFixed(2)}`;
+						meanTeqStr === '0.00' ? '0.00' : `-${meanTeqStr}`;
 
 					if (lastRating) {
 						if (lastRating.grade === 4) {
