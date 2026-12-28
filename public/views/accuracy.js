@@ -70,10 +70,9 @@ export function evaluateMoveRating(ratings) {
 			)
 		: null;
 
-	// Use the lower of NNB and NB loss so players are not penalized for committing
-	// to the optimal NNB placement before reacting to the next box.
-	const usedAdjustment =
-		hasAfterAdj && (!hasNoAdj || afterAdjustmentLoss <= noAdjustmentLoss);
+	// Judge against AfterAdjustment whenever a next box is present so missed
+	// next-box reads are not masked by a lower NoAdjustment loss.
+	const usedAdjustment = hasAfterAdj;
 
 	const evalLoss = usedAdjustment ? afterAdjustmentLoss : noAdjustmentLoss;
 	const bestValue = usedAdjustment

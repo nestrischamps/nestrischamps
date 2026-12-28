@@ -443,14 +443,14 @@ describe('BaseGame', () => {
 				playerSurvivalNoAdjustment: 0.995,
 				playerMoveAfterAdjustment: 9.4,
 				bestMoveAfterAdjustment: 9.7,
-			}); // min(0.01, 0.30) = 0.01, grade 4
+			}); // loss = 0.30 (AfterAdjustment used over 0.01 NoAdjustment)
 
-			// Live game accuracy has all 3 rated placements (mean loss = 0.51 / 3 = 0.17)
+			// Live game accuracy has all 3 rated placements (mean loss = 0.8 / 3)
 			const liveAcc = g.getAccuracy();
 			expect(liveAcc.count).toBe(3);
-			expect(liveAcc.total_loss).toBeCloseTo(0.51, 6);
-			expect(liveAcc.mean_loss).toBeCloseTo(0.17, 6);
-			expect(liveAcc.overall).toBeCloseTo(Math.exp(-0.17 / 0.5), 6);
+			expect(liveAcc.total_loss).toBeCloseTo(0.8, 6);
+			expect(liveAcc.mean_loss).toBeCloseTo(0.8 / 3, 6);
+			expect(liveAcc.overall).toBeCloseTo(Math.exp(-(0.8 / 3) / 0.5), 6);
 
 			// Frame at piece 1 spawning (frames[1], pieces.length === 1): falling piece 0 not yet placed
 			const frameAtSpawn1 = g.frames[1];
@@ -468,12 +468,12 @@ describe('BaseGame', () => {
 			expect(accAtSpawn4.mean_loss).toBeCloseTo(0.25, 6);
 			expect(accAtSpawn4.overall).toBeCloseTo(Math.exp(-0.25 / 0.5), 6);
 
-			// Rolling window of last 2 rated moves (pieces 3 and 2, mean loss = 0.51 / 2 = 0.255)
+			// Rolling window of last 2 rated moves (pieces 3 and 2, mean loss = 0.8 / 2 = 0.4)
 			const windowAcc = g.getAccuracy(null, { window: 2 });
 			expect(windowAcc.count).toBe(2);
-			expect(windowAcc.total_loss).toBeCloseTo(0.51, 6);
-			expect(windowAcc.mean_loss).toBeCloseTo(0.255, 6);
-			expect(windowAcc.overall).toBeCloseTo(Math.exp(-0.255 / 0.5), 6);
+			expect(windowAcc.total_loss).toBeCloseTo(0.8, 6);
+			expect(windowAcc.mean_loss).toBeCloseTo(0.4, 6);
+			expect(windowAcc.overall).toBeCloseTo(Math.exp(-0.4 / 0.5), 6);
 		});
 	});
 
