@@ -357,12 +357,12 @@
 					}
 				}
 
-				// Teq loss cutoffs (aligned with StackRabbit leafValue_1 / TetrisTrainer):
+				// Teq loss cutoffs (matching MOVE_GRADE_THRESHOLDS in accuracy.js):
 				// <= 0.02 Teq: best move
-				// 0.02-0.10 Teq: good / excellent
-				// 0.10-0.30 Teq: inaccuracy
-				// 0.30-0.75 Teq: mistake
-				// > 0.75 Teq: blunder
+				// 0.02-0.08 Teq: good / excellent
+				// 0.08-0.20 Teq: inaccuracy
+				// 0.20-0.50 Teq: mistake
+				// > 0.50 Teq: blunder
 				const srabbit_ratings = {
 					best: {
 						score: 4,

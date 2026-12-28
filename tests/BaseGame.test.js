@@ -13,6 +13,7 @@ import {
 	RUNWAY,
 } from '../public/views/constants.js';
 import { getPercent } from '../public/views/utils.js';
+import { ACCURACY_DECAY_SCALE } from '../public/views/accuracy.js';
 
 describe('BaseGame', () => {
 	let game;
@@ -377,7 +378,10 @@ describe('BaseGame', () => {
 			expect(g.data.accuracy.mean_loss).toBeCloseTo(0.5, 6);
 			expect(g.data.accuracy.grades[4]).toBe(0);
 			expect(g.data.accuracy.grades[1]).toBe(1);
-			expect(g.data.accuracy.overall).toBeCloseTo(Math.exp(-1), 6);
+			expect(g.data.accuracy.overall).toBeCloseTo(
+				Math.exp(-0.5 / ACCURACY_DECAY_SCALE),
+				6
+			);
 
 			// Severe Teq blunders cap per-move penalized loss at 1.5
 			g.recordMoveRating(1, {
@@ -393,7 +397,10 @@ describe('BaseGame', () => {
 			expect(g.data.accuracy.count).toBe(2);
 			expect(g.data.accuracy.total_loss).toBeCloseTo(2.0, 6);
 			expect(g.data.accuracy.mean_loss).toBeCloseTo(1.0, 6);
-			expect(g.data.accuracy.overall).toBeCloseTo(Math.exp(-2), 6);
+			expect(g.data.accuracy.overall).toBeCloseTo(
+				Math.exp(-1.0 / ACCURACY_DECAY_SCALE),
+				6
+			);
 
 			// Legacy LINEOUT ratings (missing playerSurvivalNoAdjustment) are skipped cleanly
 			expect(
@@ -407,7 +414,10 @@ describe('BaseGame', () => {
 			expect(g.data.accuracy.count).toBe(2);
 			expect(g.data.accuracy.total_loss).toBeCloseTo(2.0, 6);
 			expect(g.data.accuracy.mean_loss).toBeCloseTo(1.0, 6);
-			expect(g.data.accuracy.overall).toBeCloseTo(Math.exp(-2), 6);
+			expect(g.data.accuracy.overall).toBeCloseTo(
+				Math.exp(-1.0 / ACCURACY_DECAY_SCALE),
+				6
+			);
 
 			// Out-of-bounds or invalid payloads return null safely
 			expect(
@@ -450,7 +460,10 @@ describe('BaseGame', () => {
 			expect(liveAcc.count).toBe(3);
 			expect(liveAcc.total_loss).toBeCloseTo(0.8, 6);
 			expect(liveAcc.mean_loss).toBeCloseTo(0.8 / 3, 6);
-			expect(liveAcc.overall).toBeCloseTo(Math.exp(-(0.8 / 3) / 0.5), 6);
+			expect(liveAcc.overall).toBeCloseTo(
+				Math.exp(-(0.8 / 3) / ACCURACY_DECAY_SCALE),
+				6
+			);
 
 			// Frame at piece 1 spawning (frames[1], pieces.length === 1): falling piece 0 not yet placed
 			const frameAtSpawn1 = g.frames[1];
@@ -466,14 +479,20 @@ describe('BaseGame', () => {
 			expect(accAtSpawn4.count).toBe(2);
 			expect(accAtSpawn4.total_loss).toBeCloseTo(0.5, 6);
 			expect(accAtSpawn4.mean_loss).toBeCloseTo(0.25, 6);
-			expect(accAtSpawn4.overall).toBeCloseTo(Math.exp(-0.25 / 0.5), 6);
+			expect(accAtSpawn4.overall).toBeCloseTo(
+				Math.exp(-0.25 / ACCURACY_DECAY_SCALE),
+				6
+			);
 
 			// Rolling window of last 2 rated moves (pieces 3 and 2, mean loss = 0.8 / 2 = 0.4)
 			const windowAcc = g.getAccuracy(null, { window: 2 });
 			expect(windowAcc.count).toBe(2);
 			expect(windowAcc.total_loss).toBeCloseTo(0.8, 6);
 			expect(windowAcc.mean_loss).toBeCloseTo(0.4, 6);
-			expect(windowAcc.overall).toBeCloseTo(Math.exp(-0.4 / 0.5), 6);
+			expect(windowAcc.overall).toBeCloseTo(
+				Math.exp(-0.4 / ACCURACY_DECAY_SCALE),
+				6
+			);
 		});
 	});
 

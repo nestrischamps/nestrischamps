@@ -42,12 +42,12 @@ describe('accuracy scoring', () => {
 		expect(getMoveGrade(0)).toBe(4);
 		expect(getMoveGrade(0.02)).toBe(4);
 		expect(getMoveGrade(0.021)).toBe(3);
-		expect(getMoveGrade(0.1)).toBe(3);
-		expect(getMoveGrade(0.101)).toBe(2);
-		expect(getMoveGrade(0.3)).toBe(2);
-		expect(getMoveGrade(0.301)).toBe(1);
-		expect(getMoveGrade(0.75)).toBe(1);
-		expect(getMoveGrade(0.751)).toBe(0);
+		expect(getMoveGrade(0.08)).toBe(3);
+		expect(getMoveGrade(0.081)).toBe(2);
+		expect(getMoveGrade(0.2)).toBe(2);
+		expect(getMoveGrade(0.201)).toBe(1);
+		expect(getMoveGrade(0.5)).toBe(1);
+		expect(getMoveGrade(0.501)).toBe(0);
 	});
 
 	it('caps penalized Teq loss to [0, ACCURACY_LOSS_CAP]', () => {
@@ -62,8 +62,14 @@ describe('accuracy scoring', () => {
 	it('maps mean Teq loss to accuracy in (0, 1]', () => {
 		expect(getAccuracyFromMeanLoss(-1)).toBe(1);
 		expect(getAccuracyFromMeanLoss(0)).toBe(1);
-		expect(getAccuracyFromMeanLoss(0.1)).toBeCloseTo(Math.exp(-0.1 / 0.5), 6);
-		expect(getAccuracyFromMeanLoss(0.5)).toBeCloseTo(Math.exp(-1), 6);
+		expect(getAccuracyFromMeanLoss(0.1)).toBeCloseTo(
+			Math.exp(-0.1 / ACCURACY_DECAY_SCALE),
+			6
+		);
+		expect(getAccuracyFromMeanLoss(0.5)).toBeCloseTo(
+			Math.exp(-0.5 / ACCURACY_DECAY_SCALE),
+			6
+		);
 		expect(getAccuracyFromMeanLoss(NaN)).toBeNull();
 	});
 
@@ -108,7 +114,10 @@ describe('accuracy scoring', () => {
 		expect(nbBetter.survivalDrop).toBeCloseTo(0.006, 6);
 		expect(nbBetter.advantageDrop).toBeCloseTo(0.1, 6);
 		expect(nbBetter.grade).toBe(2);
-		expect(nbBetter.score).toBeCloseTo(Math.exp(-0.15 / 0.5), 6);
+		expect(nbBetter.score).toBeCloseTo(
+			Math.exp(-0.15 / ACCURACY_DECAY_SCALE),
+			6
+		);
 
 		// When AfterAdjustment exists, a smaller NoAdjustment loss must not mask a missed next box
 		const missedNextBox = evaluateMoveRating({
