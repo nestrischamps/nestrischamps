@@ -71,6 +71,16 @@ export function normalizeStackRabbitLevel(level) {
 	return level <= 18 ? 18 : level;
 }
 
+export function normalizeStackRabbitLines(level, lines) {
+	// StackRabbit treats level 28 with lines >= 230 as already past the lineout
+	// transition (returning constant {S=1, A=0}). Low-level starts can reach L28
+	// above 230 lines, so clamp to the valid 18/19-start L28 line window.
+	if (level === 28 && lines >= 230) {
+		return 229;
+	}
+	return lines;
+}
+
 export function encodeBoard(field) {
 	return Array.from(field, cell => (cell ? 1 : 0)).join('');
 }
@@ -109,13 +119,14 @@ export function buildMoveParams({
 	aggressionLevel = 'safe',
 	dasCharge = -1,
 }) {
+	const resolvedLevel = normalizeStackRabbitLevel(level);
 	const resolvedDepth = parseExpectimaxDepth(
 		expectimaxDepth,
 		DEFAULT_EXPECTIMAX_DEPTH
 	);
 	const params = {
-		level: normalizeStackRabbitLevel(level),
-		lines,
+		level: resolvedLevel,
+		lines: normalizeStackRabbitLines(resolvedLevel, lines),
 		currentPiece,
 		nextPiece: nextPiece ?? null,
 		board: encodeBoard(field),

@@ -11,6 +11,7 @@ import StackRabbit, {
 	isValidExpectimaxDepth,
 	isValidInputSpeed,
 	normalizeStackRabbitLevel,
+	normalizeStackRabbitLines,
 	parseExpectimaxDepth,
 	parseTimeBudgetMs,
 	resolveInputConfig,
@@ -37,6 +38,24 @@ describe('StackRabbit client helpers', () => {
 		expect(normalizeStackRabbitLevel(19)).toBe(19);
 		expect(normalizeStackRabbitLevel(29)).toBe(29);
 		expect(normalizeStackRabbitLevel(35)).toBe(35);
+	});
+
+	it('clamps level 28 lines >= 230 to 229 for low-level starts', () => {
+		expect(normalizeStackRabbitLines(28, 225)).toBe(225);
+		expect(normalizeStackRabbitLines(28, 230)).toBe(229);
+		expect(normalizeStackRabbitLines(28, 285)).toBe(229);
+		expect(normalizeStackRabbitLines(29, 285)).toBe(285);
+		expect(normalizeStackRabbitLines(18, 130)).toBe(130);
+
+		const params = buildMoveParams({
+			level: 28,
+			lines: 280,
+			currentPiece: 'I',
+			nextPiece: 'O',
+			field: Array(200).fill(0),
+		});
+		expect(params.level).toBe(28);
+		expect(params.lines).toBe(229);
 	});
 
 	it('encodes board arrays as 0/1 strings', () => {
