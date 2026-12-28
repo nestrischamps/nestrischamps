@@ -5,7 +5,6 @@ import { MemoryFrameProjector } from '/js/MemoryFrame.js';
 import { peek } from '/views/utils.js';
 import StackRabbit, {
 	DEFAULT_EXPECTIMAX_DEPTH,
-	DEFAULT_RATE_MOVE_PROFILE,
 	isValidInputSpeed,
 	isValidAggressionLevel,
 	parseExpectimaxDepth,
@@ -38,15 +37,6 @@ const autoplay = QueryString.get('autoplay') != '0',
 			QueryString.get('srabbit_depth') ??
 			QueryString.get('srabbit_playout_length');
 		return parseExpectimaxDepth(value, DEFAULT_EXPECTIMAX_DEPTH);
-	})(),
-	srabbit_rate_depth = (() => {
-		const value =
-			QueryString.get('srabbit_depth') ??
-			QueryString.get('srabbit_playout_length');
-		return parseExpectimaxDepth(
-			value,
-			DEFAULT_RATE_MOVE_PROFILE.expectimaxDepth
-		);
 	})(),
 	srabbit_time_budget = parseTimeBudgetMs(
 		QueryString.get('srabbit_time_budget')
@@ -474,7 +464,7 @@ async function askStackRabbit(piece_evt, game, prior_piece_evt = null) {
 			field: prior_piece_evt.field,
 			secondField: piece_evt.field,
 			inputSpeed: srabbit_input_speed,
-			expectimaxDepth: srabbit_rate_depth,
+			expectimaxDepth: srabbit_depth,
 			timeBudgetMs: srabbit_time_budget,
 			aggressionLevel: srabbit_aggression,
 			dasCharge: prior_piece_evt.das?.cur,
