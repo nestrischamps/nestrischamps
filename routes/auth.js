@@ -102,7 +102,21 @@ if (config.get('server.is_public')) {
 	});
 
 	router.get('/set_session_player/:player_id', async (req, res) => {
+		if (!/^[1-9]\d*$/.test(req.params.player_id)) {
+			res.status(404).type('text/plain').send('Local station user not found');
+			return;
+		}
 		const user = await UserDAO.getUserById(req.params.player_id);
+
+		if (!user) {
+			res
+				.status(404)
+				.type('text/plain')
+				.send(
+					'Local station user not found (run setup/20261227_event_roster.sql)'
+				);
+			return;
+		}
 
 		console.log(
 			`Retrieved local user object from DB for ${user.id} (${user.login})`

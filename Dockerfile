@@ -22,6 +22,7 @@ COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node package.json server.js ./
 COPY --chown=node:node daos ./daos
 COPY --chown=node:node domains ./domains
+COPY --chown=node:node events ./events
 COPY --chown=node:node modules ./modules
 COPY --chown=node:node public ./public
 COPY --chown=node:node routes ./routes

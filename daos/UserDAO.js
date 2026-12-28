@@ -315,6 +315,36 @@ class UserDAO {
 		return user;
 	}
 
+	syncCachedUser(row, previousLogin = null) {
+		if (!row || row.id === undefined || row.id === null) return null;
+		const user =
+			this.users_by_id.get(row.id) ||
+			this.users_by_id.get(String(row.id)) ||
+			this.users_by_id.get(Number(row.id));
+		if (!user) return null;
+
+		const oldLogin = previousLogin ?? user.login;
+		if (oldLogin && row.login && oldLogin !== row.login) {
+			if (this.users_by_login.get(oldLogin) === user) {
+				this.users_by_login.delete(oldLogin);
+			}
+		}
+		if (user.login && row.login && user.login !== row.login) {
+			if (this.users_by_login.get(user.login) === user) {
+				this.users_by_login.delete(user.login);
+			}
+		}
+
+		const nextRow = Object.prototype.hasOwnProperty.call(row, 'twitch_login')
+			? row
+			: { ...row, twitch_login: user.twitch_login };
+		user.updateUserFields(nextRow);
+		if (user.login) {
+			this.users_by_login.set(user.login, user);
+		}
+		return user;
+	}
+
 	async getUserById(id, force_fetch = false) {
 		let user = this.users_by_id.get(id);
 
@@ -333,7 +363,7 @@ class UserDAO {
 				if (!user) {
 					user = this.addUserFromData(result.rows[0]);
 				} else {
-					user.updateUserFields(result.rows[0]);
+					this.syncCachedUser(result.rows[0], user.login);
 				}
 			}
 		}

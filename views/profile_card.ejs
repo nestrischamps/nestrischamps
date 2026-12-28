@@ -1,7 +1,12 @@
 <!DOCTYPE html>
 <html>
 <head>
+<% if (typeof is_public === 'undefined' || is_public) { %>
 <%- include('partials/gtm_head') %>
+<% } else { %>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<% } %>
 <style>
 @font-face {
 	font-family: 'Gotham';
@@ -21,6 +26,7 @@ html, body {
 	font-size: var(--fsize);
 	color: var(--beige);
 	height: 100%;
+	overflow: hidden;
 }
 
 .frame {
@@ -170,7 +176,7 @@ dd.rival::first-letter {
 
 </style>
 </head>
-<body><%- include('partials/gtm_body') %>
+<body><% if (typeof is_public === 'undefined' || is_public) { %><%- include('partials/gtm_body') %><% } %>
 
 <div class="frame">
 	<section id="name">
@@ -209,7 +215,8 @@ dd.rival::first-letter {
 			<h1>Play info</h1>
 			<dl>
 				<% if (user.controller && user.controller != 'other') { %>
-					<dt class="controller">Controller</dt><dd class="controller"><%= user.controller === 'nes' ? 'Original NES' : user.controller === 'goofy-foot' ? 'Goofy-Foot' : 'Hyperkin Cadet' %></dd>
+					<% const controllerLabels = { nes: 'Original NES', 'goofy-foot': 'Goofy-Foot', 'hyperkin-cadet': 'Hyperkin Cadet', padless: 'Padless', keyboard: 'Keyboard' }; %>
+					<dt class="controller">Controller</dt><dd class="controller"><%= controllerLabels[user.controller] || user.controller %></dd>
 				<% } %>
 				<dt>Style</dt><dd><%= (user.style || '').toUpperCase() %></dd>
 				<% for (const [level, pb] of Object.entries(pbs)) { %>

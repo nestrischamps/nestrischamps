@@ -61,13 +61,13 @@ class User extends EventEmitter {
 		this.elo_rating = user_object.elo_rating || 0;
 
 		this.country_code = user_object.country_code || this.country_code || 'US';
-		this.city = user_object.city || this.city || '';
+		this.city = user_object.city ?? this.city ?? '';
 		this.timezone = user_object.timezone || this.timezone || 'UTC';
 		this.style = user_object.style || this.style || 'das';
 		this.controller = user_object.controller || this.controller || 'nes';
-		this.rival = user_object.rival || this.rival || '';
-		this.rival_reason = user_object.rival_reason || this.rival_reason || '';
-		this.interests = user_object.interests || this.interests || '';
+		this.rival = user_object.rival ?? this.rival ?? '';
+		this.rival_reason = user_object.rival_reason ?? this.rival_reason ?? '';
+		this.interests = user_object.interests ?? this.interests ?? '';
 
 		const prev_twitch_login = this.twitch_login;
 		this.twitch_login = user_object.twitch_login || null;

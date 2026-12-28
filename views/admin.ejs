@@ -277,6 +277,14 @@
 							data-testid="producer-count"
 							>0 Producers</span
 						>
+						<% if (typeof is_public === 'boolean' && !is_public) { %>
+						<a
+							href="/events"
+							class="button is-small is-dark"
+							data-testid="event-console-link"
+							>Event Console</a
+						>
+						<% } %>
 					</div>
 
 					<div

@@ -81,6 +81,7 @@ app.use((req, res, next) => {
 	next();
 });
 
+import config from './config.js';
 import authRoutes from '../routes/auth.js';
 import apiRoutes from '../routes/api.js';
 import scoreRoutes from '../routes/score.js';
@@ -93,6 +94,12 @@ app.use('/api', apiRoutes);
 app.use('/stats', scoreRoutes);
 app.use('/settings', settingsRoute);
 app.use('/system', systemRoute);
+
+if (!config.get('server.is_public')) {
+	const { mountLocalEvents } = await import('../events/index.js');
+	await mountLocalEvents(app);
+}
+
 app.use('', defaultRoutes);
 
 export default app;

@@ -26,17 +26,26 @@ router.get('/terms', (req, res) => {
 	res.render('terms');
 });
 
+let assignableUsersResolver = null;
+
+export function setAssignableUsersResolver(fn) {
+	assignableUsersResolver = typeof fn === 'function' ? fn : null;
+}
+
 router.get(
 	'/room/admin',
 	middlewares.assertSession,
 	middlewares.checkToken,
 	async (req, res) => {
-		const data = { countries };
+		const isPublic = config.get('server.is_public');
+		const data = { countries, is_public: isPublic };
 
-		if (config.get('server.is_public')) {
+		if (isPublic) {
 			data.users = null;
 		} else {
-			data.users = await UserDAO.getAssignableUsers();
+			data.users = assignableUsersResolver
+				? await assignableUsersResolver()
+				: await UserDAO.getAssignableUsers();
 
 			// Drop seed prefix (if any) - seed does not matter in admin view
 			// Being able to search players by name is much more important!
@@ -240,6 +249,7 @@ router.get('/view/profile_card/:login', async (req, res) => {
 		age: user.dob ? getAge(user.dob) : 9, // 😅
 		pbs: mapObject(pbs, v => (v ? usNumFormatter.format(v) : 0)),
 		elo_rating: usNumFormatter.format(Math.floor(user.elo_rating)),
+		is_public: config.get('server.is_public'),
 	});
 });
 
