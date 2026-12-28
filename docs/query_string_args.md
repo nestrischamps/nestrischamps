@@ -35,7 +35,7 @@ Caveat: global args apply to **MOST** layouts, but some layouts may not understa
 | `combot` | `0`: No commentary bot<br>`1`: Activate commentary bot | `0` | Commentary bot uses the browser [Speech API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Speech_API) to give score updates for the first match in an NTC room (between player 1 and 2)|
 | `lang` | `en`: Commentary bot in English<br>`fr`: Commentary bot in French | `en` | This argument controls the `combot` (see above)|
 | `srabbit` | `0`: DON'T show Stack Rabbit placement recommendations<br>`1`: Show Stack Rabbit placement recommendations | `0` | |
-| `srabbit_input_speed` | `2`<br>`6`<br>`7`<br>`8`<br>`10`<br>`11`<br>`12`<br>`13`<br>`13_5`<br>`14`<br>`15`<br>`18`<br>`20`<br>`24`<br>`30` | `12` | This controls the tapping speed in Hz Stack Rabbit assumes to give recommendations.|
+| `srabbit_input_speed` | `das`<br>`2`<br>`6`<br>`7`<br>`8`<br>`10`<br>`11`<br>`12`<br>`13`<br>`13_5`<br>`14`<br>`15`<br>`18`<br>`20`<br>`24`<br>`30` | `12` | This controls the tapping speed in Hz Stack Rabbit assumes to give recommendations. When unset on replays, L29+ starts and games reaching L30+ auto-select `20` Hz. |
 | `srabbit_depth` | `0`: static `leafValue_1` evaluation<br>`1`: 1-ply expectimax<br>`2`: 2-ply expectimax<br>`3`: 3-ply expectimax<br>`4`: 4-ply expectimax | `2` | Controls StackRabbit expectimax depth for both move recommendations and move ratings. Higher depths are slower. (`srabbit_playout_length` is still accepted as a fallback alias.) |
 | `srabbit_time_budget` | Integer in milliseconds (`1` to `600000`) | `{not set}` | Optional per-move deadline for iterative deepening when `srabbit_depth >= 1`. Leave unset for deterministic fixed-depth evaluation. |
 

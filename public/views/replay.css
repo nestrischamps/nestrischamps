@@ -11,7 +11,8 @@
 	margin: 0.35rem 0;
 }
 
-#replay .buttons button {
+#replay .buttons button,
+#replay .buttons select {
 	margin: 0 0.5rem;
 }
 
