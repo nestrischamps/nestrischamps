@@ -149,6 +149,9 @@ StackRabbit's `src/backend/main.cpp` parses a pipe-delimited (`|`) string with a
 - `timeBudgetMs`: empty `""` for deterministic fixed-depth search, or `1..600000` ms (`0` rejected, requires `expectimaxDepth >= 1`) for iterative-deepening deadline mode.
 - `aggressionLevel`: `'safe'`, `'aggro'`, or `'hyper'` (defaults to `'safe'`).
 - `dasCharge`: `-1` for tap mode (default) or `0..16` for DAS charge.
+- `reactionTime` (`precomputeJson` only): mandatory trailing 11th field (`0..60` frames, with `nextPieceIdx = -1`).
+
+`bfsMoveSearch` does not use the pipe format; it takes positional Embind arguments `(board, level, pieceIndex, dpadCooldown, rotCooldown, returnInputSequences)`.
 
 The compiled WASM binary embeds the `leafValue_1` neural evaluator weights and is built with `-msimd128` (no external weight files or `SharedArrayBuffer` headers required).
 

@@ -106,6 +106,7 @@ export function evaluateMoveRating(ratings) {
 			: null;
 
 	const penalizedLoss = getPenalizedLoss(evalLoss);
+	if (penalizedLoss === null) return null;
 
 	return {
 		evalLoss,

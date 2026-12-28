@@ -108,7 +108,12 @@ function getStackRabbitArgString(args, includeSecondBoard = true) {
 		safeArgs.timeBudgetMs === undefined || safeArgs.timeBudgetMs === null
 			? ''
 			: String(safeArgs.timeBudgetMs);
-	const currentPieceIndex = SR_PIECES_INDEXES[safeArgs.currentPiece];
+	const currentPieceIndex = Object.hasOwn(
+		SR_PIECES_INDEXES,
+		safeArgs.currentPiece
+	)
+		? SR_PIECES_INDEXES[safeArgs.currentPiece]
+		: -1;
 	const nextPieceIndex = Object.hasOwn(SR_PIECES_INDEXES, safeArgs.nextPiece)
 		? SR_PIECES_INDEXES[safeArgs.nextPiece]
 		: -1;
