@@ -1,4 +1,4 @@
-const WASM_RABBIT_VERSION = 'f043e84';
+const WASM_RABBIT_VERSION = '709e212';
 
 var Module = {
 	initialized: false,
