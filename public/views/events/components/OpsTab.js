@@ -285,7 +285,7 @@ export function OpsTab({
 		if (!editRow || !activeEvent) return;
 
 		const patch = {
-			notes: editForm.reason || editForm.notes,
+			notes: editForm.notes,
 			reason: editForm.reason || 'Edited by operator',
 		};
 		if (

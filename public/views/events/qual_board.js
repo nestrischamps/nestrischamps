@@ -3,6 +3,7 @@ import {
 	render,
 	useState,
 	useEffect,
+	useRef,
 } from '/vendor/preact-htm.standalone.mjs';
 import { formatScore, formatCountdown, getLiveRemainingSec } from './store.js';
 
@@ -37,6 +38,8 @@ function QualBoard() {
 	const [nowMs, setNowMs] = useState(Date.now());
 	const [ticker, setTicker] = useState('');
 	const [pulseIds, setPulseIds] = useState(new Set());
+	const eventStatusRef = useRef(event?.status);
+	eventStatusRef.current = event?.status;
 
 	const cutline = params.has('top')
 		? Number(params.get('top'))
@@ -74,7 +77,13 @@ function QualBoard() {
 		});
 		es.addEventListener('stations:updated', ev => {
 			const data = safeParseJson(ev.data, {});
-			if (event.status === 'active' && data.wave) setWave(data.wave);
+			if (data.eventId !== undefined && data.eventId !== null) {
+				if (String(data.eventId) === String(event.id) && data.wave) {
+					setWave(data.wave);
+				}
+			} else if (eventStatusRef.current === 'active' && data.wave) {
+				setWave(data.wave);
+			}
 		});
 		es.addEventListener('event:updated', ev => {
 			const data = safeParseJson(ev.data, {});

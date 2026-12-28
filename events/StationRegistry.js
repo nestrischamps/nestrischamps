@@ -2,6 +2,18 @@ import { computeStandings } from './RankingEngine.js';
 
 const MAX_STATIONS = 32;
 
+function sanitizeEventForBroadcast(event) {
+	if (!event) return event;
+	const config = event.config ? { ...event.config } : {};
+	if (config.webhook) {
+		config.webhook = {
+			url: config.webhook.url || '',
+			has_secret: Boolean(config.webhook.secret),
+		};
+	}
+	return { ...event, config };
+}
+
 function createEmptyWave() {
 	return {
 		name: '',
@@ -88,9 +100,12 @@ export class StationRegistry {
 		notifyStations = true,
 		eventId = this.activeEvent?.id ?? null,
 		fromEventSwitch = false,
+		playersOverride = null,
 	} = {}) {
 		const reader = this.rosterDAO || this.eventDAO;
-		const players = await reader.listPlayers('', eventId);
+		const players = Array.isArray(playersOverride)
+			? playersOverride
+			: await reader.listPlayers('', eventId);
 		this.playersCache.clear();
 		for (const p of players) {
 			this.playersCache.set(String(p.id), p);
@@ -124,17 +139,25 @@ export class StationRegistry {
 		for (let id = 1; id <= MAX_STATIONS; id++) {
 			this.onStationAssigned(id, this.getAssignedParticipant(id));
 		}
-		this.eventBus?.broadcast('event:updated', { event: this.activeEvent });
+		this.eventBus?.broadcast('event:updated', {
+			event: sanitizeEventForBroadcast(this.activeEvent),
+		});
 		this.eventBus?.broadcast('players:updated', { players });
 		this.eventBus?.broadcast('stations:updated', {
+			eventId: this.activeEvent?.id ?? null,
 			wave: this.getWaveSnapshot(),
 			stations: this.getStationsSnapshot(),
 		});
 		if (event) {
-			const standings = await this.getStandings(event.id, { force: true });
 			const scores = this.eventDAO.listQualScores
 				? await this.eventDAO.listQualScores(event.id)
 				: [];
+			const standings = computeStandings(
+				scores,
+				event.config,
+				this.getPlayersByIdObject()
+			);
+			this.standingsCache.set(String(event.id), standings);
 			const pendingPBs = this.eventDAO.getPendingPBs
 				? await this.eventDAO.getPendingPBs(event.id)
 				: [];
@@ -181,7 +204,9 @@ export class StationRegistry {
 			};
 			this.standingsCache.delete(String(event.id));
 			const standings = await this.getStandings(event.id, { force: true });
-			this.eventBus?.broadcast('event:updated', { event: this.activeEvent });
+			this.eventBus?.broadcast('event:updated', {
+				event: sanitizeEventForBroadcast(this.activeEvent),
+			});
 			this.eventBus?.broadcast('standings:updated', {
 				eventId: event.id,
 				standings,
@@ -209,11 +234,21 @@ export class StationRegistry {
 		if (!event) return [];
 
 		const scores = await this.eventDAO.listQualScores(eventId);
-		const standings = computeStandings(
-			scores,
-			event.config,
-			this.getPlayersByIdObject()
-		);
+		const isActive = this.activeEvent && String(this.activeEvent.id) === key;
+		let playersById;
+		if (isActive) {
+			playersById = this.getPlayersByIdObject();
+		} else {
+			const reader = this.rosterDAO || this.eventDAO;
+			const eventPlayers = reader?.listPlayers
+				? await reader.listPlayers('', eventId)
+				: [];
+			playersById = {};
+			for (const p of eventPlayers) {
+				playersById[String(p.id)] = p;
+			}
+		}
+		const standings = computeStandings(scores, event.config, playersById);
 		this.standingsCache.set(key, standings);
 		return standings;
 	}
@@ -328,16 +363,19 @@ export class StationRegistry {
 				entry.remaining_sec_on_pause != null
 					? entry.remaining_sec_on_pause
 					: this.state.wave.remaining_sec_on_pause;
+			const endsMs = endsAt ? Date.parse(endsAt) : NaN;
 			const remainingSec =
-				entry.stopped ||
-				this.state.wave.status === 'ended' ||
-				this.state.wave.status === 'grace'
+				entry.stopped || this.state.wave.status === 'ended'
 					? 0
-					: this.state.wave.status === 'paused' && pausedRemaining != null
-						? pausedRemaining
-						: endsAt
-							? Math.round((Date.parse(endsAt) - nowMs) / 1000)
-							: null;
+					: this.state.wave.status === 'grace'
+						? Number.isFinite(endsMs) && endsMs > nowMs
+							? Math.round((endsMs - nowMs) / 1000)
+							: 0
+						: this.state.wave.status === 'paused' && pausedRemaining != null
+							? pausedRemaining
+							: Number.isFinite(endsMs)
+								? Math.round((endsMs - nowMs) / 1000)
+								: null;
 
 			list.push({
 				station_id: id,
@@ -434,7 +472,11 @@ export class StationRegistry {
 	async controlStationTimer(stationId, { action, deltaSec = 60 } = {}) {
 		const id = this._assertStationId(stationId);
 		const key = String(id);
-		const entry = this.state.stations[key] || {
+		const existing = this.state.stations[key];
+		if (!existing?.player_id && action !== 'reset') {
+			return this.getStationsSnapshot()[id - 1];
+		}
+		const entry = existing || {
 			player_id: null,
 			stopped: false,
 		};
@@ -449,22 +491,30 @@ export class StationRegistry {
 			entry.ends_at = new Date(baseMs + Number(deltaSec) * 1000).toISOString();
 			entry.stopped = false;
 		} else if (action === 'stop') {
+			if (entry.ends_at && Date.parse(entry.ends_at) > nowMs) {
+				entry.prev_ends_at = entry.ends_at;
+			}
 			entry.stopped = true;
 			entry.ends_at = new Date(nowMs).toISOString();
 		} else if (action === 'resume') {
 			entry.stopped = false;
-			if (!entry.ends_at || Date.parse(entry.ends_at) <= nowMs) {
+			if (entry.prev_ends_at && Date.parse(entry.prev_ends_at) > nowMs) {
+				entry.ends_at = entry.prev_ends_at;
+				delete entry.prev_ends_at;
+			} else if (!entry.ends_at || Date.parse(entry.ends_at) <= nowMs) {
 				entry.ends_at = this.state.wave.ends_at || null;
 			}
 		} else if (action === 'start') {
 			const dur =
 				Number(deltaSec) || this.activeEvent?.config?.wave_duration_sec || 3600;
 			entry.stopped = false;
+			delete entry.prev_ends_at;
 			entry.started_at = new Date(nowMs).toISOString();
 			entry.ends_at = new Date(nowMs + dur * 1000).toISOString();
 		} else if (action === 'reset') {
 			entry.stopped = false;
 			entry.ends_at = null;
+			delete entry.prev_ends_at;
 		}
 
 		this.state.stations[key] = entry;
@@ -569,14 +619,36 @@ export class StationRegistry {
 	}
 
 	async endWave({ mode = 'grace' } = {}) {
-		const nowIso = new Date(this.now()).toISOString();
+		const nowMs = this.now();
+		const nowIso = new Date(nowMs).toISOString();
+		const wasPaused = this.state.wave.status === 'paused';
+		const prevEndsMs = this.state.wave.ends_at
+			? Date.parse(this.state.wave.ends_at)
+			: NaN;
+		const clampedEndsAt =
+			mode === 'grace'
+				? wasPaused || !Number.isFinite(prevEndsMs)
+					? nowIso
+					: new Date(Math.min(prevEndsMs, nowMs)).toISOString()
+				: this.state.wave.ends_at || nowIso;
 		this.state.wave = {
 			...this.state.wave,
 			status: mode === 'grace' ? 'grace' : 'ended',
-			ends_at: this.state.wave.ends_at || nowIso,
+			ends_at: clampedEndsAt,
 			paused_at: null,
 			remaining_sec_on_pause: 0,
 		};
+		if (mode === 'grace') {
+			for (const entry of Object.values(this.state.stations)) {
+				if (!entry?.player_id || entry.stopped) continue;
+				const entryEndsMs = entry.ends_at ? Date.parse(entry.ends_at) : NaN;
+				if (wasPaused || !Number.isFinite(entryEndsMs)) {
+					entry.ends_at = nowIso;
+				} else if (entryEndsMs > nowMs) {
+					entry.ends_at = nowIso;
+				}
+			}
+		}
 		await this._persist();
 		this._broadcastStations();
 		return this.getWaveSnapshot();
@@ -593,8 +665,9 @@ export class StationRegistry {
 		const effectiveStart = Number(startTs) || this.now();
 
 		if (wave.status === 'running') {
-			if (entry.ends_at) {
-				const endsMs = Date.parse(entry.ends_at);
+			const cutoffStr = entry.ends_at || wave.ends_at;
+			if (cutoffStr) {
+				const endsMs = Date.parse(cutoffStr);
 				if (Number.isFinite(endsMs) && effectiveStart > endsMs) {
 					return false;
 				}
@@ -690,6 +763,7 @@ export class StationRegistry {
 
 	_broadcastStations() {
 		this.eventBus?.broadcast('stations:updated', {
+			eventId: this.activeEvent?.id ?? null,
 			wave: this.getWaveSnapshot(),
 			stations: this.getStationsSnapshot(),
 		});

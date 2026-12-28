@@ -155,7 +155,21 @@ export function RosterTab({
 				setDirty(false);
 				onNotify?.(`Added ${res.player.display_name}`);
 			} else if (selectedId) {
-				const res = await api.patch(`/events/api/players/${selectedId}`, draft);
+				const original = state.players.find(
+					p => String(p.id) === String(selectedId)
+				);
+				const payload = { ...draft };
+				if (original) {
+					for (const key of ['pb18', 'pb19', 'pb29']) {
+						if (String(payload[key] ?? '') === String(original[key] ?? '')) {
+							delete payload[key];
+						}
+					}
+				}
+				const res = await api.patch(
+					`/events/api/players/${selectedId}`,
+					payload
+				);
 				setDirty(false);
 				onNotify?.(`Saved ${res.player.display_name}`);
 				if (advanceNext) {

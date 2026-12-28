@@ -247,7 +247,12 @@ function getSortedTiers(tiers) {
 }
 
 function scoreThresholdKicker(entries, cfg) {
-	const threshold = Number(cfg.threshold ?? 999999) || 999999;
+	const rawThreshold = cfg.threshold;
+	const parsedThreshold =
+		rawThreshold === '' || rawThreshold === null || rawThreshold === undefined
+			? NaN
+			: Number(rawThreshold);
+	const threshold = Number.isFinite(parsedThreshold) ? parsedThreshold : 999999;
 	const kickerMode = cfg.kicker_mode || 'highest_below_threshold';
 	const sorted = [...entries].sort((a, b) => b.score - a.score || a.ts - b.ts);
 

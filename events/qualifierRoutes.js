@@ -83,8 +83,22 @@ function buildDatasetColumns(dataset) {
 function sanitizePublicEvent(event) {
 	if (!event) return event;
 	const config = event.config ? { ...event.config } : {};
-	delete config.webhook;
+	if (config.webhook) {
+		config.webhook = {
+			url: config.webhook.url || '',
+			has_secret: Boolean(config.webhook.secret),
+		};
+	}
 	return { ...event, config };
+}
+
+function isAllowedAppsScriptRedirect(urlStr) {
+	const parsed = new URL(urlStr);
+	if (parsed.protocol !== 'https:') return false;
+	const host = parsed.hostname.toLowerCase();
+	return (
+		host === 'script.google.com' || host === 'script.googleusercontent.com'
+	);
 }
 
 export function createQualifierRouter({
@@ -141,8 +155,8 @@ export function createQualifierRouter({
 			const events = await eventDAO.listEvents();
 			const players = await rosterDAO.listPlayers('', activeEvent?.id ?? null);
 			const snapshot = {
-				events,
-				activeEvent,
+				events: events.map(sanitizePublicEvent),
+				activeEvent: sanitizePublicEvent(activeEvent),
 				players,
 				wave: registry.getWaveSnapshot(),
 				stations: registry.getStationsSnapshot(),
@@ -179,7 +193,7 @@ export function createQualifierRouter({
 		asyncHandler(async (_req, res) => {
 			const events = await eventDAO.listEvents();
 			res.json({
-				events,
+				events: events.map(sanitizePublicEvent),
 				activeEventId: registry.activeEvent?.id ?? null,
 			});
 		})
@@ -194,11 +208,12 @@ export function createQualifierRouter({
 			if (req.body?.activate !== false) {
 				const activated = await eventDAO.activateEvent(event.id);
 				await registry.setActiveEvent(activated);
-				res.status(201).json({ event: activated });
+				res.status(201).json({ event: sanitizePublicEvent(activated) });
 				return;
 			}
-			eventBus.broadcast('event:updated', { event });
-			res.status(201).json({ event });
+			const safeEvent = sanitizePublicEvent(event);
+			eventBus.broadcast('event:updated', { event: safeEvent });
+			res.status(201).json({ event: safeEvent });
 		})
 	);
 
@@ -220,7 +235,7 @@ export function createQualifierRouter({
 			} else {
 				await registry.reloadActiveEventMeta(event);
 			}
-			res.json({ event });
+			res.json({ event: sanitizePublicEvent(event) });
 		})
 	);
 
@@ -234,7 +249,7 @@ export function createQualifierRouter({
 				return;
 			}
 			await registry.setActiveEvent(event);
-			res.json({ event });
+			res.json({ event: sanitizePublicEvent(event) });
 		})
 	);
 
@@ -247,11 +262,15 @@ export function createQualifierRouter({
 			const standings = await registry.getStandings(req.params.id, {
 				force: true,
 			});
-			const seedAssignments = standings.map((row, idx) => ({
+			const seedAssignments = standings.map(row => ({
 				player_id: row.player_id,
-				seed: idx + 1,
+				seed: row.rank,
 			}));
-			const result = await rosterDAO.applySeeds(seedAssignments, req.params.id);
+			const result = await rosterDAO.applySeeds(
+				seedAssignments,
+				req.params.id,
+				{ clearOthers: true }
+			);
 			const isActive =
 				registry.activeEvent &&
 				String(registry.activeEvent.id) === String(req.params.id);
@@ -281,7 +300,11 @@ export function createQualifierRouter({
 		requirePin,
 		jsonParser,
 		asyncHandler(async (req, res) => {
-			const approved = req.body?.action !== 'ignore';
+			const action = req.body?.action;
+			if (action !== 'approve' && action !== 'ignore') {
+				throw new HttpError(400, 'action must be "approve" or "ignore"');
+			}
+			const approved = action === 'approve';
 			const updated = await eventDAO.setPBApproval(
 				req.params.id,
 				req.params.qualScoreId,
@@ -411,10 +434,14 @@ export function createQualifierRouter({
 			}
 			const player = await rosterDAO.getPlayerById(
 				req.body?.player_id,
-				event.id
+				event.id,
+				{ requireMembership: true }
 			);
 			if (!player) {
-				throw new HttpError(400, 'Valid player_id is required');
+				throw new HttpError(
+					400,
+					'Valid player_id enrolled in this event is required'
+				);
 			}
 			const qualScore = await eventDAO.addManualQualScore({
 				eventId: event.id,
@@ -635,6 +662,20 @@ export function createQualifierRouter({
 				headers: { 'Content-Type': 'application/json' },
 				timeout: { request: 15000 },
 				followRedirect: true,
+				throwHttpErrors: false,
+				maxRedirects: 5,
+				hooks: {
+					beforeRedirect: [
+						options => {
+							if (!isAllowedAppsScriptRedirect(options.url.href)) {
+								throw new HttpError(
+									400,
+									'Webhook redirected to disallowed host'
+								);
+							}
+						},
+					],
+				},
 			});
 
 			const rawBody = String(response.body || '');

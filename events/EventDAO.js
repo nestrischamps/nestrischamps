@@ -138,10 +138,22 @@ export class EventDAO {
 							...existing.config.top_n,
 							...(patch.config.top_n || {}),
 						},
-						webhook: {
-							...existing.config.webhook,
-							...(patch.config.webhook || {}),
-						},
+						webhook: (() => {
+							const prev = existing.config.webhook || {};
+							const incoming = patch.config.webhook || {};
+							const nextSecret = incoming.clear_secret
+								? ''
+								: incoming.secret
+									? String(incoming.secret)
+									: prev.secret || '';
+							return {
+								url:
+									incoming.url !== undefined
+										? String(incoming.url)
+										: prev.url || '',
+								secret: nextSecret,
+							};
+						})(),
 					})
 				: existing.config;
 
@@ -469,8 +481,11 @@ export class EventDAO {
 			if (!s) continue;
 
 			const playerRes = await this.pool.query(
-				`SELECT id, display_name FROM users WHERE id = $1`,
-				[playerId]
+				`SELECT u.id, u.display_name
+				FROM users u
+				JOIN event_players ep ON ep.user_id = u.id AND ep.event_id = $2
+				WHERE u.id = $1 AND u.id > 32`,
+				[playerId, evId]
 			);
 			const p = playerRes.rows[0];
 			if (!p) continue;
@@ -654,10 +669,10 @@ export class EventDAO {
 			setClauses.push(`${col} = $${values.length}`);
 		};
 
-		if (
-			patch.status !== undefined &&
-			['valid', 'voided', 'practice'].includes(patch.status)
-		) {
+		if (patch.status !== undefined) {
+			if (!['valid', 'voided', 'practice'].includes(patch.status)) {
+				throw new HttpError(400, `Invalid qual score status: ${patch.status}`);
+			}
 			apply('status', patch.status, existing.status);
 		}
 		if (patch.score_override !== undefined) {
@@ -698,12 +713,15 @@ export class EventDAO {
 				'player id'
 			);
 			const playerRes = await this.pool.query(
-				`SELECT id, display_name FROM users WHERE id = $1`,
-				[newPlayerId]
+				`SELECT u.id, u.display_name
+				FROM users u
+				JOIN event_players ep ON ep.user_id = u.id AND ep.event_id = $2
+				WHERE u.id = $1 AND u.id > 32`,
+				[newPlayerId, evId]
 			);
 			const newPlayer = playerRes.rows[0];
 			if (!newPlayer) {
-				throw new HttpError(400, 'Player not found');
+				throw new HttpError(400, 'Player is not enrolled in this event');
 			}
 			apply(
 				'on_behalf_of_user_id',
@@ -711,6 +729,13 @@ export class EventDAO {
 				existing.on_behalf_of_user_id
 			);
 			apply('display_name', newPlayer.display_name, existing.display_name);
+		}
+		if (
+			existing.pb_approved === false &&
+			(patch.score_override !== undefined ||
+				patch.start_level_override !== undefined)
+		) {
+			apply('pb_approved', null, existing.pb_approved);
 		}
 		if (patch.round_name !== undefined) {
 			apply('round_name', String(patch.round_name), existing.round_name);

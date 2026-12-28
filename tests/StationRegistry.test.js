@@ -318,4 +318,109 @@ describe('StationRegistry', () => {
 			pendingPBs: [{ qual_score_id: 77 }],
 		});
 	});
+
+	it('clamps grace cutoff to now when ending a running or paused wave early', async () => {
+		const { registry, advanceMs, getNow } = createMocks(activeEvent);
+		await registry.init();
+		await registry.assignStation(1, { playerId: 1001 });
+		await registry.startWave({ name: 'Wave 1', durationSec: 3600 });
+
+		advanceMs(600 * 1000);
+		const endTs = getNow();
+		await registry.endWave({ mode: 'grace' });
+
+		// Game started after early grace end must NOT record
+		advanceMs(10 * 1000);
+		const late = await registry.handleGameRecorded({
+			user: { id: 1 },
+			scoreId: 901,
+			report: { score: 800000 },
+			startTs: getNow(),
+		});
+		expect(late).toBeNull();
+
+		// Game started before early grace end still records
+		const ok = await registry.handleGameRecorded({
+			user: { id: 1 },
+			scoreId: 902,
+			report: { score: 800000 },
+			startTs: endTs - 1000,
+		});
+		expect(ok).not.toBeNull();
+	});
+
+	it('enforces wave.ends_at after station reset and preserves extension across stop/resume', async () => {
+		const { registry, advanceMs, getNow } = createMocks(activeEvent);
+		await registry.init();
+		await registry.assignStation(1, { playerId: 1001 });
+		await registry.startWave({ name: 'Wave 1', durationSec: 600 });
+
+		// Unassigned station timer action is a no-op
+		await registry.controlStationTimer(5, { action: 'extend', deltaSec: 300 });
+		expect(registry.state.stations['5']).toBeUndefined();
+
+		// Stop/resume keeps extended ends_at
+		await registry.controlStationTimer(1, { action: 'extend', deltaSec: 300 });
+		const extendedEndsAt = registry.state.stations['1'].ends_at;
+		await registry.controlStationTimer(1, { action: 'stop' });
+		advanceMs(10 * 1000);
+		await registry.controlStationTimer(1, { action: 'resume' });
+		expect(registry.state.stations['1'].ends_at).toBe(extendedEndsAt);
+
+		// Reset clears personal timer, still bounded by wave.ends_at
+		await registry.controlStationTimer(1, { action: 'reset' });
+		advanceMs(700 * 1000);
+		expect(registry.isStationEligibleToRecord(1, getNow())).toBe(false);
+	});
+
+	it('loads target event players when computing standings for an inactive event', async () => {
+		const { registry, eventDAO } = createMocks(activeEvent);
+		eventDAO.listPlayers = jest.fn(async (_q, eventId) =>
+			eventId === 99
+				? [
+						{
+							id: 2001,
+							login: 'other',
+							display_name: 'Other Event Player',
+							country_code: 'JP',
+							seed: 1,
+						},
+					]
+				: [
+						{
+							id: 1001,
+							login: 'alice',
+							display_name: 'Alice',
+							country_code: 'US',
+							seed: null,
+						},
+					]
+		);
+		eventDAO.getEventById = jest.fn(async id => ({
+			...activeEvent,
+			id,
+			status: 'paused',
+		}));
+		eventDAO.listQualScores = jest.fn(async eventId =>
+			eventId === 99
+				? [
+						{
+							id: 1,
+							event_id: 99,
+							on_behalf_of_user_id: 2001,
+							display_name: 'Fallback',
+							score: 1000000,
+							status: 'valid',
+							datetime: '2026-12-27T12:00:00Z',
+						},
+					]
+				: []
+		);
+		await registry.init();
+
+		const standings = await registry.getStandings(99, { force: true });
+		expect(eventDAO.listPlayers).toHaveBeenCalledWith('', 99);
+		expect(standings[0].display_name).toBe('Other Event Player');
+		expect(standings[0].country_code).toBe('JP');
+	});
 });

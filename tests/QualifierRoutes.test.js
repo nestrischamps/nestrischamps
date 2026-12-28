@@ -273,9 +273,10 @@ describe('Qualifier routes, webhook verification, and MatchRoom station resolver
 			boardRes.render.mockImplementation(() => resolve());
 			boardHandler({ params: { slug: 'sg-regional' } }, boardRes);
 		});
-		expect(
-			boardRes.render.mock.calls[0][1].event.config.webhook
-		).toBeUndefined();
+		expect(boardRes.render.mock.calls[0][1].event.config.webhook).toEqual({
+			url: 'https://script.google.com/macros/s/AKfycbxTest/exec',
+			has_secret: true,
+		});
 
 		const [standingsHandler] = findRouteHandler(
 			router,
@@ -287,7 +288,149 @@ describe('Qualifier routes, webhook verification, and MatchRoom station resolver
 			standRes.json.mockImplementation(() => resolve());
 			standingsHandler({ params: { id: '1' } }, standRes);
 		});
-		expect(standRes.json.mock.calls[0][0].event.config.webhook).toBeUndefined();
+		expect(standRes.json.mock.calls[0][0].event.config.webhook).toEqual({
+			url: 'https://script.google.com/macros/s/AKfycbxTest/exec',
+			has_secret: true,
+		});
+	});
+
+	it('redacts webhook secrets on GET /events/api/events and /events/api/stream', async () => {
+		const eventWithSecret = {
+			id: 1,
+			slug: 'sg-regional',
+			name: 'SG Regional',
+			status: 'active',
+			config: {
+				webhook: {
+					url: 'https://script.google.com/macros/s/AKfycbxTest/exec',
+					secret: 'super-secret',
+				},
+			},
+		};
+		const router = createQualifierRouter({
+			eventDAO: {
+				listEvents: jest.fn(async () => [eventWithSecret]),
+				listQualScores: jest.fn(async () => []),
+				getPendingPBs: jest.fn(async () => []),
+			},
+			rosterDAO: { listPlayers: jest.fn(async () => []) },
+			eventBus: new EventBus(),
+			rosterBus: new EventBus(),
+			registry: {
+				activeEvent: eventWithSecret,
+				getStandings: jest.fn(async () => []),
+				getWaveSnapshot: () => ({ status: 'running' }),
+				getStationsSnapshot: () => [],
+			},
+		});
+
+		const [eventsHandler] = findRouteHandler(
+			router,
+			'get',
+			'/events/api/events'
+		);
+		const evRes = { json: jest.fn(), status: jest.fn().mockReturnThis() };
+		await new Promise(resolve => {
+			evRes.json.mockImplementation(() => resolve());
+			eventsHandler({}, evRes);
+		});
+		expect(
+			evRes.json.mock.calls[0][0].events[0].config.webhook.secret
+		).toBeUndefined();
+		expect(
+			evRes.json.mock.calls[0][0].events[0].config.webhook.has_secret
+		).toBe(true);
+
+		const [streamHandler] = findRouteHandler(
+			router,
+			'get',
+			'/events/api/stream'
+		);
+		const req = new EventEmitter();
+		const sseRes = new EventEmitter();
+		let payloadText = '';
+		sseRes.writeHead = jest.fn();
+		sseRes.flushHeaders = jest.fn();
+		sseRes.write = jest.fn(chunk => {
+			payloadText += chunk;
+		});
+		sseRes.writableEnded = false;
+		sseRes.destroyed = false;
+
+		streamHandler(req, sseRes);
+		await new Promise(resolve => setImmediate(resolve));
+		expect(payloadText).not.toContain('super-secret');
+		expect(payloadText).toContain('"has_secret":true');
+		sseRes.emit('close');
+	});
+
+	it('uses tied ranks and clearOthers on apply-seeds, and rejects invalid PB action', async () => {
+		const applySeeds = jest.fn(async () => ({
+			updated: 2,
+			updatedIds: [1, 2],
+		}));
+		const router = createQualifierRouter({
+			eventDAO: {
+				getPendingPBs: jest.fn(async () => []),
+			},
+			rosterDAO: {
+				applySeeds,
+			},
+			eventBus: new EventBus(),
+			rosterBus: new EventBus(),
+			registry: {
+				activeEvent: { id: 1 },
+				getStandings: jest.fn(async () => [
+					{ player_id: 1001, rank: 1 },
+					{ player_id: 1002, rank: 1 },
+					{ player_id: 1003, rank: 3 },
+				]),
+				refreshPlayersCache: jest.fn(async () => []),
+				invalidateStandings: jest.fn(),
+			},
+		});
+
+		const seedHandlers = findRouteHandler(
+			router,
+			'post',
+			'/events/api/events/:id/apply-seeds'
+		);
+		const seedRes = { json: jest.fn(), status: jest.fn().mockReturnThis() };
+		await new Promise(resolve => {
+			seedRes.json.mockImplementation(() => resolve());
+			seedHandlers[seedHandlers.length - 1](
+				{ params: { id: '1' }, body: {} },
+				seedRes
+			);
+		});
+		expect(applySeeds).toHaveBeenCalledWith(
+			[
+				{ player_id: 1001, seed: 1 },
+				{ player_id: 1002, seed: 1 },
+				{ player_id: 1003, seed: 3 },
+			],
+			'1',
+			{ clearOthers: true }
+		);
+
+		const pbHandlers = findRouteHandler(
+			router,
+			'post',
+			'/events/api/events/:id/pb/:qualScoreId'
+		);
+		const pbRes = {
+			status: jest.fn().mockReturnThis(),
+			json: jest.fn(),
+			headersSent: false,
+		};
+		await new Promise(resolve => {
+			pbRes.json.mockImplementation(() => resolve());
+			pbHandlers[pbHandlers.length - 1](
+				{ params: { id: '1', qualScoreId: '5' }, body: { action: 'typo' } },
+				pbRes
+			);
+		});
+		expect(pbRes.status).toHaveBeenCalledWith(400);
 	});
 
 	it('clears prior player avatar and country when refreshStationSlot reassigns a seat', () => {

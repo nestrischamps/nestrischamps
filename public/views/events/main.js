@@ -5,6 +5,7 @@ import {
 	useState,
 	useEffect,
 	useMemo,
+	useRef,
 } from '/vendor/preact-htm.standalone.mjs';
 import {
 	INITIAL_STATE,
@@ -42,6 +43,7 @@ function App() {
 	const [activeTab, setActiveTab] = useState(readHashTab);
 	const [auditPlayerFilter, setAuditPlayerFilter] = useState('');
 	const [toast, setToast] = useState('');
+	const toastTimerRef = useRef(null);
 	const [nowMs, setNowMs] = useState(Date.now());
 
 	const api = useMemo(
@@ -53,8 +55,12 @@ function App() {
 	);
 
 	function notify(msg) {
+		if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
 		setToast(msg);
-		setTimeout(() => setToast(prev => (prev === msg ? '' : prev)), 3200);
+		toastTimerRef.current = setTimeout(() => {
+			toastTimerRef.current = null;
+			setToast('');
+		}, 3200);
 	}
 
 	function reportError(msg) {

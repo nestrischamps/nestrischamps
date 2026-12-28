@@ -214,7 +214,13 @@ export function getLiveRemainingSec(
 	nowMs = Date.now(),
 	{ stopped = false, remainingOnPause = null } = {}
 ) {
-	if (stopped || wave?.status === 'ended' || wave?.status === 'grace') {
+	if (stopped || wave?.status === 'ended') {
+		return 0;
+	}
+	if (wave?.status === 'grace') {
+		if (endsAt && Date.parse(endsAt) > nowMs) {
+			return Math.round((Date.parse(endsAt) - nowMs) / 1000);
+		}
 		return 0;
 	}
 	if (wave?.status === 'paused') {

@@ -37,8 +37,8 @@ export function SyncTab({ state, api, onNotify, onError }) {
 
 	useEffect(() => {
 		setUrl(event?.config?.webhook?.url || '');
-		setSecret(event?.config?.webhook?.secret || '');
-	}, [event?.id]);
+		setSecret('');
+	}, [event?.id, event?.config?.webhook?.url]);
 
 	if (!event) {
 		return html`<div class="ntc-panel-card p-5 has-text-grey-light">
@@ -48,9 +48,11 @@ export function SyncTab({ state, api, onNotify, onError }) {
 
 	async function saveWebhook() {
 		try {
+			const webhook = secret ? { url, secret } : { url };
 			await api.patch(`/events/api/events/${event.id}`, {
-				config: { webhook: { url, secret } },
+				config: { webhook },
 			});
+			setSecret('');
 			onNotify?.('Webhook settings saved');
 		} catch (err) {
 			onError?.(err.message || 'Failed to save webhook settings');
@@ -61,11 +63,11 @@ export function SyncTab({ state, api, onNotify, onError }) {
 		setBusy(true);
 		setPushStatus(null);
 		try {
-			const res = await api.post(`/events/api/events/${event.id}/push-sheet`, {
-				url,
-				secret,
-				test,
-			});
+			const payload = secret ? { url, secret, test } : { url, test };
+			const res = await api.post(
+				`/events/api/events/${event.id}/push-sheet`,
+				payload
+			);
 			setPushStatus({
 				ok: true,
 				text: `${test ? 'Test OK' : 'Pushed'} at ${new Date(res.pushed_at).toLocaleTimeString()} (${res.counts.standings} standings, ${res.counts.scores} scores, ${res.counts.roster} roster) · HTTP ${res.statusCode}`,
@@ -123,6 +125,7 @@ export function SyncTab({ state, api, onNotify, onError }) {
 								<input
 									class="input is-small ntc-mono"
 									type=${showSecret ? 'text' : 'password'}
+									placeholder=${event?.config?.webhook?.has_secret ? 'Secret saved (enter to replace)' : 'Optional shared secret'}
 									value=${secret}
 									onInput=${e => setSecret(e.target.value)}
 								/>
