@@ -18,11 +18,10 @@ export const STACKRABBIT_INPUT_TIMELINES = {
 
 export const STACKRABBIT_AGGRESSION_LEVELS = ['safe', 'aggro', 'hyper'];
 
+export const DEFAULT_EXPECTIMAX_DEPTH = 2;
+
 export const DEFAULT_RATE_MOVE_PROFILE = Object.freeze({
-	playoutLength: 5,
-	playoutCount: 200,
-	pruningBreadth: 6,
-	playerSiblingBreadth: 6,
+	expectimaxDepth: DEFAULT_EXPECTIMAX_DEPTH,
 });
 
 export function isValidInputSpeed(value) {
@@ -35,6 +34,36 @@ export function isValidInputSpeed(value) {
 
 export function isValidAggressionLevel(value) {
 	return STACKRABBIT_AGGRESSION_LEVELS.includes(value);
+}
+
+export function isValidExpectimaxDepth(value) {
+	return Number.isInteger(value) && value >= 0 && value <= 4;
+}
+
+export function parseExpectimaxDepth(
+	value,
+	fallback = DEFAULT_EXPECTIMAX_DEPTH
+) {
+	if (typeof value === 'number') {
+		return isValidExpectimaxDepth(value) ? value : fallback;
+	}
+	if (typeof value === 'string' && /^[0-4]$/.test(value)) {
+		return parseInt(value, 10);
+	}
+	return fallback;
+}
+
+export function parseTimeBudgetMs(value) {
+	if (typeof value === 'number') {
+		return Number.isInteger(value) && value >= 1 && value <= 600000
+			? value
+			: null;
+	}
+	if (typeof value === 'string' && /^[1-9]\d{0,5}$/.test(value)) {
+		const parsed = parseInt(value, 10);
+		return parsed <= 600000 ? parsed : null;
+	}
+	return null;
 }
 
 export function normalizeStackRabbitLevel(level) {
@@ -73,21 +102,24 @@ export function buildMoveParams({
 	field,
 	secondField = null,
 	inputSpeed = '12',
-	playoutLength = 2,
-	playoutCount,
-	pruningBreadth,
-	skipNnb,
-	playerSiblingBreadth,
+	expectimaxDepth = DEFAULT_EXPECTIMAX_DEPTH,
+	stageBreadths,
+	timeBudgetMs,
+	reactionTime,
 	aggressionLevel = 'safe',
 	dasCharge = -1,
 }) {
+	const resolvedDepth = parseExpectimaxDepth(
+		expectimaxDepth,
+		DEFAULT_EXPECTIMAX_DEPTH
+	);
 	const params = {
 		level: normalizeStackRabbitLevel(level),
 		lines,
 		currentPiece,
 		nextPiece: nextPiece ?? null,
 		board: encodeBoard(field),
-		playoutLength,
+		expectimaxDepth: resolvedDepth,
 		aggressionLevel: isValidAggressionLevel(aggressionLevel)
 			? aggressionLevel
 			: 'safe',
@@ -97,17 +129,21 @@ export function buildMoveParams({
 	if (secondField) {
 		params.secondBoard = encodeBoard(secondField);
 	}
-	if (playoutCount !== undefined) {
-		params.playoutCount = playoutCount;
+	if (stageBreadths !== undefined && stageBreadths !== null) {
+		params.stageBreadths = stageBreadths;
 	}
-	if (pruningBreadth !== undefined) {
-		params.pruningBreadth = pruningBreadth;
+	if (
+		resolvedDepth >= 1 &&
+		timeBudgetMs !== undefined &&
+		timeBudgetMs !== null
+	) {
+		const parsedBudget = parseTimeBudgetMs(timeBudgetMs);
+		if (parsedBudget !== null) {
+			params.timeBudgetMs = parsedBudget;
+		}
 	}
-	if (skipNnb !== undefined) {
-		params.skipNnb = skipNnb;
-	}
-	if (playerSiblingBreadth !== undefined) {
-		params.playerSiblingBreadth = playerSiblingBreadth;
+	if (reactionTime !== undefined && reactionTime !== null) {
+		params.reactionTime = reactionTime;
 	}
 
 	return params;
@@ -157,6 +193,10 @@ export default class StackRabbit {
 		});
 	}
 
+	getLockValueLookup(params) {
+		return this.rpc('getLockValueLookup', params);
+	}
+
 	getMove(params) {
 		return this.rpc('getMove', params);
 	}
@@ -167,6 +207,18 @@ export default class StackRabbit {
 
 	getTopMoves(params) {
 		return this.rpc('getTopMoves', params);
+	}
+
+	getTopMovesHybrid(params) {
+		return this.rpc('getTopMovesHybrid', params);
+	}
+
+	precomputeJson(params) {
+		return this.rpc('precomputeJson', params);
+	}
+
+	bfsMoveSearch(params) {
+		return this.rpc('bfsMoveSearch', params);
 	}
 
 	terminate() {
@@ -244,6 +296,10 @@ export class StackRabbitPool {
 		}
 	}
 
+	getLockValueLookup(params) {
+		return this.rpc('getLockValueLookup', params);
+	}
+
 	getMove(params) {
 		return this.rpc('getMove', params);
 	}
@@ -254,6 +310,18 @@ export class StackRabbitPool {
 
 	getTopMoves(params) {
 		return this.rpc('getTopMoves', params);
+	}
+
+	getTopMovesHybrid(params) {
+		return this.rpc('getTopMovesHybrid', params);
+	}
+
+	precomputeJson(params) {
+		return this.rpc('precomputeJson', params);
+	}
+
+	bfsMoveSearch(params) {
+		return this.rpc('bfsMoveSearch', params);
 	}
 
 	terminate() {

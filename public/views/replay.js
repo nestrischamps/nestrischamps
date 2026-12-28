@@ -4,9 +4,12 @@ import BinaryFrame from '/js/BinaryFrame.js';
 import { MemoryFrameProjector } from '/js/MemoryFrame.js';
 import { peek } from '/views/utils.js';
 import StackRabbit, {
+	DEFAULT_EXPECTIMAX_DEPTH,
 	DEFAULT_RATE_MOVE_PROFILE,
 	isValidInputSpeed,
 	isValidAggressionLevel,
+	parseExpectimaxDepth,
+	parseTimeBudgetMs,
 	buildMoveParams,
 } from '/views/StackRabbit.js';
 
@@ -30,16 +33,24 @@ const autoplay = QueryString.get('autoplay') != '0',
 		const value = QueryString.get('srabbit_input_speed');
 		return isValidInputSpeed(value) ? value : '12';
 	})(),
-	srabbit_playout_length = (() => {
-		const value = QueryString.get('srabbit_playout_length');
-		return /^[123]$/.test(value) ? parseInt(value, 10) : 2;
+	srabbit_depth = (() => {
+		const value =
+			QueryString.get('srabbit_depth') ??
+			QueryString.get('srabbit_playout_length');
+		return parseExpectimaxDepth(value, DEFAULT_EXPECTIMAX_DEPTH);
 	})(),
-	srabbit_rate_playout_length = (() => {
-		const value = QueryString.get('srabbit_playout_length');
-		return /^[1-5]$/.test(value)
-			? parseInt(value, 10)
-			: DEFAULT_RATE_MOVE_PROFILE.playoutLength;
+	srabbit_rate_depth = (() => {
+		const value =
+			QueryString.get('srabbit_depth') ??
+			QueryString.get('srabbit_playout_length');
+		return parseExpectimaxDepth(
+			value,
+			DEFAULT_RATE_MOVE_PROFILE.expectimaxDepth
+		);
 	})(),
+	srabbit_time_budget = parseTimeBudgetMs(
+		QueryString.get('srabbit_time_budget')
+	),
 	srabbit_aggression = (() => {
 		const value = QueryString.get('srabbit_aggression');
 		return isValidAggressionLevel(value) ? value : 'safe';
@@ -431,7 +442,8 @@ async function askStackRabbit(piece_evt, game, prior_piece_evt = null) {
 		nextPiece: frame.raw.preview,
 		field: piece_evt.field,
 		inputSpeed: srabbit_input_speed,
-		playoutLength: srabbit_playout_length,
+		expectimaxDepth: srabbit_depth,
+		timeBudgetMs: srabbit_time_budget,
 		aggressionLevel: srabbit_aggression,
 		dasCharge: piece_evt.das?.cur,
 	});
@@ -462,11 +474,8 @@ async function askStackRabbit(piece_evt, game, prior_piece_evt = null) {
 			field: prior_piece_evt.field,
 			secondField: piece_evt.field,
 			inputSpeed: srabbit_input_speed,
-			playoutLength: srabbit_rate_playout_length,
-			playoutCount: DEFAULT_RATE_MOVE_PROFILE.playoutCount,
-			pruningBreadth: DEFAULT_RATE_MOVE_PROFILE.pruningBreadth,
-			skipNnb: nextPiece !== null,
-			playerSiblingBreadth: DEFAULT_RATE_MOVE_PROFILE.playerSiblingBreadth,
+			expectimaxDepth: srabbit_rate_depth,
+			timeBudgetMs: srabbit_time_budget,
 			aggressionLevel: srabbit_aggression,
 			dasCharge: prior_piece_evt.das?.cur,
 		});

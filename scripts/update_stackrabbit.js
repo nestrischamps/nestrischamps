@@ -28,6 +28,8 @@ const MANAGED_ARTIFACTS = [
 const IS_WINDOWS = process.platform === 'win32';
 const FALLBACK_WASM_FLAGS = [
 	'-O3',
+	'-std=c++17',
+	'-msimd128',
 	'src/backend/wasm.cpp',
 	'--bind',
 	'-lembind',

@@ -1,4 +1,5 @@
 import StackRabbit, {
+	DEFAULT_EXPECTIMAX_DEPTH,
 	DEFAULT_POOL_SIZE,
 	DEFAULT_RATE_MOVE_PROFILE,
 	STACKRABBIT_INPUT_TIMELINES,
@@ -7,8 +8,11 @@ import StackRabbit, {
 	encodeBoard,
 	getDefaultPoolSize,
 	isValidAggressionLevel,
+	isValidExpectimaxDepth,
 	isValidInputSpeed,
 	normalizeStackRabbitLevel,
+	parseExpectimaxDepth,
+	parseTimeBudgetMs,
 	resolveInputConfig,
 } from '../public/views/StackRabbit.js';
 
@@ -63,6 +67,24 @@ describe('StackRabbit client helpers', () => {
 		});
 	});
 
+	it('validates and parses expectimaxDepth and timeBudgetMs', () => {
+		expect(isValidExpectimaxDepth(0)).toBe(true);
+		expect(isValidExpectimaxDepth(4)).toBe(true);
+		expect(isValidExpectimaxDepth(5)).toBe(false);
+		expect(isValidExpectimaxDepth(-1)).toBe(false);
+
+		expect(parseExpectimaxDepth('0')).toBe(0);
+		expect(parseExpectimaxDepth('3')).toBe(3);
+		expect(parseExpectimaxDepth('5')).toBe(DEFAULT_EXPECTIMAX_DEPTH);
+		expect(parseExpectimaxDepth(null)).toBe(DEFAULT_EXPECTIMAX_DEPTH);
+
+		expect(parseTimeBudgetMs('160')).toBe(160);
+		expect(parseTimeBudgetMs(100)).toBe(100);
+		expect(parseTimeBudgetMs('0')).toBeNull();
+		expect(parseTimeBudgetMs(0)).toBeNull();
+		expect(parseTimeBudgetMs('600001')).toBeNull();
+	});
+
 	it('builds complete move and rateMove parameters', () => {
 		const field = Array(200).fill(0);
 		const secondField = Array(200).fill(0);
@@ -76,7 +98,7 @@ describe('StackRabbit client helpers', () => {
 			field,
 			secondField,
 			inputSpeed: 'das',
-			playoutLength: 1,
+			expectimaxDepth: 1,
 			aggressionLevel: 'aggro',
 			dasCharge: 14,
 		});
@@ -88,7 +110,7 @@ describe('StackRabbit client helpers', () => {
 			nextPiece: null,
 			board: '0'.repeat(200),
 			secondBoard: '0'.repeat(199) + '1',
-			playoutLength: 1,
+			expectimaxDepth: 1,
 			aggressionLevel: 'aggro',
 			inputFrameTimeline: STACKRABBIT_INPUT_TIMELINES[6],
 			dasCharge: 14,
@@ -97,10 +119,7 @@ describe('StackRabbit client helpers', () => {
 
 	it('defines the default rateMove profile and forwards optional tuning fields', () => {
 		expect(DEFAULT_RATE_MOVE_PROFILE).toEqual({
-			playoutLength: 5,
-			playoutCount: 200,
-			pruningBreadth: 6,
-			playerSiblingBreadth: 6,
+			expectimaxDepth: 2,
 		});
 
 		const field = Array(200).fill(0);
@@ -115,16 +134,28 @@ describe('StackRabbit client helpers', () => {
 			field,
 			secondField,
 			...DEFAULT_RATE_MOVE_PROFILE,
-			skipNnb: true,
+			stageBreadths: [12, 8],
+			timeBudgetMs: 100,
 		});
 
 		expect(params).toMatchObject({
-			playoutLength: 5,
-			playoutCount: 200,
-			pruningBreadth: 6,
-			skipNnb: true,
-			playerSiblingBreadth: 6,
+			expectimaxDepth: 2,
+			stageBreadths: [12, 8],
+			timeBudgetMs: 100,
 		});
+
+		// timeBudgetMs is omitted when expectimaxDepth is 0
+		const depth0 = buildMoveParams({
+			level: 18,
+			lines: 0,
+			currentPiece: 'T',
+			nextPiece: 'I',
+			field,
+			expectimaxDepth: 0,
+			timeBudgetMs: 100,
+		});
+		expect(depth0.expectimaxDepth).toBe(0);
+		expect(depth0).not.toHaveProperty('timeBudgetMs');
 	});
 });
 

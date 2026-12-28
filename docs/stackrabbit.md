@@ -135,18 +135,22 @@ Pass extra flags through npm using `--` (e.g. `npm run stackrabbit:update -- --f
 
 ## C++ Wire-Format Contract
 
-StackRabbit's `src/backend/main.cpp` parses a pipe-delimited (`|`) string with a trailing delimiter. All 10 non-board fields are mandatory:
+StackRabbit's `src/backend/main.cpp` parses a pipe-delimited (`|`) string with a trailing delimiter. All 10 non-board fields are mandatory (with `stageBreadths` and `timeBudgetMs` accepting empty strings):
 
 ```text
-<board>[|<secondBoard>]|<level>|<lines>|<currentPieceIdx>|<nextPieceIdx>|<inputFrameTimeline>|<playoutCount>|<playoutLength>|<pruningBreadth>|<aggressionLevel>|<dasCharge>|
+<board>[|<secondBoard>]|<level>|<lines>|<currentPieceIdx>|<nextPieceIdx>|<inputFrameTimeline>|<expectimaxDepth>|<stageBreadths>|<timeBudgetMs>|<aggressionLevel>|<dasCharge>|
 ```
 
 - `board` / `secondBoard`: 200-character strings of `0` and `1` (`secondBoard` is required for `rateMove` and optional for `getTopMoves` / `getTopMovesHybrid`).
 - `currentPieceIdx` / `nextPieceIdx`: `0..6` (`IOLJTSZ`), or `-1` for `nextPieceIdx` when no next box is provided.
 - `inputFrameTimeline`: non-empty string of `X` and `.` with at least one `X`.
-- `pruningBreadth`: integer `0..1156` (defaults to `12` in `wasmRabbit-worker.js`; `-1` / `-2` for tournament modes).
+- `expectimaxDepth`: integer `0..4` (`0` = static `leafValue_1` eval, `1..4` = exact deduplicated expectimax; defaults to `2`). In `LINEOUT` mode (`max5TapHeight < 4`), maps `0..4` to legacy playout tiers.
+- `stageBreadths`: empty `""` for calibrated defaults (`[12, 4, 2, 2]` in 1T WASM), or `x`-delimited widths matching `expectimaxDepth` (e.g. `12x8`). Must be empty when `expectimaxDepth` is `0`.
+- `timeBudgetMs`: empty `""` for deterministic fixed-depth search, or `1..600000` ms (`0` rejected, requires `expectimaxDepth >= 1`) for iterative-deepening deadline mode.
 - `aggressionLevel`: `'safe'`, `'aggro'`, or `'hyper'` (defaults to `'safe'`).
 - `dasCharge`: `-1` for tap mode (default) or `0..16` for DAS charge.
+
+The compiled WASM binary embeds the `leafValue_1` neural evaluator weights and is built with `-msimd128` (no external weight files or `SharedArrayBuffer` headers required).
 
 ---
 
