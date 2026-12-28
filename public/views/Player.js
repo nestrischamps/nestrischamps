@@ -1526,10 +1526,11 @@ export default class Player extends EventTarget {
 						.then(ratings => {
 							prior_piece_evt.rating_pending = false;
 							if (this.game !== game) return;
+							// Set rating_params before recordMoveRating because onMoveRating fires synchronously
+							prior_piece_evt.rating_params = moveParams;
 							const event = game.recordMoveRating(pieceIndex, ratings);
-							if (event) {
-								prior_piece_evt.rating_params = moveParams;
-							} else {
+							if (!event) {
+								delete prior_piece_evt.rating_params;
 								prior_piece_evt.rating_skipped = true;
 							}
 						})
