@@ -10,7 +10,7 @@ On a fresh database, `setup/db.sql` already includes all columns and `player1`..
 psql "$DATABASE_URL" -f setup/20261227_event_roster.sql
 ```
 
-This adds `users.external_id`, `users.seed`, the `padless` controller enum value, and backfills `player17`..`player32` idempotently.
+This adds the `padless` controller enum value, creates the `events` and `event_players` tables, and backfills `player17`..`player32` idempotently. It does not add event columns to `users`.
 
 ## Preparing the Spreadsheet
 
@@ -94,4 +94,4 @@ Because the profile card font is not monospaced, text length limits are approxim
 
 ## Seeds on Broadcast Overlays
 
-Seeds live in `users.seed`, separate from `users.display_name`. Match Admin searches by clean name, while broadcast overlays automatically render `<seed>. <name>` when a positive integer seed is set.
+Seeds and sheet import keys (`external_id`) live in `event_players`, keyed by `(event_id, user_id)`, rather than on `users`. Each player has one whole-event seed per event, and a default event is created automatically on first import. Match Admin searches by clean name, while broadcast overlays automatically render `<seed>. <name>` when a positive integer seed is set for the active event.

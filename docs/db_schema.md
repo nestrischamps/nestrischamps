@@ -10,8 +10,6 @@ erDiagram
 		bigint id PK "1..32 reserved for local stations; sequence starts at 1000"
 		varchar login UK "max 40"
 		varchar secret UK "max 36"
-		varchar external_id UK "nullable, max 128, CSV upsert key"
-		integer seed "nullable, tournament seed"
 		varchar display_name "max 255"
 		varchar full_name "max 255"
 		varchar pronouns "max 128"
@@ -31,6 +29,25 @@ erDiagram
 		double elo_rating
 		timestamptz created_at
 		timestamptz last_login_at
+	}
+
+	events {
+		bigint id PK
+		varchar slug UK "max 128"
+		varchar name "max 255"
+		varchar status "draft, active, paused, completed"
+		jsonb config "event settings"
+		timestamptz created_at
+		timestamptz updated_at
+	}
+
+	event_players {
+		bigint event_id PK "FK -> events.id"
+		bigint user_id PK "FK -> users.id"
+		integer seed "nullable, whole-event seed"
+		varchar external_id "nullable, max 128, unique per event"
+		timestamptz created_at
+		timestamptz updated_at
 	}
 
 	scores {
@@ -90,6 +107,8 @@ erDiagram
 		timestamp expire
 	}
 
+	users ||--o{ event_players : "joins"
+	events ||--o{ event_players : "rosters"
 	users ||--o{ scores : "records"
 	users ||--o{ user_identities : "links OAuth"
 	users ||--o{ user_emails : "owns"
@@ -102,7 +121,9 @@ erDiagram
 
 - Local stations: `users.id` values `1` through `32` are seeded as `player1` through `player32` for local LAN capture stations. `users_id_seq` starts at `1000`, so real accounts and imported event participants always have `id > 32`.
 - Manual PB uniqueness: `IDX_scores_manual_scores` enforces a unique `(player_id, start_level, competition) WHERE manual` on `scores`. This lets users record personal-best overrides per start level and competition mode.
-- Non-destructive roster imports: `idx_users_external_id` enforces uniqueness on `users(external_id) WHERE external_id IS NOT NULL` so Google Sheets CSV re-imports update existing participants in place without deleting users or scores.
-- Separate seeds: `users.seed` stores tournament seeding separately from `users.display_name` so Match Admin searches clean names while broadcast overlays render `<seed>. <name>`.
+- Per-event roster and seeds: `users` stores only long-term player profile fields. Event membership, sheet import keys (`external_id`), and whole-event seeds (`seed`) live in `event_players`, keyed by `(event_id, user_id)`.
+- Non-destructive roster imports: `idx_event_players_external_id` enforces uniqueness on `event_players(event_id, external_id) WHERE external_id IS NOT NULL` so re-importing a sheet updates existing participants in place without colliding across events or deleting users or scores.
+- Single active event: `idx_events_single_active` enforces at most one row in `events` with `status = 'active'`.
+- Separate seeds on overlays: `event_players.seed` is kept separate from `users.display_name` so Match Admin searches clean names while broadcast overlays render `<seed>. <name>` for the active event.
 - Identity uniqueness: `user_identities` enforces unique `(provider, provider_user_id)` and `(provider, login)`; `user_emails` enforces unique `(user_id, email)`.
 - Sessions: `sessions` is managed by `connect-pg-simple` and has no foreign keys.
