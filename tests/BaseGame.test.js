@@ -397,15 +397,21 @@ describe('BaseGame', () => {
 			expect(g.data.accuracy.mean_loss).toBeCloseTo(1.0, 6);
 			expect(g.data.accuracy.overall).toBeCloseTo(Math.exp(-2), 6);
 
-			// Legacy LINEOUT fallback blends smoothly via normalizedLoss (adjustedLoss=4 -> penalized=3 -> norm=0.25)
+			// Legacy LINEOUT fallback blends smoothly via normalizedLoss (adjustedLoss=4 -> penalized=3 -> norm=0.25 -> 0.125 Teq-eq)
 			g.recordMoveRating(2, {
 				playerMoveAfterAdjustment: -212,
 				bestMoveAfterAdjustment: -200,
 			});
 			expect(g.data.accuracy.count).toBe(3);
 			expect(g.data.accuracy.grades[3]).toBe(1);
+			expect(g.data.accuracy.total_loss).toBeCloseTo(2.125, 6);
+			expect(g.data.accuracy.mean_loss).toBeCloseTo(2.125 / 3, 6);
 			expect(g.data.accuracy.overall).toBeCloseTo(
 				Math.exp(-(1 + 3 + 0.25) / 3),
+				6
+			);
+			expect(g.data.accuracy.overall).toBeCloseTo(
+				Math.exp(-g.data.accuracy.mean_loss / 0.5),
 				6
 			);
 
