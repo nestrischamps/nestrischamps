@@ -73,13 +73,38 @@ erDiagram
 		boolean manual
 	}
 
+	events {
+		bigint id PK
+		varchar slug UK "max 128"
+		varchar name "max 255"
+		varchar status "draft, active, paused, completed"
+		jsonb config "ranking rules, wave defaults, webhook"
+		jsonb station_state "wave timer and 1..32 station assignments"
+		timestamptz created_at
+		timestamptz updated_at
+	}
+
 	qual_scores {
+		bigint id PK
 		timestamptz datetime
-		varchar event "max 255"
-		bigint player_id FK "references users.id (station)"
-		bigint score_id FK "references scores.id"
+		varchar event "max 255, legacy slug"
+		bigint event_id FK "nullable, references events.id"
+		varchar round_name "max 128"
+		bigint player_id FK "nullable, references users.id (station)"
+		bigint score_id FK "nullable, references scores.id"
 		bigint on_behalf_of_user_id "logical ref to users.id (participant)"
 		varchar display_name "max 255"
+		varchar status "valid, voided, practice"
+		varchar source "auto, manual, attached"
+		integer score_override "nullable"
+		smallint start_level_override "nullable"
+		smallint end_level_override "nullable"
+		smallint lines_override "nullable"
+		boolean flagged
+		boolean pb_approved "nullable: NULL pending, true approved, false ignored"
+		text notes
+		jsonb audit_log "array of change entries"
+		timestamptz updated_at
 	}
 
 	user_identities {
@@ -112,9 +137,10 @@ erDiagram
 	users ||--o{ scores : "records"
 	users ||--o{ user_identities : "links OAuth"
 	users ||--o{ user_emails : "owns"
-	users ||--o{ qual_scores : "station (player_id)"
+	events |o--o{ qual_scores : "contains"
+	users |o--o{ qual_scores : "station (player_id)"
 	users ||--o{ qual_scores : "participant (on_behalf_of_user_id)"
-	scores ||--o{ qual_scores : "qualifies"
+	scores |o--o{ qual_scores : "captured game"
 ```
 
 ## Notes and Key Constraints
@@ -127,3 +153,6 @@ erDiagram
 - Separate seeds on overlays: `event_players.seed` is kept separate from `users.display_name` so Match Admin searches clean names while broadcast overlays render `<seed>. <name>` for the active event.
 - Identity uniqueness: `user_identities` enforces unique `(provider, provider_user_id)` and `(provider, login)`; `user_emails` enforces unique `(user_id, email)`.
 - Sessions: `sessions` is managed by `connect-pg-simple` and has no foreign keys.
+- Single active event: `idx_events_single_active` enforces at most one row in `events` with `status = 'active'`. Ranking configuration and live wave/station assignments are stored in `config` and `station_state` JSONB columns.
+- Qualifier score overrides and auditing: `qual_scores` references `scores` and `events` optionally so manual entries can exist without touching `scores`. `idx_qual_scores_event_score_unique` prevents duplicate auto-capture links for `(event_id, score_id)`. Overrides (`*_override`) keep the underlying `scores` row immutable, and `audit_log` records every change.
+- Tri-state PB approvals: `qual_scores.pb_approved` is nullable (`NULL` = pending review, `true` = approved for profile card PBs, `false` = ignored).
