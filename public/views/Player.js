@@ -19,7 +19,6 @@ import {
 import addStackRabbitRecommendation from '/views/addStackRabbitRecommendation.js';
 import {
 	DEFAULT_EXPECTIMAX_DEPTH,
-	DEFAULT_RATE_MOVE_PROFILE,
 	getSharedStackRabbit,
 	isValidInputSpeed,
 	isValidAggressionLevel,
@@ -211,15 +210,7 @@ const DEFAULT_OPTIONS = {
 			QueryString.get('srabbit_playout_length');
 		return parseExpectimaxDepth(value, DEFAULT_EXPECTIMAX_DEPTH);
 	})(),
-	srabbit_rate_depth: (() => {
-		const value =
-			QueryString.get('srabbit_depth') ??
-			QueryString.get('srabbit_playout_length');
-		return parseExpectimaxDepth(
-			value,
-			DEFAULT_RATE_MOVE_PROFILE.expectimaxDepth
-		);
-	})(),
+	srabbit_rate_depth: null,
 	srabbit_time_budget: parseTimeBudgetMs(
 		QueryString.get('srabbit_time_budget')
 	),
@@ -1506,7 +1497,8 @@ export default class Player extends EventTarget {
 				if (
 					prior_piece_evt &&
 					!prior_piece_evt.rating &&
-					!prior_piece_evt.rating_pending
+					!prior_piece_evt.rating_pending &&
+					!prior_piece_evt.rating_skipped
 				) {
 					prior_piece_evt.rating_pending = true;
 					const game = this.game;
@@ -1522,7 +1514,8 @@ export default class Player extends EventTarget {
 						field: prior_piece_evt.field,
 						secondField: piece_evt.field,
 						inputSpeed: this.options.srabbit_input_speed,
-						expectimaxDepth: this.options.srabbit_rate_depth,
+						expectimaxDepth:
+							this.options.srabbit_rate_depth ?? this.options.srabbit_depth,
 						timeBudgetMs: this.options.srabbit_time_budget,
 						aggressionLevel: this.options.srabbit_aggression,
 						dasCharge: prior_piece_evt.das?.cur,
@@ -1533,8 +1526,12 @@ export default class Player extends EventTarget {
 						.then(ratings => {
 							prior_piece_evt.rating_pending = false;
 							if (this.game !== game) return;
-							prior_piece_evt.rating_params = moveParams;
-							game.recordMoveRating(pieceIndex, ratings);
+							const event = game.recordMoveRating(pieceIndex, ratings);
+							if (event) {
+								prior_piece_evt.rating_params = moveParams;
+							} else {
+								prior_piece_evt.rating_skipped = true;
+							}
 						})
 						.catch(err => {
 							prior_piece_evt.rating_pending = false;

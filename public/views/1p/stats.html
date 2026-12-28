@@ -2824,6 +2824,7 @@
 
 				// Single pass over plain array to avoid ArrayView Proxy traps
 				let ratedCount = 0;
+				let skippedCount = 0;
 				let totalPenalizedLoss = 0;
 				let lastRating = null;
 				const grades = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 };
@@ -2834,8 +2835,12 @@
 				const capBlunderSlots = [];
 
 				for (let idx = 0; idx < rawPieces.length; idx++) {
-					const rating = rawPieces[idx]?.rating;
-					if (!rating) continue;
+					const piece = rawPieces[idx];
+					const rating = piece?.rating;
+					if (!rating) {
+						if (piece?.rating_skipped) skippedCount++;
+						continue;
+					}
 
 					ratedCount++;
 					totalPenalizedLoss += rating.penalizedLoss;
@@ -2869,7 +2874,7 @@
 
 				const guideCount =
 					pieces.length > 0 ? Math.floor((pieces.length - 1) / 28) : 0;
-				const renderKey = `${pieces.length > 0 ? 1 : 0}|${drawStart}|${guideCount}|${ratedCount}|${totalPenalizedLoss}|${lastRating ? lastRating.evalLoss : ''}|${lastRating ? lastRating.grade : ''}`;
+				const renderKey = `${pieces.length > 0 ? 1 : 0}|${drawStart}|${guideCount}|${ratedCount}|${skippedCount}|${totalPenalizedLoss}|${lastRating ? lastRating.evalLoss : ''}|${lastRating ? lastRating.grade : ''}`;
 				if (
 					renderKey === lastEvalRenderKey &&
 					lastRating === lastRenderedRating
@@ -2949,9 +2954,12 @@
 					);
 				});
 
+				const emptyHint =
+					skippedCount > 0 ? 'UNRATED (LINEOUT)' : 'WAITING FOR STACKRABBIT';
+
 				if (ratedCount === 0) {
 					if (pieces.length > 0) {
-						drawEmptyHint(evalCtx, 'WAITING FOR STACKRABBIT');
+						drawEmptyHint(evalCtx, emptyHint);
 					}
 				} else {
 					// Draw intermediate circles first, then capped blunders & best triangles on top
@@ -3016,7 +3024,7 @@
 
 				if (ratedCount === 0) {
 					if (pieces.length > 0) {
-						drawEmptyHint(accCtx, 'WAITING FOR STACKRABBIT');
+						drawEmptyHint(accCtx, emptyHint);
 					}
 					return;
 				}

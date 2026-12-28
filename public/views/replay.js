@@ -452,6 +452,7 @@ async function askStackRabbit(piece_evt, game, prior_piece_evt = null) {
 		srabbit_rate &&
 		prior_piece_evt &&
 		!prior_piece_evt.rating &&
+		!prior_piece_evt.rating_skipped &&
 		prior_piece_evt.frame
 	) {
 		const prior_frame = prior_piece_evt.frame;
@@ -472,8 +473,12 @@ async function askStackRabbit(piece_evt, game, prior_piece_evt = null) {
 
 		try {
 			const ratings = await stackRabbit.rateMove(moveParams);
-			prior_piece_evt.rating_params = moveParams;
-			game.recordMoveRating(prior_piece_evt.index, ratings);
+			const event = game.recordMoveRating(prior_piece_evt.index, ratings);
+			if (event) {
+				prior_piece_evt.rating_params = moveParams;
+			} else {
+				prior_piece_evt.rating_skipped = true;
+			}
 		} catch (err) {
 			console.warn(`Unable to rate StackRabbit move: ${err.message}`);
 		}
