@@ -1,10 +1,10 @@
 {
-	"repo": "local:/home/timothee/src/StackRabbit",
-	"branch": "feat/rate-move-nb-breadth",
-	"commit": "c837ca60cbc7d89035525f3d2cfeb0103cda9599",
-	"commitDate": "2026-12-25T13:34:42+08:00",
-	"commitMessage": "feat(rateMove): allow skipping NNB and capping player siblings",
-	"upstreamWorkerSha256": "3bd9711d6e2662b4f60919e49b2e27aa6cc03b1d0bbe30b2ec6d38c09d4e0ded",
+	"repo": "https://github.com/GregoryCannon/StackRabbit.git",
+	"branch": "master",
+	"commit": "709e212d280a5033906db8d52d9b6ba3c4d4440b",
+	"commitDate": "2026-12-27T21:55:59-08:00",
+	"commitMessage": "Merge pull request #48 from timotheeg/fix/canonical-sequences-uint8",
+	"upstreamWorkerSha256": "d40d9adf1641286f078c04fec9f9606b9bbc89446b42bd4a4be3588abcab29d1",
 	"emscriptenVersion": "emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 7.0.1 (ac0578743420bcbe9a4f77d0b6599c25f8d43702)",
-	"builtAt": "2026-12-25T05:35:11.247Z"
+	"builtAt": "2026-12-28T06:28:51.927Z"
 }

@@ -18,10 +18,12 @@ import {
 } from '/views/constants.js';
 import addStackRabbitRecommendation from '/views/addStackRabbitRecommendation.js';
 import {
-	DEFAULT_RATE_MOVE_PROFILE,
+	DEFAULT_EXPECTIMAX_DEPTH,
 	getSharedStackRabbit,
 	isValidInputSpeed,
 	isValidAggressionLevel,
+	parseExpectimaxDepth,
+	parseTimeBudgetMs,
 	buildMoveParams,
 } from '/views/StackRabbit.js';
 import {
@@ -202,16 +204,16 @@ const DEFAULT_OPTIONS = {
 		const value = QueryString.get('srabbit_input_speed');
 		return isValidInputSpeed(value) ? value : '12';
 	})(),
-	srabbit_playout_length: (() => {
-		const value = QueryString.get('srabbit_playout_length');
-		return /^[123]$/.test(value) ? parseInt(value, 10) : 2;
+	srabbit_depth: (() => {
+		const value =
+			QueryString.get('srabbit_depth') ??
+			QueryString.get('srabbit_playout_length');
+		return parseExpectimaxDepth(value, DEFAULT_EXPECTIMAX_DEPTH);
 	})(),
-	srabbit_rate_playout_length: (() => {
-		const value = QueryString.get('srabbit_playout_length');
-		return /^[1-5]$/.test(value)
-			? parseInt(value, 10)
-			: DEFAULT_RATE_MOVE_PROFILE.playoutLength;
-	})(),
+	srabbit_rate_depth: null,
+	srabbit_time_budget: parseTimeBudgetMs(
+		QueryString.get('srabbit_time_budget')
+	),
 	srabbit_aggression: (() => {
 		const value = QueryString.get('srabbit_aggression');
 		return isValidAggressionLevel(value) ? value : 'safe';
@@ -1472,7 +1474,8 @@ export default class Player extends EventTarget {
 					nextPiece: frame.raw.preview,
 					field: piece_evt.field,
 					inputSpeed: this.options.srabbit_input_speed,
-					playoutLength: this.options.srabbit_playout_length,
+					expectimaxDepth: this.options.srabbit_depth,
+					timeBudgetMs: this.options.srabbit_time_budget,
 					aggressionLevel: this.options.srabbit_aggression,
 					dasCharge: piece_evt.das?.cur,
 				});
@@ -1494,7 +1497,8 @@ export default class Player extends EventTarget {
 				if (
 					prior_piece_evt &&
 					!prior_piece_evt.rating &&
-					!prior_piece_evt.rating_pending
+					!prior_piece_evt.rating_pending &&
+					!prior_piece_evt.rating_skipped
 				) {
 					prior_piece_evt.rating_pending = true;
 					const game = this.game;
@@ -1510,12 +1514,9 @@ export default class Player extends EventTarget {
 						field: prior_piece_evt.field,
 						secondField: piece_evt.field,
 						inputSpeed: this.options.srabbit_input_speed,
-						playoutLength: this.options.srabbit_rate_playout_length,
-						playoutCount: DEFAULT_RATE_MOVE_PROFILE.playoutCount,
-						pruningBreadth: DEFAULT_RATE_MOVE_PROFILE.pruningBreadth,
-						skipNnb: nextPiece !== null,
-						playerSiblingBreadth:
-							DEFAULT_RATE_MOVE_PROFILE.playerSiblingBreadth,
+						expectimaxDepth:
+							this.options.srabbit_rate_depth ?? this.options.srabbit_depth,
+						timeBudgetMs: this.options.srabbit_time_budget,
 						aggressionLevel: this.options.srabbit_aggression,
 						dasCharge: prior_piece_evt.das?.cur,
 					});
@@ -1525,8 +1526,13 @@ export default class Player extends EventTarget {
 						.then(ratings => {
 							prior_piece_evt.rating_pending = false;
 							if (this.game !== game) return;
+							// Set rating_params before recordMoveRating because onMoveRating fires synchronously
 							prior_piece_evt.rating_params = moveParams;
-							game.recordMoveRating(pieceIndex, ratings);
+							const event = game.recordMoveRating(pieceIndex, ratings);
+							if (!event) {
+								delete prior_piece_evt.rating_params;
+								prior_piece_evt.rating_skipped = true;
+							}
 						})
 						.catch(err => {
 							prior_piece_evt.rating_pending = false;
@@ -1559,8 +1565,9 @@ export default class Player extends EventTarget {
 			ratings: rating.ratings,
 			grade: rating.grade,
 			evalLoss: rating.evalLoss,
-			scaleFactor: rating.scaleFactor,
-			adjustedLoss: rating.adjustedLoss,
+			lossTeq: rating.lossTeq,
+			survivalDrop: rating.survivalDrop,
+			advantageDrop: rating.advantageDrop,
 			score: rating.score,
 			accuracy,
 		});

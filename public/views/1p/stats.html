@@ -1577,7 +1577,7 @@
 
 						<div class="track-row">
 							<div class="rail-kpi">
-								<span class="micro-label">Mean Loss</span>
+								<span class="micro-label">Mean Loss (Teq)</span>
 								<span class="kpi-value" id="eval_mean_loss">--</span>
 								<span class="kpi-sub" id="eval_rated_count">RATED 000</span>
 							</div>
@@ -1589,12 +1589,12 @@
 							></canvas>
 							<div class="y-axis" id="eval_axis">
 								<span class="tick" style="top: 6px">0</span>
-								<span class="tick" style="top: 18px">-5</span>
-								<span class="tick" style="top: 30px">-10</span>
-								<span class="tick" style="top: 42px">-15</span>
-								<span class="tick" style="top: 54px">-20</span>
-								<span class="tick" style="top: 66px">-25</span>
-								<span class="tick" style="top: 78px">-30</span>
+								<span class="tick" style="top: 18px">-0.25</span>
+								<span class="tick" style="top: 30px">-0.50</span>
+								<span class="tick" style="top: 42px">-0.75</span>
+								<span class="tick" style="top: 54px">-1.00</span>
+								<span class="tick" style="top: 66px">-1.25</span>
+								<span class="tick" style="top: 78px">-1.50</span>
 							</div>
 						</div>
 					</div>
@@ -2824,6 +2824,7 @@
 
 				// Single pass over plain array to avoid ArrayView Proxy traps
 				let ratedCount = 0;
+				let skippedCount = 0;
 				let totalPenalizedLoss = 0;
 				let lastRating = null;
 				const grades = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 };
@@ -2834,8 +2835,12 @@
 				const capBlunderSlots = [];
 
 				for (let idx = 0; idx < rawPieces.length; idx++) {
-					const rating = rawPieces[idx]?.rating;
-					if (!rating) continue;
+					const piece = rawPieces[idx];
+					const rating = piece?.rating;
+					if (!rating) {
+						if (piece?.rating_skipped) skippedCount++;
+						continue;
+					}
 
 					ratedCount++;
 					totalPenalizedLoss += rating.penalizedLoss;
@@ -2855,24 +2860,21 @@
 
 						if (rating.grade === 4) {
 							bestSlots.push(slot);
+						} else if (rating.evalLoss >= ACCURACY_LOSS_CAP) {
+							capBlunderSlots.push(slot);
 						} else {
-							const loss = rating.adjustedLoss ?? rating.evalLoss;
-							if (loss >= ACCURACY_LOSS_CAP) {
-								capBlunderSlots.push(slot);
-							} else {
-								visibleEvalCircles.push({
-									slot,
-									grade: rating.grade,
-									loss,
-								});
-							}
+							visibleEvalCircles.push({
+								slot,
+								grade: rating.grade,
+								loss: rating.evalLoss,
+							});
 						}
 					}
 				}
 
 				const guideCount =
 					pieces.length > 0 ? Math.floor((pieces.length - 1) / 28) : 0;
-				const renderKey = `${pieces.length > 0 ? 1 : 0}|${drawStart}|${guideCount}|${ratedCount}|${totalPenalizedLoss}|${lastRating ? lastRating.evalLoss : ''}|${lastRating ? lastRating.grade : ''}`;
+				const renderKey = `${pieces.length > 0 ? 1 : 0}|${drawStart}|${guideCount}|${ratedCount}|${skippedCount}|${totalPenalizedLoss}|${lastRating ? lastRating.evalLoss : ''}|${lastRating ? lastRating.grade : ''}`;
 				if (
 					renderKey === lastEvalRenderKey &&
 					lastRating === lastRenderedRating
@@ -2889,17 +2891,16 @@
 
 				if (ratedCount > 0) {
 					const meanLoss = totalPenalizedLoss / ratedCount;
+					const meanLossStr = meanLoss.toFixed(2);
 					evalMeanLossEl.textContent =
-						meanLoss === 0 ? '0.0' : `-${meanLoss.toFixed(1)}`;
+						meanLossStr === '0.00' ? '0.00' : `-${meanLossStr}`;
 
 					if (lastRating) {
 						if (lastRating.grade === 4) {
 							evalLastEl.textContent = GRADE_LABELS[4];
 							evalLastEl.style.color = GRADE_COLORS[4];
 						} else {
-							evalLastEl.textContent = `-${(
-								lastRating.adjustedLoss ?? lastRating.evalLoss
-							).toFixed(1)}`;
+							evalLastEl.textContent = `-${lastRating.evalLoss.toFixed(2)} Teq`;
 							evalLastEl.style.color = GRADE_COLORS[lastRating.grade];
 						}
 					}
@@ -2945,17 +2946,20 @@
 						evalPlotH;
 
 				drawVerticalGuides(evalCtx, pieces.length, drawStart, PIECE_PITCH, 28);
-				[0, 5, 10, 15, 20, 25, 30].forEach(tick => {
+				[0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5].forEach(tick => {
 					drawDashedHLine(
 						evalCtx,
 						yForLoss(tick),
-						tick === 0 || tick === 30 ? '#2b3447' : '#181f2d'
+						tick === 0 || tick === ACCURACY_LOSS_CAP ? '#2b3447' : '#181f2d'
 					);
 				});
 
+				const emptyHint =
+					skippedCount > 0 ? 'UNRATED (LINEOUT)' : 'WAITING FOR STACKRABBIT';
+
 				if (ratedCount === 0) {
 					if (pieces.length > 0) {
-						drawEmptyHint(evalCtx, 'WAITING FOR STACKRABBIT');
+						drawEmptyHint(evalCtx, emptyHint);
 					}
 				} else {
 					// Draw intermediate circles first, then capped blunders & best triangles on top
@@ -2988,7 +2992,7 @@
 						evalCtx.stroke();
 					}
 
-					// Hot-magenta downward triangles at y = -30
+					// Hot-magenta downward triangles at y = -1.50 (ACCURACY_LOSS_CAP)
 					const yWorst = yForLoss(ACCURACY_LOSS_CAP);
 					evalCtx.fillStyle = GRADE_COLORS[0];
 					for (let i = 0; i < capBlunderSlots.length; i++) {
@@ -3020,7 +3024,7 @@
 
 				if (ratedCount === 0) {
 					if (pieces.length > 0) {
-						drawEmptyHint(accCtx, 'WAITING FOR STACKRABBIT');
+						drawEmptyHint(accCtx, emptyHint);
 					}
 					return;
 				}

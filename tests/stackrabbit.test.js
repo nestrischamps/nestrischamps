@@ -149,7 +149,7 @@ describe('StackRabbit WASM worker integration', () => {
 			currentPiece: 'I',
 			nextPiece: 'O',
 			board: emptyBoard,
-			playoutLength: 2,
+			expectimaxDepth: 2,
 		});
 
 		assertValidMoveTriple(placement);
@@ -164,7 +164,7 @@ describe('StackRabbit WASM worker integration', () => {
 		expect(placedCells).toHaveLength(4);
 	});
 
-	it('supports getMove with no next box (nextPiece: null)', async () => {
+	it('supports getMove at expectimaxDepth 0 and with no next box (nextPiece: null)', async () => {
 		const placement = await worker.rpc('getMove', {
 			level: 18,
 			lines: 50,
@@ -172,7 +172,7 @@ describe('StackRabbit WASM worker integration', () => {
 			currentPiece: 'T',
 			nextPiece: null,
 			board: SAMPLE_BOARD,
-			playoutLength: 1,
+			expectimaxDepth: 0,
 		});
 
 		expect(placement).toHaveLength(3);
@@ -188,7 +188,7 @@ describe('StackRabbit WASM worker integration', () => {
 				currentPiece: 'I',
 				nextPiece: 'I',
 				board: SAMPLE_BOARD,
-				playoutLength: 2,
+				expectimaxDepth: 2,
 			});
 
 			expect(placement).toHaveLength(3);
@@ -196,7 +196,7 @@ describe('StackRabbit WASM worker integration', () => {
 		}
 	});
 
-	it('evaluates player moves with rateMove without mutating caller args', async () => {
+	it('evaluates player moves with rateMove in leafValue_1 Teq mode without mutating caller args', async () => {
 		const args = {
 			level: 18,
 			lines: 50,
@@ -205,7 +205,7 @@ describe('StackRabbit WASM worker integration', () => {
 			nextPiece: 'I',
 			board: SAMPLE_BOARD,
 			secondBoard: SAMPLE_SECOND_BOARD,
-			playoutLength: 1,
+			expectimaxDepth: 2,
 		};
 
 		const rating = await worker.rpc('rateMove', args);
@@ -213,11 +213,88 @@ describe('StackRabbit WASM worker integration', () => {
 		expect(args.board).toBe(SAMPLE_BOARD);
 		expect(typeof rating.playerMoveNoAdjustment).toBe('number');
 		expect(typeof rating.bestMoveNoAdjustment).toBe('number');
+		expect(typeof rating.playerSurvivalNoAdjustment).toBe('number');
+		expect(typeof rating.bestSurvivalNoAdjustment).toBe('number');
+		expect(typeof rating.playerAdvantageNoAdjustment).toBe('number');
+		expect(typeof rating.bestAdvantageNoAdjustment).toBe('number');
 		expect(typeof rating.playerMoveAfterAdjustment).toBe('number');
 		expect(typeof rating.bestMoveAfterAdjustment).toBe('number');
+		expect(typeof rating.playerSurvivalAfterAdjustment).toBe('number');
+		expect(typeof rating.bestSurvivalAfterAdjustment).toBe('number');
+		expect(typeof rating.playerAdvantageAfterAdjustment).toBe('number');
+		expect(typeof rating.bestAdvantageAfterAdjustment).toBe('number');
 	});
 
-	it('returns structured candidates from getTopMoves', async () => {
+	it('supports rateMove with no next box (nextPiece: null) and omits AfterAdjustment keys', async () => {
+		const rating = await worker.rpc('rateMove', {
+			level: 18,
+			lines: 50,
+			inputFrameTimeline: 'X....',
+			currentPiece: 'I',
+			nextPiece: null,
+			board: SAMPLE_BOARD,
+			secondBoard: SAMPLE_SECOND_BOARD,
+			expectimaxDepth: 2,
+		});
+
+		expect(typeof rating.playerMoveNoAdjustment).toBe('number');
+		expect(typeof rating.bestMoveNoAdjustment).toBe('number');
+		expect(typeof rating.playerSurvivalNoAdjustment).toBe('number');
+		expect(typeof rating.playerAdvantageNoAdjustment).toBe('number');
+		expect(rating).not.toHaveProperty('playerMoveAfterAdjustment');
+		expect(rating).not.toHaveProperty('bestMoveAfterAdjustment');
+	});
+
+	it('falls back to legacy LINEOUT ratings on L29 10 Hz and skips them in BaseGame accuracy', async () => {
+		const emptyBoard = '0'.repeat(200);
+		const secondBoard = '0'.repeat(190) + '0001111000';
+		const rating = await worker.rpc('rateMove', {
+			level: 29,
+			lines: 230,
+			inputFrameTimeline: 'X.....',
+			currentPiece: 'I',
+			nextPiece: 'O',
+			board: emptyBoard,
+			secondBoard,
+			expectimaxDepth: 2,
+		});
+
+		expect(typeof rating.playerMoveNoAdjustment).toBe('number');
+		expect(typeof rating.bestMoveNoAdjustment).toBe('number');
+		expect(typeof rating.playerMoveAfterAdjustment).toBe('number');
+		expect(typeof rating.bestMoveAfterAdjustment).toBe('number');
+		expect(rating).not.toHaveProperty('playerSurvivalNoAdjustment');
+		expect(rating).not.toHaveProperty('playerAdvantageNoAdjustment');
+
+		const game = new BaseGame({ seekableFrames: true });
+		game.setFrame({
+			gameid: 1,
+			ctime: 1000,
+			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+			level: 29,
+			lines: 230,
+			score: 500000,
+			cur_piece: 'I',
+			preview: 'O',
+			field: emptyBoard.split('').map(Number),
+		});
+		game.setFrame({
+			gameid: 1,
+			ctime: 1500,
+			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
+			level: 29,
+			lines: 230,
+			score: 500000,
+			cur_piece: 'O',
+			preview: 'T',
+			field: secondBoard.split('').map(Number),
+		});
+
+		expect(game.recordMoveRating(0, rating)).toBeNull();
+		expect(game.getAccuracy().count).toBe(0);
+	});
+
+	it('returns structured candidates with survivalChance and advantageTeq from getTopMoves', async () => {
 		const moves = await worker.rpc('getTopMoves', {
 			level: 18,
 			lines: 50,
@@ -225,13 +302,16 @@ describe('StackRabbit WASM worker integration', () => {
 			currentPiece: 'I',
 			nextPiece: 'I',
 			board: SAMPLE_BOARD,
-			playoutLength: 2,
+			expectimaxDepth: 2,
+			stageBreadths: [12, 8],
 		});
 
 		expect(Array.isArray(moves)).toBe(true);
 		expect(moves.length).toBeGreaterThan(0);
 		expect(moves[0]).toHaveProperty('firstPlacement');
 		expect(typeof moves[0].playoutScore).toBe('number');
+		expect(typeof moves[0].survivalChance).toBe('number');
+		expect(typeof moves[0].advantageTeq).toBe('number');
 	});
 
 	it('returns both noNextBox and nextBox lists from getTopMovesHybrid', async () => {
@@ -242,7 +322,7 @@ describe('StackRabbit WASM worker integration', () => {
 			currentPiece: 'I',
 			nextPiece: 'I',
 			board: SAMPLE_BOARD,
-			playoutLength: 2,
+			expectimaxDepth: 2,
 		});
 
 		expect(Array.isArray(hybrid.noNextBox)).toBe(true);
@@ -259,7 +339,7 @@ describe('StackRabbit WASM worker integration', () => {
 			currentPiece: 'I',
 			nextPiece: 'I',
 			board: SAMPLE_BOARD,
-			playoutLength: 2,
+			expectimaxDepth: 2,
 		});
 
 		const entries = Object.entries(lookup);
@@ -270,7 +350,41 @@ describe('StackRabbit WASM worker integration', () => {
 		}
 	});
 
-	it('accepts explicit breadth, aggression, and DAS charge', async () => {
+	it('supports precomputeJson and bfsMoveSearch through the worker', async () => {
+		const precompute = await worker.rpc('precomputeJson', {
+			level: 19,
+			lines: 130,
+			inputFrameTimeline: 'X.........',
+			currentPiece: 'I',
+			nextPiece: null,
+			board: SAMPLE_BOARD,
+			expectimaxDepth: 0,
+			dasCharge: 16,
+			reactionTime: 18,
+		});
+
+		expect(precompute.useTeqUnits).toBe(true);
+		expect(Array.isArray(precompute.phantoms)).toBe(true);
+		expect(precompute.phantoms.length).toBeGreaterThan(0);
+
+		const bfs = await worker.rpc('bfsMoveSearch', {
+			board: SAMPLE_BOARD,
+			level: 18,
+			currentPiece: 'T',
+			dpadCooldown: 5,
+			rotCooldown: 5,
+			returnInputSequences: false,
+		});
+
+		const bfsEntries = Object.entries(bfs);
+		expect(bfsEntries.length).toBeGreaterThan(0);
+		for (const [key, seq] of bfsEntries) {
+			expect(key).toMatch(/^\d+\|-?\d+\|-?\d+$/);
+			expect(seq).toBeNull();
+		}
+	});
+
+	it('accepts explicit stageBreadths, timeBudgetMs, aggression, and DAS charge', async () => {
 		const placement = await worker.rpc('getMove', {
 			level: 18,
 			lines: 50,
@@ -278,8 +392,9 @@ describe('StackRabbit WASM worker integration', () => {
 			currentPiece: 'I',
 			nextPiece: 'O',
 			board: SAMPLE_BOARD,
-			playoutLength: 2,
-			pruningBreadth: 12,
+			expectimaxDepth: 2,
+			stageBreadths: [12, 4],
+			timeBudgetMs: 100,
 			aggressionLevel: 'aggro',
 			dasCharge: 16,
 		});
@@ -288,7 +403,27 @@ describe('StackRabbit WASM worker integration', () => {
 		assertValidMoveTriple(placement);
 	});
 
-	it('rejects invalid input with a descriptive Error message', async () => {
+	it('rejects retired legacy search parameters with an Error message', async () => {
+		for (const legacyArg of [
+			{ playoutLength: 2 },
+			{ playoutCount: 49 },
+			{ pruningBreadth: 12 },
+		]) {
+			await expect(
+				worker.rpc('getMove', {
+					level: 18,
+					lines: 0,
+					inputFrameTimeline: 'X....',
+					currentPiece: 'I',
+					nextPiece: 'O',
+					board: '0'.repeat(200),
+					...legacyArg,
+				})
+			).rejects.toThrow(/Error:.*retired/);
+		}
+	});
+
+	it('rejects invalid input and timeBudgetMs=0 with a descriptive Error message', async () => {
 		await expect(
 			worker.rpc('getMove', {
 				level: 10,
@@ -297,7 +432,20 @@ describe('StackRabbit WASM worker integration', () => {
 				currentPiece: 'I',
 				nextPiece: 'O',
 				board: '0'.repeat(200),
-				playoutLength: 2,
+				expectimaxDepth: 2,
+			})
+		).rejects.toThrow(/Error:/);
+
+		await expect(
+			worker.rpc('getMove', {
+				level: 18,
+				lines: 0,
+				inputFrameTimeline: 'X....',
+				currentPiece: 'I',
+				nextPiece: 'O',
+				board: '0'.repeat(200),
+				expectimaxDepth: 2,
+				timeBudgetMs: 0,
 			})
 		).rejects.toThrow(/Error:/);
 	});
@@ -311,7 +459,7 @@ describe('StackRabbit WASM worker integration', () => {
 				currentPiece: 'I',
 				nextPiece: 'I',
 				board: SAMPLE_BOARD,
-				playoutLength: 1,
+				expectimaxDepth: 1,
 			})
 		).rejects.toThrow(/secondBoard/);
 	});
@@ -325,7 +473,7 @@ describe('StackRabbit WASM worker integration', () => {
 			nextPiece: 'I',
 			board: SAMPLE_BOARD,
 			secondBoard: SAMPLE_SECOND_BOARD,
-			playoutLength: 2,
+			expectimaxDepth: 2,
 		});
 
 		expect(Array.isArray(moves)).toBe(true);
@@ -368,88 +516,14 @@ describe('StackRabbit WASM worker integration', () => {
 			nextPiece: 'I',
 			board: SAMPLE_BOARD,
 			secondBoard: SAMPLE_SECOND_BOARD,
-			playoutLength: 1,
+			expectimaxDepth: 2,
 		});
 
 		const evt = game.recordMoveRating(0, rating);
 		expect(evt).not.toBeNull();
 		expect(evt.rating.score).toBeGreaterThan(0);
 		expect(evt.rating.score).toBeLessThanOrEqual(1);
-		expect(game.data.accuracy.overall).toBe(evt.rating.score);
-	});
-
-	it('supports skipNnb and playerSiblingBreadth on rateMove and omits NNB keys', async () => {
-		const rating = await worker.rpc('rateMove', {
-			level: 18,
-			lines: 50,
-			inputFrameTimeline: 'X....',
-			currentPiece: 'I',
-			nextPiece: 'I',
-			board: SAMPLE_BOARD,
-			secondBoard: SAMPLE_SECOND_BOARD,
-			playoutLength: 5,
-			playoutCount: 200,
-			pruningBreadth: 6,
-			skipNnb: true,
-			playerSiblingBreadth: 6,
-		});
-
-		expect(rating).not.toHaveProperty('playerMoveNoAdjustment');
-		expect(rating).not.toHaveProperty('bestMoveNoAdjustment');
-		expect(Number.isFinite(rating.playerMoveAfterAdjustment)).toBe(true);
-		expect(Number.isFinite(rating.bestMoveAfterAdjustment)).toBe(true);
-
-		const field1 = SAMPLE_BOARD.split('').map(Number);
-		const field2 = SAMPLE_SECOND_BOARD.split('').map(Number);
-		const game = new BaseGame({ seekableFrames: true });
-		game.setFrame({
-			gameid: 1,
-			ctime: 1000,
-			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
-			level: 18,
-			lines: 50,
-			score: 100000,
-			cur_piece: 'I',
-			preview: 'I',
-			field: field1,
-		});
-		game.setFrame({
-			gameid: 1,
-			ctime: 1500,
-			game_type: BinaryFrame.GAME_TYPE.DAS_TRAINER,
-			level: 18,
-			lines: 50,
-			score: 100000,
-			cur_piece: 'I',
-			preview: 'T',
-			field: field2,
-		});
-
-		const evt = game.recordMoveRating(0, rating);
-		expect(evt).not.toBeNull();
-		expect(evt.rating.noAdjustmentLoss).toBeNull();
-		expect(evt.rating.usedAdjustment).toBe(true);
-		expect(evt.rating.score).toBeGreaterThan(0);
-		expect(evt.rating.score).toBeLessThanOrEqual(1);
-	});
-
-	it('rejects skipNnb when nextPiece is null', async () => {
-		await expect(
-			worker.rpc('rateMove', {
-				level: 18,
-				lines: 50,
-				inputFrameTimeline: 'X....',
-				currentPiece: 'I',
-				nextPiece: null,
-				board: SAMPLE_BOARD,
-				secondBoard: SAMPLE_SECOND_BOARD,
-				playoutLength: 5,
-				playoutCount: 200,
-				pruningBreadth: 6,
-				skipNnb: true,
-				playerSiblingBreadth: 6,
-			})
-		).rejects.toThrow(/Error:.*nextPiece/);
+		expect(game.data.accuracy.overall).toBeCloseTo(evt.rating.score, 6);
 	});
 
 	it('wires WASM_RABBIT_VERSION into importScripts and locateFile', () => {

@@ -357,12 +357,12 @@
 					}
 				}
 
-				// Adjusted eval-loss cutoffs (scaled 1x..4x by board score, aligned with TetrisTrainer):
-				// <= 1 point away or equal: best move
-				// 1-5 points less than top move: excellent
-				// 5-10 points away: inaccuracy
-				// 10-20 points away: mistake
-				// > 20 points away: blunder
+				// Teq loss cutoffs (aligned with StackRabbit leafValue_1 / TetrisTrainer):
+				// <= 0.02 Teq: best move
+				// 0.02-0.10 Teq: good / excellent
+				// 0.10-0.30 Teq: inaccuracy
+				// 0.30-0.75 Teq: mistake
+				// > 0.75 Teq: blunder
 				const srabbit_ratings = {
 					best: {
 						score: 4,

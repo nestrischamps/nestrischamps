@@ -1,4 +1,5 @@
 import StackRabbit, {
+	DEFAULT_EXPECTIMAX_DEPTH,
 	DEFAULT_POOL_SIZE,
 	DEFAULT_RATE_MOVE_PROFILE,
 	STACKRABBIT_INPUT_TIMELINES,
@@ -7,8 +8,12 @@ import StackRabbit, {
 	encodeBoard,
 	getDefaultPoolSize,
 	isValidAggressionLevel,
+	isValidExpectimaxDepth,
 	isValidInputSpeed,
 	normalizeStackRabbitLevel,
+	normalizeStackRabbitLines,
+	parseExpectimaxDepth,
+	parseTimeBudgetMs,
 	resolveInputConfig,
 } from '../public/views/StackRabbit.js';
 
@@ -33,6 +38,35 @@ describe('StackRabbit client helpers', () => {
 		expect(normalizeStackRabbitLevel(19)).toBe(19);
 		expect(normalizeStackRabbitLevel(29)).toBe(29);
 		expect(normalizeStackRabbitLevel(35)).toBe(35);
+	});
+
+	it('maps out-of-window low-level-start lines onto the 18/19-start window while preserving lines % 10', () => {
+		// Normal 18/19-start line counts stay untouched
+		expect(normalizeStackRabbitLines(18, 130)).toBe(130);
+		expect(normalizeStackRabbitLines(19, 0)).toBe(0);
+		expect(normalizeStackRabbitLines(19, 139)).toBe(139);
+		expect(normalizeStackRabbitLines(28, 225)).toBe(225);
+		expect(normalizeStackRabbitLines(29, 285)).toBe(285);
+
+		// Low-level starts hitting L23..L28 above the 18/19-start window preserve lines % 10
+		expect(normalizeStackRabbitLines(23, 230)).toBe(170);
+		expect(normalizeStackRabbitLines(23, 234)).toBe(174);
+		expect(normalizeStackRabbitLines(27, 278)).toBe(218);
+		expect(normalizeStackRabbitLines(28, 230)).toBe(220);
+		expect(normalizeStackRabbitLines(28, 285)).toBe(225);
+
+		// Level-locked L18 trainers above 230 lines
+		expect(normalizeStackRabbitLines(18, 247)).toBe(127);
+
+		const params = buildMoveParams({
+			level: 28,
+			lines: 285,
+			currentPiece: 'I',
+			nextPiece: 'O',
+			field: Array(200).fill(0),
+		});
+		expect(params.level).toBe(28);
+		expect(params.lines).toBe(225);
 	});
 
 	it('encodes board arrays as 0/1 strings', () => {
@@ -63,6 +97,24 @@ describe('StackRabbit client helpers', () => {
 		});
 	});
 
+	it('validates and parses expectimaxDepth and timeBudgetMs', () => {
+		expect(isValidExpectimaxDepth(0)).toBe(true);
+		expect(isValidExpectimaxDepth(4)).toBe(true);
+		expect(isValidExpectimaxDepth(5)).toBe(false);
+		expect(isValidExpectimaxDepth(-1)).toBe(false);
+
+		expect(parseExpectimaxDepth('0')).toBe(0);
+		expect(parseExpectimaxDepth('3')).toBe(3);
+		expect(parseExpectimaxDepth('5')).toBe(DEFAULT_EXPECTIMAX_DEPTH);
+		expect(parseExpectimaxDepth(null)).toBe(DEFAULT_EXPECTIMAX_DEPTH);
+
+		expect(parseTimeBudgetMs('160')).toBe(160);
+		expect(parseTimeBudgetMs(100)).toBe(100);
+		expect(parseTimeBudgetMs('0')).toBeNull();
+		expect(parseTimeBudgetMs(0)).toBeNull();
+		expect(parseTimeBudgetMs('600001')).toBeNull();
+	});
+
 	it('builds complete move and rateMove parameters', () => {
 		const field = Array(200).fill(0);
 		const secondField = Array(200).fill(0);
@@ -76,7 +128,7 @@ describe('StackRabbit client helpers', () => {
 			field,
 			secondField,
 			inputSpeed: 'das',
-			playoutLength: 1,
+			expectimaxDepth: 1,
 			aggressionLevel: 'aggro',
 			dasCharge: 14,
 		});
@@ -88,7 +140,7 @@ describe('StackRabbit client helpers', () => {
 			nextPiece: null,
 			board: '0'.repeat(200),
 			secondBoard: '0'.repeat(199) + '1',
-			playoutLength: 1,
+			expectimaxDepth: 1,
 			aggressionLevel: 'aggro',
 			inputFrameTimeline: STACKRABBIT_INPUT_TIMELINES[6],
 			dasCharge: 14,
@@ -97,10 +149,7 @@ describe('StackRabbit client helpers', () => {
 
 	it('defines the default rateMove profile and forwards optional tuning fields', () => {
 		expect(DEFAULT_RATE_MOVE_PROFILE).toEqual({
-			playoutLength: 5,
-			playoutCount: 200,
-			pruningBreadth: 6,
-			playerSiblingBreadth: 6,
+			expectimaxDepth: 2,
 		});
 
 		const field = Array(200).fill(0);
@@ -115,16 +164,28 @@ describe('StackRabbit client helpers', () => {
 			field,
 			secondField,
 			...DEFAULT_RATE_MOVE_PROFILE,
-			skipNnb: true,
+			stageBreadths: [12, 8],
+			timeBudgetMs: 100,
 		});
 
 		expect(params).toMatchObject({
-			playoutLength: 5,
-			playoutCount: 200,
-			pruningBreadth: 6,
-			skipNnb: true,
-			playerSiblingBreadth: 6,
+			expectimaxDepth: 2,
+			stageBreadths: [12, 8],
+			timeBudgetMs: 100,
 		});
+
+		// timeBudgetMs is omitted when expectimaxDepth is 0
+		const depth0 = buildMoveParams({
+			level: 18,
+			lines: 0,
+			currentPiece: 'T',
+			nextPiece: 'I',
+			field,
+			expectimaxDepth: 0,
+			timeBudgetMs: 100,
+		});
+		expect(depth0.expectimaxDepth).toBe(0);
+		expect(depth0).not.toHaveProperty('timeBudgetMs');
 	});
 });
 
