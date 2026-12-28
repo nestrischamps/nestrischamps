@@ -1647,6 +1647,10 @@
 							<div class="micro-label">Height &amp; State</div>
 							<div class="state-legend">
 								<span>
+									<i class="dot-swatch" style="background: #ff9f1c"></i>
+									DROUGHT
+								</span>
+								<span>
 									<i class="dot-swatch" style="background: #9f5dc3"></i>
 									TETRIS-READY
 								</span>
@@ -1655,16 +1659,12 @@
 									COVERED
 								</span>
 								<span>
-									<i class="dot-swatch" style="background: #53bab2"></i>
-									CLEAN SLOPE
-								</span>
-								<span>
 									<i class="dot-swatch" style="background: #f8f81b"></i>
 									DOUBLE WELL
 								</span>
 								<span>
-									<i class="dot-swatch" style="background: #ff9f1c"></i>
-									DROUGHT
+									<i class="dot-swatch" style="background: #53bab2"></i>
+									CLEAN SLOPE
 								</span>
 							</div>
 							<div></div>
@@ -1675,10 +1675,10 @@
 								<span class="micro-label">Height</span>
 								<span class="kpi-value" id="stack_height">00</span>
 								<div class="state-pills">
-									<span class="state-pill tetris_ready" id="pill_tr">TR</span>
-									<span class="state-pill clean_slope" id="pill_cs">CS</span>
-									<span class="state-pill double_well" id="pill_dw">DW</span>
 									<span class="state-pill drought" id="pill_dr">DR</span>
+									<span class="state-pill tetris_ready" id="pill_tr">TR</span>
+									<span class="state-pill double_well" id="pill_dw">DW</span>
+									<span class="state-pill clean_slope" id="pill_cs">CS</span>
 								</div>
 							</div>
 							<canvas
@@ -1691,17 +1691,17 @@
 								<span class="tick" style="top: 4px">20</span>
 								<span class="tick" style="top: 52px">10</span>
 								<span class="tick" style="top: 98px">0</span>
-								<span class="tick state-tag" style="top: 112px; color: #9f5dc3"
-									>TR<span style="color: #ef4444">/CV</span></span
+								<span class="tick state-tag" style="top: 112px; color: #ff9f1c"
+									>DR</span
 								>
-								<span class="tick state-tag" style="top: 122px; color: #53bab2"
-									>CS</span
+								<span class="tick state-tag" style="top: 122px; color: #9f5dc3"
+									>TR<span style="color: #ef4444">/CV</span></span
 								>
 								<span class="tick state-tag" style="top: 132px; color: #f8f81b"
 									>DW</span
 								>
-								<span class="tick state-tag" style="top: 142px; color: #ff9f1c"
-									>DR</span
+								<span class="tick state-tag" style="top: 142px; color: #53bab2"
+									>CS</span
 								>
 							</div>
 						</div>
@@ -3176,10 +3176,8 @@
 					}
 
 					// Continuous 3px-wide state ribbon segments
-					if (piece.board.tetris_ready || piece.board.covered) {
-						boardCtx.fillStyle = piece.board.tetris_ready
-							? BOARD_COLORS.tetris_ready
-							: BOARD_COLORS.covered;
+					if (piece.in_drought) {
+						boardCtx.fillStyle = BOARD_COLORS.drought;
 						boardCtx.fillRect(
 							x,
 							STATE_RIBBON_YS[0],
@@ -3187,8 +3185,10 @@
 							STATE_RIBBON_H
 						);
 					}
-					if (piece.board.clean_slope) {
-						boardCtx.fillStyle = BOARD_COLORS.clean_slope;
+					if (piece.board.tetris_ready || piece.board.covered) {
+						boardCtx.fillStyle = piece.board.tetris_ready
+							? BOARD_COLORS.tetris_ready
+							: BOARD_COLORS.covered;
 						boardCtx.fillRect(
 							x,
 							STATE_RIBBON_YS[1],
@@ -3205,8 +3205,8 @@
 							STATE_RIBBON_H
 						);
 					}
-					if (piece.in_drought) {
-						boardCtx.fillStyle = BOARD_COLORS.drought;
+					if (piece.board.clean_slope) {
+						boardCtx.fillStyle = BOARD_COLORS.clean_slope;
 						boardCtx.fillRect(
 							x,
 							STATE_RIBBON_YS[3],
