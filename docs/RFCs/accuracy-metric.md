@@ -8,7 +8,7 @@
 This RFC defines a live full-game move accuracy metric (`0%` to `100%`) for Classic NES Tetris. It builds on StackRabbit's calibrated per-move Tetris-equivalent (`Teq`) loss so broadcasts, trainers, and replay tools (such as NestrisChamps, TetrisTrainer, or nestris.org) can compute the same number.
 
 - Every placed piece in `STANDARD` or `DIG` mode is compared against StackRabbit's best reachable move for that player's movement profile (DAS, tap Hz, or roll Hz) in calibrated `Teq` units.
-- Each move's Teq loss is `min(lossNoAdj, lossAfterAdj)` when the next box is visible, capped at `1.50 Teq`, and averaged across the game before mapping to `0%` to `100%` via `exp(-meanLoss / 0.50)`.
+- Each move's Teq loss is `lossAfterAdj` when the next box is visible (`lossNoAdj` for no-next-box games), capped at `1.50 Teq`, and averaged across the game before mapping to `0%` to `100%` via `exp(-meanLoss / 0.35)`.
 - `LINEOUT` moves (slow killscreen where `max5TapHeight < 4`, such as up to 15 Hz tapping or DAS on Level 29) are skipped rather than blended into Teq accuracy.
 - Recommended engine settings are fixed (`expectimaxDepth = 2`, default `stageBreadths`, no `timeBudgetMs`, `aggressionLevel = 'safe'`) so scores stay deterministic and comparable across matches while fitting inside a 100 ms per-move WASM budget.
 - Implementation details specific to NestrisChamps are separated into the [Addendum](#addendum-nestrischamps-implementation).
@@ -61,7 +61,7 @@ flowchart LR
         B --> C["rateMove<br/>(B_i -> B_i+1, depth 2, player profile)"]
         C --> D{"Match found &<br/>Teq mode?"}
         D -- "No (OCR glitch or LINEOUT)" --> E["Skip move"]
-        D -- "Yes" --> F["lossNoAdj = max(0, bestNoAdj - playerNoAdj)<br/>lossAfterAdj = max(0, bestAfterAdj - playerAfterAdj) (if NB)<br/>lossTeq = min(lossNoAdj, lossAfterAdj) (if NB, else lossNoAdj)"]
+        D -- "Yes" --> F["lossNoAdj = max(0, bestNoAdj - playerNoAdj)<br/>lossAfterAdj = max(0, bestAfterAdj - playerAfterAdj) (if NB)<br/>lossTeq = lossAfterAdj (if NB, else lossNoAdj)"]
     end
 
     subgraph Metric["2. Full-game accuracy (this RFC)"]
@@ -79,9 +79,9 @@ When piece `i + 1` spawns, StackRabbit `rateMove` evaluates the transition from 
 - Mode gate: check `typeof res.playerSurvivalNoAdjustment === 'number'`. If absent (`LINEOUT` fallback), skip the move completely so non-Teq legacy killscreen points are never mixed into Teq accuracy. On a transition from Teq into `LINEOUT` (e.g. a <= 15 Hz or DAS player reaching Level 29), overall accuracy holds its final pre-`LINEOUT` value; on an all-`LINEOUT` game (e.g. a 12 Hz Level 29 start), overlays should display an unrated/placeholder state (`UNRATED (LINEOUT)`, `-`, or `--`) rather than a loading spinner.
 - Final top-out piece: because `rateMove` evaluates `B_i -> B_{i+1}` when piece `i + 1` spawns, the final piece that tops out the board has no subsequent spawn and is not rated.
 - Unmatched transitions (for example from a dropped frame or OCR glitch): skip instead of scoring as a blunder.
-- Next-box games (`preview !== null`): `lossTeq = min(max(0, bestNoAdj - playerNoAdj), max(0, bestAfterAdj - playerAfterAdj))`.
+- Next-box games (`preview !== null`): `lossTeq = max(0, bestAfterAdj - playerAfterAdj)`. Earlier testing with `min(lossNoAdj, lossAfterAdj)` (from StackRabbit's trainer-oriented integration guide) masked genuine next-box misses whenever the placement happened to match the optimal NNB line: on replay [692278](https://nestrischamps.io/replay/stats/692278?bg=2&speed=2&srabbit=1&srabbit_rate=1), 50 of 387 moves had a meaningfully lower NNB loss, rescuing 13 real next-box errors (including `0.63` to `0.72 Teq` mistakes) to Best and inflating game accuracy from `82.6%` to `92.2%`.
 - No-next-box games (`preview === null`): `lossTeq = max(0, bestNoAdj - playerNoAdj)`. Note that NNB uses a higher death price `lambda` (`33.75` on L18 `safe` and `18.90` on L19+ `safe`, vs `9.45` in NB `safe`), so survival drops carry 2x to 3.57x larger Teq penalties in NNB-only games than in NB games.
-- Optional coaching diagnostics: expose `survivalDrop = bestSurvival - playerSurvival` and `advantageDrop = bestAdvantage - playerAdvantage` from whichever branch (`NoAdjustment` or `AfterAdjustment`) produced `lossTeq`.
+- Optional coaching diagnostics: expose `survivalDrop = bestSurvival - playerSurvival` and `advantageDrop = bestAdvantage - playerAdvantage` from whichever branch (`AfterAdjustment` or `NoAdjustment`) produced `lossTeq`.
 
 ### Full-game accuracy formula
 
@@ -100,42 +100,42 @@ Symbols and proposed defaults:
 
 | Symbol | Role | Default | What it does |
 | --- | --- | --- | --- |
-| `lossTeq_i` | Input from StackRabbit | - | Tetris-equivalents lost on move `i` (`min(lossNoAdj, lossAfterAdj)`). |
+| `lossTeq_i` | Input from StackRabbit | - | Tetris-equivalents lost on move `i` (`lossAfterAdj` when next box is visible, else `lossNoAdj`). |
 | `cappedLoss_i` | Per-move error | - | `lossTeq_i` capped at `LOSS_CAP`. |
 | `meanLoss` | Game error | - | Running average of `cappedLoss` across all rated Teq moves. |
 | `accuracy` | Output metric | - | Final score in `(0, 1]`, displayed as `0%` to `100%`. |
-| `LOSS_CAP` | Tuning constant | `1.50` Teq | Caps any single move's contribution (`exp(-1.50 / 0.50) ≈ 5%`), keeping 2-3 fatal top-out moves (`3` to `5+ Teq`) from skewing a 400-piece game. |
-| `DECAY_SCALE` | Tuning constant | `0.50` Teq | Matches StackRabbit's per-move curve (`0 -> 100%`, `0.10 -> 82%`, `0.30 -> 55%`, `0.75 -> 22%`, `1.50 -> 5%`). |
+| `LOSS_CAP` | Tuning constant | `1.50` Teq | Caps any single move's contribution (`exp(-1.50 / 0.35) ≈ 1.4%`), keeping 2-3 fatal top-out moves (`3` to `5+ Teq`) from skewing a 400-piece game. |
+| `DECAY_SCALE` | Tuning constant | `0.35` Teq | Calibrated on real replays (`0 -> 100%`, `0.02 -> 94%`, `0.08 -> 80%`, `0.20 -> 56%`, `0.50 -> 24%`, `1.50 -> 1.4%`). |
 
-No board-health rescaling or deadzone subtraction is needed because `leafValue_1` already outputs calibrated Teq values across clean and messy boards.
+No board-health rescaling is needed because `leafValue_1` already outputs calibrated Teq values across clean and messy boards.
 
-Move-grade cutoffs (from [rate_move_integration_guide.md](https://github.com/GregoryCannon/StackRabbit/blob/709e212/docs/rate_move_integration_guide.md)):
+Move-grade cutoffs (tightened from the initial `[0.02, 0.10, 0.30, 0.75]` guide defaults):
 
 - Best: `lossTeq <= 0.02`
-- Good / Excellent: `0.02 < lossTeq <= 0.10`
-- Inaccuracy: `0.10 < lossTeq <= 0.30`
-- Mistake: `0.30 < lossTeq <= 0.75`
-- Blunder: `lossTeq > 0.75`
+- Good / Excellent: `0.02 < lossTeq <= 0.08`
+- Inaccuracy: `0.08 < lossTeq <= 0.20`
+- Mistake: `0.20 < lossTeq <= 0.50`
+- Blunder: `lossTeq > 0.50`
 
 ### How the decay curve works
 
-Step 3 (`exp(-meanLoss / 0.50)`) maps mean capped Teq loss smoothly into `(0, 1]`:
+Step 3 (`exp(-meanLoss / 0.35)`) maps mean capped Teq loss smoothly into `(0, 1]`:
 
 - Zero mean loss (`meanLoss = 0.00 Teq`) gives `100%`.
 - Every rated piece carries equal `1 / N` weight (matching full-game TRT and Efficiency), so older moves do not fade out.
 - Reference points on the curve:
-  - `meanLoss = 0.04 Teq` gives `92%`.
-  - `meanLoss = 0.08 Teq` gives `85%`.
-  - `meanLoss = 0.18 Teq` gives `70%`.
-  - `meanLoss = 0.35 Teq` gives `50%`.
-  - `meanLoss = 1.50 Teq` (every single move hits `LOSS_CAP`) gives `5%`.
+  - `meanLoss = 0.04 Teq` gives `89%`.
+  - `meanLoss = 0.07 Teq` gives `82%`.
+  - `meanLoss = 0.12 Teq` gives `71%`.
+  - `meanLoss = 0.24 Teq` gives `50%`.
+  - `meanLoss = 1.50 Teq` (every single move hits `LOSS_CAP`) gives `1%`.
 
 ```mermaid
 xychart-beta
-    title "Game accuracy vs mean capped loss (DECAY_SCALE = 0.50 Teq)"
+    title "Game accuracy vs mean capped loss (DECAY_SCALE = 0.35 Teq)"
     x-axis "Mean capped loss (Teq)" [0, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00, 1.10, 1.20, 1.30, 1.40, 1.50]
     y-axis "Game accuracy (%)" 0 --> 100
-    line [100, 82, 67, 55, 45, 37, 30, 25, 20, 17, 14, 11, 9, 7, 6, 5]
+    line [100, 75, 56, 42, 32, 24, 18, 14, 10, 8, 6, 4, 3, 2, 2, 1]
 ```
 
 Commentator one-liner: "Every piece is measured in Tetrises of expected value lost compared to StackRabbit's best placement, capped at 1.5 Tetrises on any single drop. Lower average loss per piece means higher accuracy."
@@ -144,27 +144,39 @@ Commentator one-liner: "Every piece is measured in Tetrises of expected value lo
 
 ```text
 // Alternative (not proposed): turn each move into a %, then average
-accuracy = (1 / N) * sum(exp(-lossTeq_i / 0.50))
+accuracy = (1 / N) * sum(exp(-lossTeq_i / 0.35))
 
 // Proposed: average capped Teq loss first, then turn into a %
-accuracy = exp(-mean(min(1.50, lossTeq)) / 0.50)
+accuracy = exp(-mean(min(1.50, lossTeq)) / 0.35)
 ```
 
 In a 350-to-400 piece NES Tetris game:
 
-- Routine-move compression: ~70% to 85% of placements on real games match or nearly match StackRabbit (`lossTeq <= 0.02`). Averaging per-move percentages clusters games tightly near 90% to 95% and caps any single blunder's impact at `1 / N` (~0.25%), even if it wrecks the stack.
-- Proportional blunder weight: averaging capped Teq loss first lets a `0.75 Teq` blunder carry 7.5x the weight of a `0.10 Teq` inaccuracy, while `LOSS_CAP = 1.50` stops 2-3 panic pieces during a top-out (which can reach `3` to `5+ Teq` from the `lambda * S` death price) from distorting an otherwise clean 400-piece game.
+- Routine-move compression: ~60% to 75% of placements on real games match or nearly match StackRabbit (`lossTeq <= 0.02`). Averaging per-move percentages clusters games tightly near 90% to 95% and caps any single blunder's impact at `1 / N` (~0.25%), even if it wrecks the stack.
+- Proportional blunder weight: averaging capped Teq loss first lets a `0.50 Teq` blunder carry 5x the weight of a `0.10 Teq` inaccuracy, while `LOSS_CAP = 1.50` stops 2-3 panic pieces during a top-out (which can reach `3` to `5+ Teq` from the `lambda * S` death price) from distorting an otherwise clean 400-piece game.
 
-Full-game comparison on two real Level 18-start NestrisChamps replays (`expectimaxDepth = 2`, 12 Hz, `min(lossNoAdj, lossAfterAdj)`):
+Full-game calibration sweep across 9 real NestrisChamps replays (`expectimaxDepth = 2`, `cap = 1.50 Teq`, grades at `[0.02, 0.08, 0.20, 0.50]`):
 
-| Game | Rated moves | Uncapped `exp(-mean/0.5)` | Proposed `cap=1.50` `exp(-mean/0.5)` | Per-move `mean(exp(-loss/0.5))` | Grades (B / G / I / M / Bl) |
-| --- | ---: | ---: | ---: | ---: | --- |
-| [692278](https://nestrischamps.io/replay/stats/692278?bg=2&speed=2&srabbit=1&srabbit_rate=1) (571k) | 387 | 91.8% | 91.8% | 94.8% | 83% / 8% / 5% / 3% / 1% |
-| [692297](https://nestrischamps.io/replay/stats/692297?bg=2&speed=2&srabbit=1&srabbit_rate=1) (top-out spiral at end) | 408 | 87.8% | 89.6% | 93.5% | 79% / 8% / 8% / 4% / 1% |
+| Game | Speed | Rated | `min@0.50` | `NB@0.50` | Live `NB@0.35` | `NB@0.30` | `meanNB` | Grades (B / G / I / M / Bl) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [428578](https://nestrischamps.io/replay/stats/428578?speed=2&srabbit_rate=1) (322k suffer, 7% TRT) | 12 Hz | 587 | 86.1% | 80.1% | 72.8% | 69.1% | 0.111 | 60% / 11% / 11% / 11% / 7% |
+| [692317](https://nestrischamps.io/replay/stats/692317?speed=2&srabbit_rate=1) (478k, 52% TRT) | 12 Hz | 374 | 92.8% | 88.8% | 84.4% | 82.1% | 0.059 | 71% / 10% / 10% / 6% / 2% |
+| [692297](https://nestrischamps.io/replay/stats/692297?speed=2&srabbit_rate=1) (529k, 52% TRT) | 12 Hz | 408 | 90.2% | 85.6% | 80.1% | 77.1% | 0.078 | 67% / 10% / 12% / 8% / 4% |
+| [692278](https://nestrischamps.io/replay/stats/692278?speed=2&srabbit_rate=1) (571k, 64% TRT) | 12 Hz | 387 | 92.2% | 87.5% | 82.6% | 80.0% | 0.067 | 70% / 11% / 9% / 5% / 4% |
+| [831095](https://nestrischamps.io/replay/stats/831095?speed=2&srabbit_rate=1) (618k L29, 31% TRT) | 12 Hz | 584 | 91.5% | 86.0% | 80.6% | 77.8% | 0.075 | 65% / 12% / 10% / 11% / 3% |
+| [684291](https://nestrischamps.io/replay/stats/684291?speed=2&srabbit_rate=1) (631k, 74% TRT) | 12 Hz | 382 | 94.0% | 90.2% | 86.3% | 84.2% | 0.052 | 73% / 12% / 7% / 5% / 2% |
+| [684944](https://nestrischamps.io/replay/stats/684944?speed=2&srabbit_rate=1&srabbit_input_speed=20) (887k L29, 55% TRT) | 20 Hz | 606 | 91.5% | 82.4% | 75.8% | 72.4% | 0.097 | 69% / 9% / 7% / 8% / 6% |
+| [810085](https://nestrischamps.io/replay/stats/810085?speed=2&srabbit_rate=1&srabbit_input_speed=30) (1.29M L34, 61% TRT) | 20 Hz | 717 | 94.6% | 90.1% | 86.2% | 84.1% | 0.052 | 73% / 11% / 9% / 5% / 2% |
+| [810086](https://nestrischamps.io/replay/stats/810086?speed=2&srabbit_rate=1&srabbit_input_speed=30) (1.74M L38, AlexT) | 20 Hz | 783 | 92.3% | 87.6% | 82.8% | 80.2% | 0.066 | 73% / 11% / 8% / 4% / 4% |
+
+Re-evaluating the two high-level roller games at 30 Hz separates pre-L29 stacking from L29+ killscreen survival cleanly:
+
+- `810085` (1.29M L34): pre-L29 `mean = 0.050 Teq` (`86.7%` at `0.35`), post-L29 `mean = 0.084 Teq` (`78.6%` at `0.35`), overall `85.0%`.
+- `810086` (1.74M L38, AlexT): pre-L29 `mean = 0.043 Teq` (`88.4%` at `0.35`), post-L29 `mean = 0.122 Teq` (`70.5%` at `0.35`), overall `82.7%`.
 
 ## 5. Multi-Piece Examples
 
-The three 10-piece sequences below use the proposed defaults (`LOSS_CAP = 1.50 Teq`, `DECAY_SCALE = 0.50 Teq`).
+The three 10-piece sequences below use the live defaults (`LOSS_CAP = 1.50 Teq`, `DECAY_SCALE = 0.35 Teq`, cutoffs `[0.02, 0.08, 0.20, 0.50]`).
 
 ### Sequence A: Textbook play
 
@@ -173,32 +185,32 @@ Mostly best moves with one small departure (`0.06 Teq`) and one minor inaccuracy
 | Piece | Move type | `lossTeq` | Capped loss | Mean loss (Teq) | Running accuracy (exact) |
 | --- | --- | ---: | ---: | ---: | --- |
 | 1 | Best | 0.00 | 0.00 | 0.000 | `100%` (100.0%) |
-| 2 | Best | 0.01 | 0.01 | 0.005 | `99%` (99.0%) |
-| 3 | Best | 0.00 | 0.00 | 0.003 | `99%` (99.3%) |
-| 4 | Good | 0.06 | 0.06 | 0.018 | `97%` (96.6%) |
-| 5 | Best | 0.00 | 0.00 | 0.014 | `97%` (97.2%) |
-| 6 | Best | 0.00 | 0.00 | 0.012 | `98%` (97.7%) |
-| 7 | Inaccuracy | 0.18 | 0.18 | 0.036 | `93%` (93.1%) |
-| 8 | Best | 0.01 | 0.01 | 0.033 | `94%` (93.7%) |
-| 9 | Best | 0.00 | 0.00 | 0.029 | `94%` (94.4%) |
-| 10 | Best | 0.00 | 0.00 | 0.026 | `95%` (94.9%) |
+| 2 | Best | 0.01 | 0.01 | 0.005 | `99%` (98.6%) |
+| 3 | Best | 0.00 | 0.00 | 0.003 | `99%` (99.1%) |
+| 4 | Good | 0.06 | 0.06 | 0.018 | `95%` (95.1%) |
+| 5 | Best | 0.00 | 0.00 | 0.014 | `96%` (96.1%) |
+| 6 | Best | 0.00 | 0.00 | 0.012 | `97%` (96.7%) |
+| 7 | Inaccuracy | 0.18 | 0.18 | 0.036 | `90%` (90.3%) |
+| 8 | Best | 0.01 | 0.01 | 0.033 | `91%` (91.1%) |
+| 9 | Best | 0.00 | 0.00 | 0.029 | `92%` (92.1%) |
+| 10 | Best | 0.00 | 0.00 | 0.026 | `93%` (92.8%) |
 
 ### Sequence B: Creative stacking (zero blunders)
 
-Frequent `0.05` to `0.15 Teq` stylistic departures with no mistakes or blunders. Accuracy settles near `89%`.
+Frequent `0.06` to `0.14 Teq` stylistic departures with no mistakes or blunders. Accuracy settles near `84%`.
 
 | Piece | Move type | `lossTeq` | Capped loss | Mean loss (Teq) | Running accuracy (exact) |
 | --- | --- | ---: | ---: | ---: | --- |
-| 1 | Best | 0.01 | 0.01 | 0.010 | `98%` (98.0%) |
-| 2 | Good | 0.08 | 0.08 | 0.045 | `91%` (91.4%) |
-| 3 | Inaccuracy | 0.12 | 0.12 | 0.070 | `87%` (86.9%) |
-| 4 | Good | 0.06 | 0.06 | 0.068 | `87%` (87.4%) |
-| 5 | Inaccuracy | 0.14 | 0.14 | 0.082 | `85%` (84.9%) |
-| 6 | Best | 0.00 | 0.00 | 0.068 | `87%` (87.2%) |
-| 7 | Good | 0.09 | 0.09 | 0.071 | `87%` (86.7%) |
-| 8 | Good | 0.07 | 0.07 | 0.071 | `87%` (86.7%) |
-| 9 | Best | 0.01 | 0.01 | 0.064 | `88%` (87.9%) |
-| 10 | Best | 0.02 | 0.02 | 0.060 | `89%` (88.7%) |
+| 1 | Best | 0.01 | 0.01 | 0.010 | `97%` (97.2%) |
+| 2 | Good | 0.08 | 0.08 | 0.045 | `88%` (87.9%) |
+| 3 | Inaccuracy | 0.12 | 0.12 | 0.070 | `82%` (81.9%) |
+| 4 | Good | 0.06 | 0.06 | 0.068 | `82%` (82.5%) |
+| 5 | Inaccuracy | 0.14 | 0.14 | 0.082 | `79%` (79.1%) |
+| 6 | Best | 0.00 | 0.00 | 0.068 | `82%` (82.3%) |
+| 7 | Good | 0.08 | 0.08 | 0.070 | `82%` (81.9%) |
+| 8 | Good | 0.07 | 0.07 | 0.070 | `82%` (81.9%) |
+| 9 | Best | 0.01 | 0.01 | 0.063 | `83%` (83.4%) |
+| 10 | Best | 0.02 | 0.02 | 0.059 | `84%` (84.5%) |
 
 ### Sequence C: Mistake, major blunder, and recovery
 
@@ -207,15 +219,15 @@ Clean opening, then a `0.45 Teq` mistake and a `2.80 Teq` misdrop/survival blund
 | Piece | Move type | `lossTeq` | Capped loss | Mean loss (Teq) | Running accuracy (exact) |
 | --- | --- | ---: | ---: | ---: | --- |
 | 1 | Best | 0.00 | 0.00 | 0.000 | `100%` (100.0%) |
-| 2 | Best | 0.01 | 0.01 | 0.005 | `99%` (99.0%) |
-| 3 | Good | 0.05 | 0.05 | 0.020 | `96%` (96.1%) |
-| 4 | Mistake | 0.45 | 0.45 | 0.128 | `77%` (77.5%) |
-| 5 | Blunder | 2.80 | 1.50 (capped) | 0.402 | `45%` (44.8%) |
-| 6 | Good | 0.08 | 0.08 | 0.348 | `50%` (49.8%) |
-| 7 | Best | 0.01 | 0.01 | 0.300 | `55%` (54.9%) |
-| 8 | Best | 0.00 | 0.00 | 0.263 | `59%` (59.2%) |
-| 9 | Best | 0.00 | 0.00 | 0.233 | `63%` (62.7%) |
-| 10 | Best | 0.00 | 0.00 | 0.210 | `66%` (65.7%) |
+| 2 | Best | 0.01 | 0.01 | 0.005 | `99%` (98.6%) |
+| 3 | Good | 0.05 | 0.05 | 0.020 | `94%` (94.4%) |
+| 4 | Mistake | 0.45 | 0.45 | 0.128 | `69%` (69.5%) |
+| 5 | Blunder | 2.80 | 1.50 (capped) | 0.402 | `32%` (31.7%) |
+| 6 | Good | 0.08 | 0.08 | 0.348 | `37%` (37.0%) |
+| 7 | Best | 0.01 | 0.01 | 0.300 | `42%` (42.4%) |
+| 8 | Best | 0.00 | 0.00 | 0.263 | `47%` (47.2%) |
+| 9 | Best | 0.00 | 0.00 | 0.233 | `51%` (51.3%) |
+| 10 | Best | 0.00 | 0.00 | 0.210 | `55%` (54.9%) |
 
 ## 6. Recommended Engine Configuration and Playstyles
 
@@ -292,9 +304,12 @@ What differs in NES Tetris:
 
 Feedback on any of these questions is welcome directly on this PR:
 
-1. Calibration across real tournament datasets (Jonas Cup / CTM / skill tiers): we need to run the proposed formula (`cap = 1.50 Teq`, `decay = 0.50 Teq`) across a broader set of real games spanning beginner, intermediate, pro, and Jonas Cup / CTWC matches to check whether the `0.50` decay scale and `0.02 / 0.10 / 0.30 / 0.75` grade cutoffs give the right spread. Greg also noted `0.50 Teq` may be a more natural Blunder threshold than `0.75 Teq`.
+1. Calibration and curve shape across tournament datasets (Jonas Cup / CTM / skill tiers): on the 9-game sweep above, AlexT pre-L29 averages `0.043 Teq` (`88.4%` at `0.35`) while the 322k 7% TRT suffer game (`428578`) averages `0.111 Teq` (`72.8%` at `0.35`), a `2.6x` ratio in mean loss because even rough suffer games include ~60% routine placements. Because of that ratio, no single pure `exp(-meanLoss / DECAY_SCALE)` can place pro play near `92%` to `95%` and suffer play near `50%` to `55%` at the same time. Options to benchmark across a broader replay set (including Jonas Cup matches):
+   - Per-move deadzone subtraction (`max(0, lossTeq - eps)` matching Greg's `EPSILON` idea): shrinks small stylistic differences on pro games while leaving real mistakes and blunders intact, widening the gap between pro and suffer play.
+   - Super-linear error weighting (for example `loss^p` with `p > 1` or RMS mean loss): penalizes mistakes and blunders proportionally harder than routine slips.
+   - Keeping pure `exp(-meanLoss / DECAY_SCALE)` and treating accuracy and TRT as orthogonal metrics (a low-TRT suffer game with mostly clean recovery placements can legitimately sit near `65%` to `75%`).
 2. How harshly should one misdrop punish accuracy? As Greg raised in Discord, a single bad misdrop or unwise line dependency can genuinely cost 1-2 levels of expected scoring in-game (`1.0` to `3.0+ Teq`), which raises a design question: should accuracy track pure expected-value loss (punishing misdrops hard), or cap/dampen single-piece slips more aggressively so it reflects overall stacking skill rather than one execution error?
-3. What should `0%` mean? With `LOSS_CAP = 1.50` and `DECAY_SCALE = 0.50`, hitting the cap on every single move lands at `exp(-1.50 / 0.50) ≈ 5%`. Should we keep the unshifted exponential (matching Lichess and Chess.com where real games never hit `0%`) or linearly rescale `[5%, 100%]` to `[0%, 100%]`?
+3. What should `0%` mean? With `LOSS_CAP = 1.50` and `DECAY_SCALE = 0.35`, hitting the cap on every single move lands at `exp(-1.50 / 0.35) ≈ 1.4%`. Should we keep the unshifted exponential (matching Lichess and Chess.com where real games never hit `0%`) or linearly rescale `[1.4%, 100%]` to `[0%, 100%]`?
 4. The DAS loss conundrum: if StackRabbit `rateMove` later models frame-exact `dasCharge` (`0..16`), how should a low-DAS spawn be judged?
    - Option A: judge against what is reachable from the spawned `dasCharge`.
    - Option B: always judge against charged DAS.
@@ -318,11 +333,15 @@ How NestrisChamps specifically computes, transports, and renders this metric:
   - [nestrischamps#284](https://github.com/nestrischamps/nestrischamps/pull/284), [nestrischamps#286](https://github.com/nestrischamps/nestrischamps/pull/286), and [nestrischamps#287](https://github.com/nestrischamps/nestrischamps/pull/287) added and refined the 1080p `stats` layout with live eval loss and running accuracy timelines.
   - [nestrischamps#285](https://github.com/nestrischamps/nestrischamps/pull/285) and [nestrischamps#288](https://github.com/nestrischamps/nestrischamps/pull/288) iterated on the legacy heuristic engine prior to `leafValue_1`.
   - [nestrischamps#303](https://github.com/nestrischamps/nestrischamps/pull/303) upgraded the vendored WASM engine to `leafValue_1` (`expectimaxDepth = 2`, `-msimd128`), migrated `accuracy.js` and `stats.html` to Teq units (`0` to `-1.50 Teq`), and skipped `LINEOUT` moves cleanly.
+  - [nestrischamps#304](https://github.com/nestrischamps/nestrischamps/pull/304) switched next-box move evaluation to `AfterAdjustment`, tightened `MOVE_GRADE_THRESHOLDS` to `[0.02, 0.08, 0.2, 0.5]`, and lowered `ACCURACY_DECAY_SCALE` to `0.35`.
+  - [nestrischamps#305](https://github.com/nestrischamps/nestrischamps/pull/305) switched the Eval Loss Y-axis in `stats.html` to a `sqrt` scale with ticks and dashed gridlines driven by `MOVE_GRADE_THRESHOLDS`.
+  - [nestrischamps#306](https://github.com/nestrischamps/nestrischamps/pull/306) added replay killscreen speed inference (`inferReplayInputSpeed`, auto-selecting `20` Hz for L29+ starts and games reaching L30+ when `srabbit_input_speed` is unset) and a speed selector in replay controls.
+  - [nestrischamps#308](https://github.com/nestrischamps/nestrischamps/pull/308) added synced pointer hover crosshairs and left-rail KPI inspection across aligned clear and piece tracks in `stats.html`.
 - Default profile (`public/views/StackRabbit.js`): `DEFAULT_EXPECTIMAX_DEPTH = 2` and `DEFAULT_RATE_MOVE_PROFILE = { expectimaxDepth: 2 }` (omitting `stageBreadths` and `timeBudgetMs` for calibrated deterministic 2-ply expectimax).
 - Code constant mapping (`public/views/accuracy.js`):
   - `LOSS_CAP` -> `ACCURACY_LOSS_CAP` (`1.5`)
-  - `DECAY_SCALE` -> `ACCURACY_DECAY_SCALE` (`0.5`)
-  - Grade thresholds -> `MOVE_GRADE_THRESHOLDS` (`[0.02, 0.1, 0.3, 0.75]`)
+  - `DECAY_SCALE` -> `ACCURACY_DECAY_SCALE` (`0.35`)
+  - Grade thresholds -> `MOVE_GRADE_THRESHOLDS` (`[0.02, 0.08, 0.2, 0.5]`)
 - Low-level start line normalization (`public/views/StackRabbit.js`): `normalizeStackRabbitLines` maps out-of-window L19..L28 line counts onto `(level - 6) * 10 + (lines % 10)` (and L18 >= 230 onto `120 + (lines % 10)`) so low-level starts reaching 230 lines at L23..L28 preserve exact `lines % 10` cadence and do not hit StackRabbit's post-230 terminal state.
 - Game state and seekable replays: `BaseGame` stays synchronous and worker-free so Node.js tools and tests keep working. Async StackRabbit ratings attach to `game.pieces[i].rating`, reusing the existing `frame.pieces` `ArrayView` with zero extra per-frame memory and no spoilers when seeking through replays.
 - Parallel WASM execution: `StackRabbitPool` runs a pool of WASM workers up to `navigator.hardwareConcurrency` (defaulting to 4) and routes each RPC to the least-busy worker, trading RAM for multi-core throughput in multi-player layouts and sped-up replays.
