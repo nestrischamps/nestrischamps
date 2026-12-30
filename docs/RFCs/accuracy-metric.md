@@ -213,15 +213,24 @@ Evaluated top to bottom in the backend and returned directly alongside the numer
 
 ### Mapping to full-game accuracy and compact layouts
 
-- Scalar loss for full-game accuracy: once `AdjDiff` is filtered to physically reachable adjustments, `max(NnbDiff, AdjDiff)` is the natural continuous counterpart to the switch table (since Best, Good, and Inaccuracy each bound both losses).
+- Scalar loss for full-game accuracy: use physics-reachable `AdjDiff` directly (not `max(NnbDiff, AdjDiff)`). When a player reads the next box and executes an optimal adjustment that differs from the NNB default, `AdjDiff` is `0.00` while `NnbDiff` is large; taking `max(NnbDiff, AdjDiff)` wrongly penalizes executed adjustments (dragging AlexT's `810086` pre-L29 from `88.0%` down to `78.7%` in prototype testing). Physics-reachable `AdjDiff` alone gives `0.00` for nailed adjustments, `~0` when an adjustment was unreachable, and full loss for reachable missed adjustments or NNB blunders.
 - Compact broadcast displays: layouts with 5-bucket legends (`stats`) or 0..4 streak scales (`jdish`) can collapse `Adjustment Inaccuracy` -> `Inaccurate` and `Adjustment Mistake` -> `Mistake` for summary counts while surfacing the adjustment distinction on per-move callouts, hover inspection, or optional marker styling.
+
+### Prototype findings (`precomputeJson`, `reactionTime = 18`, `d=1`)
+
+Prototyping reachable adjustments on 4 replays (`428578`, `692278`, `684291`, `810086` pre-L29) using StackRabbit's existing `precomputeJson` (`bestNoAdj.byPiece[nextPiece].rawLockValue`) showed:
+
+- Unreachable cross-map adjustments are real but rare: `2.6%` to `5.8%` of moves have an unreachable gap `> 0.05 Teq`, and only 2 to 3 moves per full game save `> 0.20 Teq`. On `692278`, piece `#361` (`Z->I`, L19) dropped from `0.514` (`rawNB`) to `0.038` (`reachAdj`), while the other 6 audited missed adjustments (`#32`, `#33`, `#233`, `#234`, `#293`, `#360`) remained physically reachable and caught (`0.320` to `0.696 Teq`).
+- Executed-adjustment edge case in the draft switch table: requiring `NnbDiff < EPSILON` for `Best Move` penalizes players who execute a strong next-box adjustment (`nb = 0.000`, `nnb = 0.26` to `0.42 Teq` on AlexT `810086` pieces `#5`, `#87`, `#141`, `#159`) as `Inaccuracy`. Checking `AdjDiff < EPSILON` (or `rawNbDiff < EPSILON`) first so NB-optimal moves pass immediately fixes this, leaving `NnbDiff` only to separate adjustment errors from pure NNB errors.
+- Cutoff sensitivity: Greg's rough `[0.10, 0.25, 0.50, 1.00]` gives `72% Best` / `2% Blunder` even on the 322k 7% TRT suffer game (`428578`) vs `84% Best` / `1% Blunder` on AlexT (`810086` pre-L29). Tighter cutoffs (such as `[0.05, 0.15, 0.35, 0.75]` or `[0.02, 0.08, 0.20, 0.50]`) separate suffer play much more clearly.
 
 ### Open details to finalize before implementation
 
 - Deterministic reachability in `rateMove`: because `rateMove` only receives `board` and `secondBoard` (not live button inputs during the drop), "reachable from the player's NNB placement" needs a fixed deterministic definition in C++ (such as branching after a canonical `reactionTime` along the optimal NNB path, mirroring `precomputeJson`).
+- Executed next-box adjustments: short-circuit `Best Move` / `Good` when `AdjDiff` (or `rawNbDiff`) is below cutoff so players are never penalized for `NnbDiff` when they play the optimal NB move.
 - Boundary condition: row 5 of the draft proposal wrote `AdjDiff > MIS` instead of `>= MIS`, which would let `AdjDiff === MIS` fall through to `Mistake`; the table above normalizes this to `>= MIS`.
 - Adjustment blunder cap: in the switch table above, an NNB-optimal play with a massive reachable `AdjDiff` (`>= BLUND`) caps at `Adjustment Mistake` rather than `Blunder`. Worth confirming whether that cap is intentional.
-- Cutoff calibration: `EPSILON = 0.10` and `BLUND = 1.00` are rough placeholders; on real replays (`692278`), `0.10 Teq` puts ~80%+ of moves into Best Move, so cutoffs should be tuned on a multi-tier dataset once the backend `AdjDiff` is available.
+- Cutoff calibration: tune `EPSILON / INACC / MIS / BLUND` on a multi-tier dataset once the backend `AdjDiff` is available.
 
 ## 6. Multi-Piece Examples
 
@@ -353,9 +362,9 @@ What differs in NES Tetris:
 
 Feedback on any of these questions is welcome directly on this PR:
 
-1. Calibration and curve shape across tournament datasets (Jonas Cup / CTM / skill tiers): on the 9-game sweep above, AlexT pre-L29 averages `0.043 Teq` (`88.4%` at `0.35`) while the 322k 7% TRT suffer game (`428578`) averages `0.111 Teq` (`72.8%` at `0.35`), a `2.6x` ratio in mean loss because even rough suffer games include ~60% routine placements. Because of that ratio, no single pure `exp(-meanLoss / DECAY_SCALE)` can place pro play near `92%` to `95%` and suffer play near `50%` to `55%` at the same time. Options to benchmark across a broader replay set (including Jonas Cup matches):
-   - Per-move deadzone subtraction (`max(0, lossTeq - eps)` matching Greg's `EPSILON` idea): shrinks small stylistic differences on pro games while leaving real mistakes and blunders intact, widening the gap between pro and suffer play.
-   - Super-linear error weighting (for example `loss^p` with `p > 1` or RMS mean loss): penalizes mistakes and blunders proportionally harder than routine slips.
+1. Calibration and curve shape across tournament datasets (Jonas Cup / CTM / skill tiers): on the 9-game sweep above, AlexT pre-L29 averages `0.043 Teq` (`88.4%` at `0.35`) while the 322k 7% TRT suffer game (`428578`) averages `0.111 Teq` (`72.8%` at `0.35`), a `2.6x` ratio in mean loss because even rough suffer games include ~60% routine placements. Because of that ratio, no single pure `exp(-meanLoss / DECAY_SCALE)` can place pro play near `92%` to `95%` and suffer play near `50%` to `55%` at the same time. Sweep results on the 9-game dataset (`NB` = `lossAfterAdj`, `cap = 1.50 Teq`):
+   - Per-move deadzone subtraction (`max(0, lossTeq - eps)` matching Greg's `EPSILON` idea): `eps = 0.05, d = 0.18` widens the spread from ~16 points (`72.8%` to `88.4%`) to ~24 points (`59.9%` suffer, `74.5%` on `692278`, `80.5%` on `684291`, `83.6%` on AlexT pre-L29) while staying easy to explain in one sentence.
+   - Super-linear error weighting: `loss^1.5` (`d = 0.15`) gives a similar ~24-point spread (`58.4%` to `82.6%`); `loss^2` over-weights capped `1.50 Teq` outliers and flips `810085` above AlexT `810086` pre-L29; RMS compresses the spread (`56.0%` to `70.9%` at `d = 0.45`) and can be ruled out.
    - Keeping pure `exp(-meanLoss / DECAY_SCALE)` and treating accuracy and TRT as orthogonal metrics (a low-TRT suffer game with mostly clean recovery placements can legitimately sit near `65%` to `75%`).
 2. How harshly should one misdrop punish accuracy? As Greg raised in Discord, a single bad misdrop or unwise line dependency can genuinely cost 1-2 levels of expected scoring in-game (`1.0` to `3.0+ Teq`), which raises a design question: should accuracy track pure expected-value loss (punishing misdrops hard), or cap/dampen single-piece slips more aggressively so it reflects overall stacking skill rather than one execution error?
 3. What should `0%` mean? With `LOSS_CAP = 1.50` and `DECAY_SCALE = 0.35`, hitting the cap on every single move lands at `exp(-1.50 / 0.35) ≈ 1.4%`. Should we keep the unshifted exponential (matching Lichess and Chess.com where real games never hit `0%`) or linearly rescale `[1.4%, 100%]` to `[0%, 100%]`?
