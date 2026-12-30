@@ -1,7 +1,8 @@
 // Teq mode (leafValue_1: STANDARD and DIG regimes)
+export const ACCURACY_DEADZONE = 0.05;
 export const ACCURACY_LOSS_CAP = 1.5;
-export const ACCURACY_DECAY_SCALE = 0.35;
-export const MOVE_GRADE_THRESHOLDS = [0.02, 0.08, 0.2, 0.5];
+export const ACCURACY_DECAY_SCALE = 0.18;
+export const MOVE_GRADE_THRESHOLDS = [0.05, 0.12, 0.25, 0.5];
 
 export function isLeafTeqRating(ratings) {
 	return (
@@ -32,7 +33,7 @@ export function getMoveGrade(lossTeq) {
 export function getPenalizedLoss(lossTeq) {
 	if (!Number.isFinite(lossTeq)) return null;
 
-	return Math.min(ACCURACY_LOSS_CAP, Math.max(0, lossTeq));
+	return Math.min(ACCURACY_LOSS_CAP, Math.max(0, lossTeq - ACCURACY_DEADZONE));
 }
 
 export function getAccuracyFromMeanLoss(meanPenalizedLoss) {

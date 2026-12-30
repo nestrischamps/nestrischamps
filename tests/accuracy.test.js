@@ -1,4 +1,5 @@
 import {
+	ACCURACY_DEADZONE,
 	ACCURACY_DECAY_SCALE,
 	ACCURACY_LOSS_CAP,
 	createEmptyAccuracy,
@@ -40,20 +41,21 @@ describe('accuracy scoring', () => {
 
 	it('maps Teq loss to discrete grades 0..4', () => {
 		expect(getMoveGrade(0)).toBe(4);
-		expect(getMoveGrade(0.02)).toBe(4);
-		expect(getMoveGrade(0.021)).toBe(3);
-		expect(getMoveGrade(0.08)).toBe(3);
-		expect(getMoveGrade(0.081)).toBe(2);
-		expect(getMoveGrade(0.2)).toBe(2);
-		expect(getMoveGrade(0.201)).toBe(1);
+		expect(getMoveGrade(0.05)).toBe(4);
+		expect(getMoveGrade(0.051)).toBe(3);
+		expect(getMoveGrade(0.12)).toBe(3);
+		expect(getMoveGrade(0.121)).toBe(2);
+		expect(getMoveGrade(0.25)).toBe(2);
+		expect(getMoveGrade(0.251)).toBe(1);
 		expect(getMoveGrade(0.5)).toBe(1);
 		expect(getMoveGrade(0.501)).toBe(0);
 	});
 
-	it('caps penalized Teq loss to [0, ACCURACY_LOSS_CAP]', () => {
+	it('subtracts deadzone and caps penalized Teq loss to [0, ACCURACY_LOSS_CAP]', () => {
 		expect(getPenalizedLoss(-0.1)).toBe(0);
 		expect(getPenalizedLoss(0)).toBe(0);
-		expect(getPenalizedLoss(0.3)).toBe(0.3);
+		expect(getPenalizedLoss(ACCURACY_DEADZONE)).toBe(0);
+		expect(getPenalizedLoss(0.3)).toBeCloseTo(0.3 - ACCURACY_DEADZONE, 6);
 		expect(getPenalizedLoss(2.5)).toBe(ACCURACY_LOSS_CAP);
 		expect(getPenalizedLoss(NaN)).toBeNull();
 		expect(getPenalizedLoss(Infinity)).toBeNull();
@@ -73,14 +75,15 @@ describe('accuracy scoring', () => {
 		expect(getAccuracyFromMeanLoss(NaN)).toBeNull();
 	});
 
-	it('computes continuous move accuracy with cap and exponential decay', () => {
+	it('computes continuous move accuracy with deadzone, cap, and exponential decay', () => {
 		expect(getMoveAccuracy(0)).toBe(1);
+		expect(getMoveAccuracy(ACCURACY_DEADZONE)).toBe(1);
 		expect(getMoveAccuracy(0.1)).toBeCloseTo(
-			Math.exp(-0.1 / ACCURACY_DECAY_SCALE),
+			Math.exp(-(0.1 - ACCURACY_DEADZONE) / ACCURACY_DECAY_SCALE),
 			6
 		);
 		expect(getMoveAccuracy(0.75)).toBeCloseTo(
-			Math.exp(-0.75 / ACCURACY_DECAY_SCALE),
+			Math.exp(-(0.75 - ACCURACY_DEADZONE) / ACCURACY_DECAY_SCALE),
 			6
 		);
 		expect(getMoveAccuracy(10)).toBeCloseTo(
@@ -115,7 +118,7 @@ describe('accuracy scoring', () => {
 		expect(nbBetter.advantageDrop).toBeCloseTo(0.1, 6);
 		expect(nbBetter.grade).toBe(2);
 		expect(nbBetter.score).toBeCloseTo(
-			Math.exp(-0.15 / ACCURACY_DECAY_SCALE),
+			Math.exp(-(0.15 - ACCURACY_DEADZONE) / ACCURACY_DECAY_SCALE),
 			6
 		);
 
