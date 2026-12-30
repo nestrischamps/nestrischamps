@@ -8,7 +8,7 @@
 This RFC defines a live full-game move accuracy metric (`0%` to `100%`) for Classic NES Tetris. It builds on StackRabbit's calibrated per-move Tetris-equivalent (`Teq`) loss so broadcasts, trainers, and replay tools (such as NestrisChamps, TetrisTrainer, or nestris.org) can compute the same number.
 
 - Every placed piece in `STANDARD` or `DIG` mode is compared against StackRabbit's best reachable move for that player's movement profile (DAS, tap Hz, or roll Hz) in calibrated `Teq` units.
-- Each move's Teq loss is `lossAfterAdj` when the next box is visible (`lossNoAdj` for no-next-box games), capped at `1.50 Teq`, and averaged across the game before mapping to `0%` to `100%` via `exp(-meanLoss / 0.35)`.
+- Each move's Teq loss is `lossAfterAdj` when the next box is visible (`lossNoAdj` for no-next-box games), capped at `1.50 Teq`, and averaged across the game before mapping to `0%` to `100%` via `exp(-meanLoss / 0.35)`. See [Section 5](#5-proposed-v2-move-rating-model-greg-cannon) for Greg Cannon's backend proposal to replace the raw `lossAfterAdj` vs `min()` tradeoff with physics-reachable adjustment evaluation.
 - `LINEOUT` moves (slow killscreen where `max5TapHeight < 4`, such as up to 15 Hz tapping or DAS on Level 29) are skipped rather than blended into Teq accuracy.
 - Recommended engine settings are fixed (`expectimaxDepth = 2`, default `stageBreadths`, no `timeBudgetMs`, `aggressionLevel = 'safe'`) so scores stay deterministic and comparable across matches while fitting inside a 100 ms per-move WASM budget.
 - Implementation details specific to NestrisChamps are separated into the [Addendum](#addendum-nestrischamps-implementation).
@@ -79,7 +79,7 @@ When piece `i + 1` spawns, StackRabbit `rateMove` evaluates the transition from 
 - Mode gate: check `typeof res.playerSurvivalNoAdjustment === 'number'`. If absent (`LINEOUT` fallback), skip the move completely so non-Teq legacy killscreen points are never mixed into Teq accuracy. On a transition from Teq into `LINEOUT` (e.g. a <= 15 Hz or DAS player reaching Level 29), overall accuracy holds its final pre-`LINEOUT` value; on an all-`LINEOUT` game (e.g. a 12 Hz Level 29 start), overlays should display an unrated/placeholder state (`UNRATED (LINEOUT)`, `-`, or `--`) rather than a loading spinner.
 - Final top-out piece: because `rateMove` evaluates `B_i -> B_{i+1}` when piece `i + 1` spawns, the final piece that tops out the board has no subsequent spawn and is not rated.
 - Unmatched transitions (for example from a dropped frame or OCR glitch): skip instead of scoring as a blunder.
-- Next-box games (`preview !== null`): `lossTeq = max(0, bestAfterAdj - playerAfterAdj)`. Earlier testing with `min(lossNoAdj, lossAfterAdj)` (from StackRabbit's trainer-oriented integration guide) masked genuine next-box misses whenever the placement happened to match the optimal NNB line: on replay [692278](https://nestrischamps.io/replay/stats/692278?bg=2&speed=2&srabbit=1&srabbit_rate=1), 50 of 387 moves had a meaningfully lower NNB loss, rescuing 13 real next-box errors (including `0.63` to `0.72 Teq` mistakes) to Best and inflating game accuracy from `82.6%` to `92.2%`.
+- Next-box games (`preview !== null`): `lossTeq = max(0, bestAfterAdj - playerAfterAdj)`. Earlier testing with `min(lossNoAdj, lossAfterAdj)` (from StackRabbit's trainer-oriented integration guide) masked genuine next-box misses whenever the placement happened to match the optimal NNB line: on replay [692278](https://nestrischamps.io/replay/stats/692278?bg=2&speed=2&srabbit=1&srabbit_rate=1), 50 of 387 moves had a meaningfully lower NNB loss, rescuing 13 real next-box errors (including `0.63` to `0.72 Teq` mistakes) to Best and inflating game accuracy from `82.6%` to `92.2%`. Raw `lossAfterAdj` is the live interim baseline while [Section 5](#5-proposed-v2-move-rating-model-greg-cannon) outlines Greg Cannon's physics-reachable adjustment model.
 - No-next-box games (`preview === null`): `lossTeq = max(0, bestNoAdj - playerNoAdj)`. Note that NNB uses a higher death price `lambda` (`33.75` on L18 `safe` and `18.90` on L19+ `safe`, vs `9.45` in NB `safe`), so survival drops carry 2x to 3.57x larger Teq penalties in NNB-only games than in NB games.
 - Optional coaching diagnostics: expose `survivalDrop = bestSurvival - playerSurvival` and `advantageDrop = bestAdvantage - playerAdvantage` from whichever branch (`AfterAdjustment` or `NoAdjustment`) produced `lossTeq`.
 
@@ -174,7 +174,56 @@ Re-evaluating the two high-level roller games at 30 Hz separates pre-L29 stackin
 - `810085` (1.29M L34): pre-L29 `mean = 0.050 Teq` (`86.7%` at `0.35`), post-L29 `mean = 0.084 Teq` (`78.6%` at `0.35`), overall `85.0%`.
 - `810086` (1.74M L38, AlexT): pre-L29 `mean = 0.043 Teq` (`88.4%` at `0.35`), post-L29 `mean = 0.122 Teq` (`70.5%` at `0.35`), overall `82.7%`.
 
-## 5. Multi-Piece Examples
+## 5. Proposed v2 Move Rating Model (Greg Cannon)
+
+Live testing surfaced a tension between the two simple next-box formulas:
+
+- `min(lossNoAdj, lossAfterAdj)` hides real missed adjustments whenever the player's drop matches the NNB default.
+- Raw `lossAfterAdj` can be overly harsh when the globally best NB placement is a cross-map adjustment that is physically unreachable once the player starts moving toward the NNB default (for example `S89` default vs `S12` adjustment).
+
+To solve both sides in the StackRabbit C++ backend so NestrisChamps and TetrisTrainer share identical move categories, Greg Cannon proposed a two-diff model (`Move_Rating.md`):
+
+### Backend inputs
+
+- `NnbDiff`: standard `max(0, bestMoveNoAdjustment - playerMoveNoAdjustment)`.
+- `AdjDiff`: `(best move physically reachable from the player's NNB placement) - playerMoveAfterAdjustment`.
+
+### Rough starting cutoffs (pending tuning)
+
+| Constant | Rough value | Notes |
+| --- | ---: | --- |
+| `EPSILON` | `0.10` | Below this rounds to Best Move |
+| `INACC` | `0.25` | |
+| `MIS` | `0.50` | |
+| `BLUND` | `1.00` | |
+
+### Seven-category switch table
+
+Evaluated top to bottom in the backend and returned directly alongside the numeric diffs:
+
+| Category | Condition |
+| --- | --- |
+| Best Move | `NnbDiff < EPSILON` and `AdjDiff < EPSILON` |
+| Good | `NnbDiff < INACC` and `AdjDiff < INACC` |
+| Adjustment Inaccuracy | `NnbDiff < INACC` and `AdjDiff < MIS` |
+| Inaccuracy | `NnbDiff < MIS` and `AdjDiff < MIS` |
+| Adjustment Mistake | `NnbDiff < MIS` and `AdjDiff >= MIS` |
+| Mistake | `NnbDiff < BLUND` |
+| Blunder | `else` |
+
+### Mapping to full-game accuracy and compact layouts
+
+- Scalar loss for full-game accuracy: once `AdjDiff` is filtered to physically reachable adjustments, `max(NnbDiff, AdjDiff)` is the natural continuous counterpart to the switch table (since Best, Good, and Inaccuracy each bound both losses).
+- Compact broadcast displays: layouts with 5-bucket legends (`stats`) or 0..4 streak scales (`jdish`) can collapse `Adjustment Inaccuracy` -> `Inaccurate` and `Adjustment Mistake` -> `Mistake` for summary counts while surfacing the adjustment distinction on per-move callouts, hover inspection, or optional marker styling.
+
+### Open details to finalize before implementation
+
+- Deterministic reachability in `rateMove`: because `rateMove` only receives `board` and `secondBoard` (not live button inputs during the drop), "reachable from the player's NNB placement" needs a fixed deterministic definition in C++ (such as branching after a canonical `reactionTime` along the optimal NNB path, mirroring `precomputeJson`).
+- Boundary condition: row 5 of the draft proposal wrote `AdjDiff > MIS` instead of `>= MIS`, which would let `AdjDiff === MIS` fall through to `Mistake`; the table above normalizes this to `>= MIS`.
+- Adjustment blunder cap: in the switch table above, an NNB-optimal play with a massive reachable `AdjDiff` (`>= BLUND`) caps at `Adjustment Mistake` rather than `Blunder`. Worth confirming whether that cap is intentional.
+- Cutoff calibration: `EPSILON = 0.10` and `BLUND = 1.00` are rough placeholders; on real replays (`692278`), `0.10 Teq` puts ~80%+ of moves into Best Move, so cutoffs should be tuned on a multi-tier dataset once the backend `AdjDiff` is available.
+
+## 6. Multi-Piece Examples
 
 The three 10-piece sequences below use the live defaults (`LOSS_CAP = 1.50 Teq`, `DECAY_SCALE = 0.35 Teq`, cutoffs `[0.02, 0.08, 0.20, 0.50]`).
 
@@ -229,7 +278,7 @@ Clean opening, then a `0.45 Teq` mistake and a `2.80 Teq` misdrop/survival blund
 | 9 | Best | 0.00 | 0.00 | 0.233 | `51%` (51.3%) |
 | 10 | Best | 0.00 | 0.00 | 0.210 | `55%` (54.9%) |
 
-## 6. Recommended Engine Configuration and Playstyles
+## 7. Recommended Engine Configuration and Playstyles
 
 ### Canonical engine profile
 
@@ -282,7 +331,7 @@ In StackRabbit ([main.cpp](https://github.com/GregoryCannon/StackRabbit/blob/709
 - Frame-exact single-piece DAS charge simulation (`0..16`, documented in [DAS_explainer.md](https://github.com/GregoryCannon/StackRabbit/blob/709e212/docs/DAS_explainer.md)) is used in `PRECOMPUTE` and `GET_LOCK_VALUE_LOOKUP_DAS`.
 - In `rateMove`, passing `dasCharge >= 0` uses `getDasEquivalentInputTimeline(inputFrameTimeline)`, regardless of whether `dasCharge` is `0` or `16`. Because that helper switches on `inputFrameTimeline` length (`X..` -> ~12 Hz, `X...` -> ~11 Hz, `X.........` -> 10 Hz), clients must pin `inputFrameTimeline = 'X.........'` for standard DAS so results stay identical across tools.
 
-## 7. Prior Art: Chess Accuracy
+## 8. Prior Art: Chess Accuracy
 
 Two widely used chess accuracy designs inform this proposal:
 
@@ -300,7 +349,7 @@ What differs in NES Tetris:
 - StackRabbit now outputs physically calibrated expected Tetrises (`Teq`) and survival probability (`S`) rather than arbitrary heuristic points, so no board-score rescaling is needed.
 - Live overlays update piece by piece in real time; a running average of capped Teq loss is cheap to compute incrementally and simple for viewers to follow.
 
-## 8. Open Questions for Community Discussion
+## 9. Open Questions for Community Discussion
 
 Feedback on any of these questions is welcome directly on this PR:
 
