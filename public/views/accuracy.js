@@ -1,7 +1,8 @@
 // Teq mode (leafValue_1: STANDARD and DIG regimes)
+export const ACCURACY_DEADZONE = 0.05;
 export const ACCURACY_LOSS_CAP = 1.5;
-export const ACCURACY_DECAY_SCALE = 0.35;
-export const MOVE_GRADE_THRESHOLDS = [0.02, 0.08, 0.2, 0.5];
+export const ACCURACY_DECAY_SCALE = 0.18;
+export const MOVE_GRADE_THRESHOLDS = [0.05, 0.12, 0.25, 0.5];
 
 export function isLeafTeqRating(ratings) {
 	return (
@@ -32,7 +33,7 @@ export function getMoveGrade(lossTeq) {
 export function getPenalizedLoss(lossTeq) {
 	if (!Number.isFinite(lossTeq)) return null;
 
-	return Math.min(ACCURACY_LOSS_CAP, Math.max(0, lossTeq));
+	return Math.min(ACCURACY_LOSS_CAP, Math.max(0, lossTeq - ACCURACY_DEADZONE));
 }
 
 export function getAccuracyFromMeanLoss(meanPenalizedLoss) {
@@ -57,39 +58,56 @@ export function evaluateMoveRating(ratings) {
 	const hasAfterAdj =
 		Number.isFinite(ratings.bestMoveAfterAdjustment) &&
 		Number.isFinite(ratings.playerMoveAfterAdjustment);
+	const hasReachableAfterAdj =
+		hasAfterAdj && Number.isFinite(ratings.bestMoveReachableAfterAdjustment);
 
 	if (!hasNoAdj && !hasAfterAdj) return null;
 
 	const noAdjustmentLoss = hasNoAdj
 		? Math.max(0, ratings.bestMoveNoAdjustment - ratings.playerMoveNoAdjustment)
 		: null;
-	const afterAdjustmentLoss = hasAfterAdj
+	const rawAfterAdjustmentLoss = hasAfterAdj
 		? Math.max(
 				0,
 				ratings.bestMoveAfterAdjustment - ratings.playerMoveAfterAdjustment
 			)
 		: null;
+	const afterAdjustmentLoss = hasReachableAfterAdj
+		? Math.max(
+				0,
+				ratings.bestMoveReachableAfterAdjustment -
+					ratings.playerMoveAfterAdjustment
+			)
+		: rawAfterAdjustmentLoss;
 
-	// Judge against AfterAdjustment whenever a next box is present so missed
-	// next-box reads are not masked by a lower NoAdjustment loss.
+	// Judge against reachable AfterAdjustment when available so missed
+	// next-box reads count without penalizing physically unreachable moves.
 	const usedAdjustment = hasAfterAdj;
 
 	const evalLoss = usedAdjustment ? afterAdjustmentLoss : noAdjustmentLoss;
 	const bestValue = usedAdjustment
-		? ratings.bestMoveAfterAdjustment
+		? hasReachableAfterAdj
+			? ratings.bestMoveReachableAfterAdjustment
+			: ratings.bestMoveAfterAdjustment
 		: ratings.bestMoveNoAdjustment;
 	const playerValue = usedAdjustment
 		? ratings.playerMoveAfterAdjustment
 		: ratings.playerMoveNoAdjustment;
 
 	const bestSurvival = usedAdjustment
-		? ratings.bestSurvivalAfterAdjustment
+		? hasReachableAfterAdj &&
+			Number.isFinite(ratings.bestSurvivalReachableAfterAdjustment)
+			? ratings.bestSurvivalReachableAfterAdjustment
+			: ratings.bestSurvivalAfterAdjustment
 		: ratings.bestSurvivalNoAdjustment;
 	const playerSurvival = usedAdjustment
 		? ratings.playerSurvivalAfterAdjustment
 		: ratings.playerSurvivalNoAdjustment;
 	const bestAdvantage = usedAdjustment
-		? ratings.bestAdvantageAfterAdjustment
+		? hasReachableAfterAdj &&
+			Number.isFinite(ratings.bestAdvantageReachableAfterAdjustment)
+			? ratings.bestAdvantageReachableAfterAdjustment
+			: ratings.bestAdvantageAfterAdjustment
 		: ratings.bestAdvantageNoAdjustment;
 	const playerAdvantage = usedAdjustment
 		? ratings.playerAdvantageAfterAdjustment
@@ -107,6 +125,13 @@ export function evaluateMoveRating(ratings) {
 	const penalizedLoss = getPenalizedLoss(evalLoss);
 	if (penalizedLoss === null) return null;
 
+	const isAdjustmentMiss = Boolean(
+		usedAdjustment &&
+		noAdjustmentLoss !== null &&
+		evalLoss > MOVE_GRADE_THRESHOLDS[1] &&
+		noAdjustmentLoss <= MOVE_GRADE_THRESHOLDS[1]
+	);
+
 	return {
 		evalLoss,
 		lossTeq: evalLoss,
@@ -116,8 +141,10 @@ export function evaluateMoveRating(ratings) {
 		bestValue,
 		playerValue,
 		usedAdjustment,
+		isAdjustmentMiss,
 		noAdjustmentLoss,
 		afterAdjustmentLoss,
+		rawAfterAdjustmentLoss,
 		bestSurvival: Number.isFinite(bestSurvival) ? bestSurvival : null,
 		playerSurvival: Number.isFinite(playerSurvival) ? playerSurvival : null,
 		survivalDrop,

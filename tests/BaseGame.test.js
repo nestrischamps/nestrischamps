@@ -374,12 +374,12 @@ describe('BaseGame', () => {
 				bestSurvivalAfterAdjustment: 0.996,
 			});
 			expect(g.data.accuracy.count).toBe(1);
-			expect(g.data.accuracy.total_loss).toBeCloseTo(0.5, 6);
-			expect(g.data.accuracy.mean_loss).toBeCloseTo(0.5, 6);
+			expect(g.data.accuracy.total_loss).toBeCloseTo(0.45, 6);
+			expect(g.data.accuracy.mean_loss).toBeCloseTo(0.45, 6);
 			expect(g.data.accuracy.grades[4]).toBe(0);
 			expect(g.data.accuracy.grades[1]).toBe(1);
 			expect(g.data.accuracy.overall).toBeCloseTo(
-				Math.exp(-0.5 / ACCURACY_DECAY_SCALE),
+				Math.exp(-0.45 / ACCURACY_DECAY_SCALE),
 				6
 			);
 
@@ -395,10 +395,10 @@ describe('BaseGame', () => {
 				bestSurvivalAfterAdjustment: 0.996,
 			});
 			expect(g.data.accuracy.count).toBe(2);
-			expect(g.data.accuracy.total_loss).toBeCloseTo(2.0, 6);
-			expect(g.data.accuracy.mean_loss).toBeCloseTo(1.0, 6);
+			expect(g.data.accuracy.total_loss).toBeCloseTo(1.95, 6);
+			expect(g.data.accuracy.mean_loss).toBeCloseTo(0.975, 6);
 			expect(g.data.accuracy.overall).toBeCloseTo(
-				Math.exp(-1.0 / ACCURACY_DECAY_SCALE),
+				Math.exp(-0.975 / ACCURACY_DECAY_SCALE),
 				6
 			);
 
@@ -412,10 +412,10 @@ describe('BaseGame', () => {
 				})
 			).toBeNull();
 			expect(g.data.accuracy.count).toBe(2);
-			expect(g.data.accuracy.total_loss).toBeCloseTo(2.0, 6);
-			expect(g.data.accuracy.mean_loss).toBeCloseTo(1.0, 6);
+			expect(g.data.accuracy.total_loss).toBeCloseTo(1.95, 6);
+			expect(g.data.accuracy.mean_loss).toBeCloseTo(0.975, 6);
 			expect(g.data.accuracy.overall).toBeCloseTo(
-				Math.exp(-1.0 / ACCURACY_DECAY_SCALE),
+				Math.exp(-0.975 / ACCURACY_DECAY_SCALE),
 				6
 			);
 
@@ -455,13 +455,13 @@ describe('BaseGame', () => {
 				bestMoveAfterAdjustment: 9.7,
 			}); // loss = 0.30 (AfterAdjustment used over 0.01 NoAdjustment)
 
-			// Live game accuracy has all 3 rated placements (mean loss = 0.8 / 3)
+			// Live game accuracy has all 3 rated placements (penalized: 0, 0.45, 0.25 -> mean = 0.70 / 3)
 			const liveAcc = g.getAccuracy();
 			expect(liveAcc.count).toBe(3);
-			expect(liveAcc.total_loss).toBeCloseTo(0.8, 6);
-			expect(liveAcc.mean_loss).toBeCloseTo(0.8 / 3, 6);
+			expect(liveAcc.total_loss).toBeCloseTo(0.7, 6);
+			expect(liveAcc.mean_loss).toBeCloseTo(0.7 / 3, 6);
 			expect(liveAcc.overall).toBeCloseTo(
-				Math.exp(-(0.8 / 3) / ACCURACY_DECAY_SCALE),
+				Math.exp(-(0.7 / 3) / ACCURACY_DECAY_SCALE),
 				6
 			);
 
@@ -472,25 +472,25 @@ describe('BaseGame', () => {
 			expect(g.getAccuracy(frameAtSpawn1).mean_loss).toBeNull();
 			expect(g.getAccuracy(frameAtSpawn1).overall).toBeNull();
 
-			// Frame at piece 4 spawning (frames[4], pieces.length === 4): pieces 0 and 2 completed (mean loss = 0.25)
+			// Frame at piece 4 spawning (frames[4], pieces.length === 4): pieces 0 and 2 completed (mean = 0.225)
 			const frameAtSpawn4 = g.frames[4];
 			expect(frameAtSpawn4.pieces).toHaveLength(4);
 			const accAtSpawn4 = g.getAccuracy(frameAtSpawn4);
 			expect(accAtSpawn4.count).toBe(2);
-			expect(accAtSpawn4.total_loss).toBeCloseTo(0.5, 6);
-			expect(accAtSpawn4.mean_loss).toBeCloseTo(0.25, 6);
+			expect(accAtSpawn4.total_loss).toBeCloseTo(0.45, 6);
+			expect(accAtSpawn4.mean_loss).toBeCloseTo(0.225, 6);
 			expect(accAtSpawn4.overall).toBeCloseTo(
-				Math.exp(-0.25 / ACCURACY_DECAY_SCALE),
+				Math.exp(-0.225 / ACCURACY_DECAY_SCALE),
 				6
 			);
 
-			// Rolling window of last 2 rated moves (pieces 3 and 2, mean loss = 0.8 / 2 = 0.4)
+			// Rolling window of last 2 rated moves (pieces 3 and 2, mean = 0.70 / 2 = 0.35)
 			const windowAcc = g.getAccuracy(null, { window: 2 });
 			expect(windowAcc.count).toBe(2);
-			expect(windowAcc.total_loss).toBeCloseTo(0.8, 6);
-			expect(windowAcc.mean_loss).toBeCloseTo(0.4, 6);
+			expect(windowAcc.total_loss).toBeCloseTo(0.7, 6);
+			expect(windowAcc.mean_loss).toBeCloseTo(0.35, 6);
 			expect(windowAcc.overall).toBeCloseTo(
-				Math.exp(-0.4 / ACCURACY_DECAY_SCALE),
+				Math.exp(-0.35 / ACCURACY_DECAY_SCALE),
 				6
 			);
 		});

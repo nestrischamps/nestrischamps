@@ -1678,8 +1678,8 @@
 							</div>
 							<div class="y-axis" id="eval_axis">
 								<span class="tick" style="top: 6px">0</span>
-								<span class="tick" style="top: 23px">-0.08</span>
-								<span class="tick" style="top: 32px">-0.20</span>
+								<span class="tick" style="top: 26px">-0.12</span>
+								<span class="tick" style="top: 35px">-0.25</span>
 								<span class="tick" style="top: 48px">-0.50</span>
 								<span class="tick" style="top: 78px">-1.50</span>
 							</div>
@@ -3054,7 +3054,8 @@
 						evalLastEl.textContent = GRADE_LABELS[4];
 						evalLastEl.style.color = GRADE_COLORS[4];
 					} else {
-						evalLastEl.textContent = `-${rating.evalLoss.toFixed(2)} Teq`;
+						const adjTag = rating.isAdjustmentMiss ? ' (ADJ)' : '';
+						evalLastEl.textContent = `-${rating.evalLoss.toFixed(2)} Teq${adjTag}`;
 						evalLastEl.style.color = GRADE_COLORS[rating.grade];
 					}
 				} else {
