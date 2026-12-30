@@ -1,10 +1,10 @@
 {
-	"repo": "https://github.com/GregoryCannon/StackRabbit.git",
+	"repo": "local:/home/timothee/src/StackRabbit",
 	"branch": "master",
-	"commit": "709e212d280a5033906db8d52d9b6ba3c4d4440b",
-	"commitDate": "2026-12-27T21:55:59-08:00",
-	"commitMessage": "Merge pull request #48 from timotheeg/fix/canonical-sequences-uint8",
+	"commit": "929791241e03b468a918f3345f6fc41d483e19cc",
+	"commitDate": "2026-12-30T23:05:46+08:00",
+	"commitMessage": "feat(rateMove): add physics-reachable adjustment rating",
 	"upstreamWorkerSha256": "d40d9adf1641286f078c04fec9f9606b9bbc89446b42bd4a4be3588abcab29d1",
 	"emscriptenVersion": "emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 7.0.1 (ac0578743420bcbe9a4f77d0b6599c25f8d43702)",
-	"builtAt": "2026-12-28T06:28:51.927Z"
+	"builtAt": "2026-12-30T15:06:02.515Z"
 }
