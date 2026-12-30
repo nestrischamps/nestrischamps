@@ -136,12 +136,44 @@ describe('accuracy scoring', () => {
 		});
 
 		expect(missedNextBox.usedAdjustment).toBe(true);
+		expect(missedNextBox.isAdjustmentMiss).toBe(true);
 		expect(missedNextBox.evalLoss).toBeCloseTo(0.45, 6);
 		expect(missedNextBox.noAdjustmentLoss).toBeCloseTo(0.01, 6);
 		expect(missedNextBox.afterAdjustmentLoss).toBeCloseTo(0.45, 6);
+		expect(missedNextBox.rawAfterAdjustmentLoss).toBeCloseTo(0.45, 6);
 		expect(missedNextBox.grade).toBe(1);
 		expect(missedNextBox.survivalDrop).toBeCloseTo(0.016, 6);
 		expect(missedNextBox.advantageDrop).toBeCloseTo(0.35, 6);
+
+		// Reachable AfterAdjustment replaces raw AfterAdjustment when present
+		const unreachableSpared = evaluateMoveRating({
+			playerMoveNoAdjustment: 33.9,
+			bestMoveNoAdjustment: 33.9,
+			playerSurvivalNoAdjustment: 0.996,
+			bestSurvivalNoAdjustment: 0.996,
+			playerAdvantageNoAdjustment: 0.25,
+			bestAdvantageNoAdjustment: 0.25,
+			playerMoveAfterAdjustment: 9.2,
+			bestMoveAfterAdjustment: 9.8,
+			bestMoveReachableAfterAdjustment: 9.25,
+			playerSurvivalAfterAdjustment: 0.99,
+			bestSurvivalAfterAdjustment: 0.999,
+			bestSurvivalReachableAfterAdjustment: 0.992,
+			playerAdvantageAfterAdjustment: 0.1,
+			bestAdvantageAfterAdjustment: 0.5,
+			bestAdvantageReachableAfterAdjustment: 0.15,
+		});
+
+		expect(unreachableSpared.usedAdjustment).toBe(true);
+		expect(unreachableSpared.evalLoss).toBeCloseTo(0.05, 6);
+		expect(unreachableSpared.afterAdjustmentLoss).toBeCloseTo(0.05, 6);
+		expect(unreachableSpared.rawAfterAdjustmentLoss).toBeCloseTo(0.6, 6);
+		expect(unreachableSpared.bestValue).toBeCloseTo(9.25, 6);
+		expect(unreachableSpared.bestSurvival).toBeCloseTo(0.992, 6);
+		expect(unreachableSpared.survivalDrop).toBeCloseTo(0.002, 6);
+		expect(unreachableSpared.bestAdvantage).toBeCloseTo(0.15, 6);
+		expect(unreachableSpared.advantageDrop).toBeCloseTo(0.05, 6);
+		expect(unreachableSpared.isAdjustmentMiss).toBe(false);
 
 		// Pure NNB rating (no AfterAdjustment keys)
 		const nnbOnly = evaluateMoveRating({
@@ -154,8 +186,10 @@ describe('accuracy scoring', () => {
 		});
 
 		expect(nnbOnly.usedAdjustment).toBe(false);
+		expect(nnbOnly.isAdjustmentMiss).toBe(false);
 		expect(nnbOnly.evalLoss).toBeCloseTo(0.4, 6);
 		expect(nnbOnly.afterAdjustmentLoss).toBeNull();
+		expect(nnbOnly.rawAfterAdjustmentLoss).toBeNull();
 		expect(nnbOnly.grade).toBe(1);
 	});
 

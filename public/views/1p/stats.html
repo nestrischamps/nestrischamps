@@ -3054,7 +3054,8 @@
 						evalLastEl.textContent = GRADE_LABELS[4];
 						evalLastEl.style.color = GRADE_COLORS[4];
 					} else {
-						evalLastEl.textContent = `-${rating.evalLoss.toFixed(2)} Teq`;
+						const adjTag = rating.isAdjustmentMiss ? ' (ADJ)' : '';
+						evalLastEl.textContent = `-${rating.evalLoss.toFixed(2)} Teq${adjTag}`;
 						evalLastEl.style.color = GRADE_COLORS[rating.grade];
 					}
 				} else {

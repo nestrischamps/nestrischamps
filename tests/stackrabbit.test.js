@@ -219,6 +219,11 @@ describe('StackRabbit WASM worker integration', () => {
 		expect(typeof rating.bestAdvantageNoAdjustment).toBe('number');
 		expect(typeof rating.playerMoveAfterAdjustment).toBe('number');
 		expect(typeof rating.bestMoveAfterAdjustment).toBe('number');
+		expect(typeof rating.bestMoveReachableAfterAdjustment).toBe('number');
+		expect(Number.isFinite(rating.bestMoveReachableAfterAdjustment)).toBe(true);
+		expect(rating.bestMoveReachableAfterAdjustment).toBeLessThanOrEqual(
+			rating.bestMoveAfterAdjustment + 1e-3
+		);
 		expect(typeof rating.playerSurvivalAfterAdjustment).toBe('number');
 		expect(typeof rating.bestSurvivalAfterAdjustment).toBe('number');
 		expect(typeof rating.playerAdvantageAfterAdjustment).toBe('number');
