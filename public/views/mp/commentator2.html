@@ -256,6 +256,23 @@
 				display: inline-block;
 			}
 
+			.clr-sw {
+				display: inline-block;
+				width: 6px;
+				height: 6px;
+				border-radius: 1px;
+				vertical-align: middle;
+				margin-right: 3px;
+				position: relative;
+				top: -0.5px;
+			}
+
+			.clr-sw.sm {
+				width: 5px;
+				height: 5px;
+				margin-right: 2px;
+			}
+
 			.legend-line.dashed {
 				background: repeating-linear-gradient(
 					to right,
@@ -891,15 +908,15 @@
 
 			.meta-card {
 				height: 80px;
-				padding: 6px;
+				padding: 5px 6px;
 				display: grid;
-				grid-template-columns: 100px 136px;
+				grid-template-columns: 98px 138px;
 				column-gap: 6px;
 				align-items: center;
 			}
 
 			.meta-card.p2 {
-				grid-template-columns: 136px 100px;
+				grid-template-columns: 138px 98px;
 			}
 
 			.meta-card.p2 .next-shell {
@@ -911,8 +928,8 @@
 			}
 
 			.next-shell {
-				width: 100px;
-				height: 64px;
+				width: 98px;
+				height: 66px;
 				background: var(--surface-alt);
 				border: 1px solid var(--divider);
 				border-radius: 2px;
@@ -948,78 +965,130 @@
 			}
 
 			.core-stats {
-				width: 136px;
-				height: 64px;
-				display: flex;
-				flex-direction: column;
-				justify-content: space-between;
-			}
-
-			.core-top {
-				display: grid;
-				grid-template-columns: 34px 44px 1fr;
-				column-gap: 3px;
-				height: 40px;
-			}
-
-			.mini-kpi {
+				width: 138px;
+				height: 66px;
 				background: var(--surface-alt);
 				border: 1px solid var(--divider);
 				border-radius: 2px;
-				padding: 2px 3px;
+				display: flex;
+				flex-direction: column;
+				overflow: hidden;
+			}
+
+			.core-top {
+				height: 30px;
+				padding: 2px 4px;
+				display: grid;
+				grid-template-columns: 30px 42px 1fr;
+				column-gap: 4px;
+				align-items: center;
+			}
+
+			.mini-kpi {
 				display: flex;
 				flex-direction: column;
 				justify-content: space-between;
+				min-width: 0;
 			}
 
 			.mini-kpi .micro-label {
 				font-size: 7px;
-				line-height: 9px;
+				line-height: 8px;
 			}
 
 			.mini-kpi .val {
-				font-size: 13px;
+				font-size: 15px;
 				font-weight: 700;
-				line-height: 15px;
+				line-height: 16px;
 				color: var(--text);
 				white-space: nowrap;
 			}
 
-			.mini-kpi .val .sub {
-				font-size: 9px;
-				font-weight: 600;
-				color: var(--muted);
+			.mini-kpi.tr-val .val {
+				font-size: 12px;
+				line-height: 16px;
+			}
+
+			.mini-kpi.tr-val {
+				text-align: right;
+			}
+
+			.core-h-div {
+				height: 1px;
+				width: 100%;
+				background: var(--divider);
+				flex-shrink: 0;
 			}
 
 			.core-bottom {
-				height: 20px;
-				padding: 0 4px;
-				background: var(--surface-alt);
-				border: 1px solid var(--divider);
-				border-radius: 2px;
+				height: 35px;
+				display: grid;
+				grid-template-columns: 1fr 1px 1fr;
+				align-items: stretch;
+			}
+
+			.core-v-div {
+				background: var(--divider);
+				width: 1px;
+			}
+
+			.streak-cell {
+				padding: 2px 5px;
 				display: flex;
-				align-items: center;
+				flex-direction: column;
 				justify-content: space-between;
-				font-size: 9px;
-				line-height: 11px;
+				min-width: 0;
+			}
+
+			.streak-cell .s-lbl {
+				font-family: var(--font-label);
+				font-size: 8px;
+				line-height: 9px;
+				color: var(--muted);
 				white-space: nowrap;
 			}
 
-			.core-bottom .lbl {
+			.streak-cell .s-vals {
+				display: flex;
+				align-items: baseline;
+				gap: 4px;
+				white-space: nowrap;
+			}
+
+			.streak-cell .s-cur {
+				font-size: 15px;
+				font-weight: 700;
+				line-height: 16px;
+				color: #ffffff;
+			}
+
+			.streak-cell.hot.p1 .s-cur {
+				color: var(--p1);
+			}
+
+			.streak-cell.hot.p2 .s-cur {
+				color: var(--p2);
+			}
+
+			.streak-cell .s-max {
+				display: inline-flex;
+				align-items: baseline;
+				gap: 2px;
+				white-space: nowrap;
+			}
+
+			.streak-cell .s-max-lbl {
 				font-family: var(--font-label);
 				font-size: 7px;
-				color: #8a95ab;
-				margin-right: 2px;
+				line-height: 9px;
+				color: #7c879c;
 			}
 
-			.core-bottom .num {
+			.streak-cell .s-max-num {
+				font-size: 10px;
 				font-weight: 700;
-				color: var(--text);
-			}
-
-			.core-bottom .num .sub {
-				color: var(--muted);
-				font-weight: 500;
+				line-height: 11px;
+				color: #94a3b8;
 			}
 
 			/* Panel C4: Adjacent 3x Playfield Cards (491px) */
@@ -1049,7 +1118,7 @@
 			.simul-tetris {
 				display: none;
 				position: absolute;
-				top: 50%;
+				top: 33.33%;
 				left: 50%;
 				transform: translate(-50%, -50%);
 				z-index: 20;
@@ -1764,7 +1833,12 @@
 						<div class="head-top">
 							<span class="micro-label">TRT % (BY LINES)</span>
 							<div class="head-stats">
-								<span>CLEARS (4L / 3L / 2L / 1L)</span>
+								<span
+									>CLEARS (<i class="clr-sw" style="background: #ffffff"></i>4L
+									· <i class="clr-sw" style="background: #ff00b9"></i>3L ·
+									<i class="clr-sw" style="background: #ff9f00"></i>2L ·
+									<i class="clr-sw" style="background: #1678ff"></i>1L)</span
+								>
 							</div>
 						</div>
 						<div class="head-kpis">
@@ -1933,30 +2007,34 @@
 									<span class="micro-label">LINES</span>
 									<span class="val" id="p1_lines">000</span>
 								</div>
-								<div class="mini-kpi">
-									<span class="micro-label">BURN</span>
-									<span class="val"
-										><span id="p1_burn">0</span
-										><span class="sub"
-											>/<span id="p1_burn_max">0</span></span
-										></span
-									>
+								<div class="mini-kpi tr-val">
+									<span class="micro-label">TR VAL</span>
+									<span class="val" id="p1_tr_val">22&#x202F;800</span>
 								</div>
 							</div>
+							<div class="core-h-div"></div>
 							<div class="core-bottom">
-								<span
-									><span class="lbl">TR VAL</span
-									><span class="num" id="p1_tr_val">22&#x202F;800</span></span
-								>
-								<span
-									><span class="lbl">STRK</span
-									><span class="num"
-										><span id="p1_strk">0</span
-										><span class="sub"
-											>/<span id="p1_strk_max">0</span></span
-										></span
-									></span
-								>
+								<div class="streak-cell">
+									<span class="s-lbl">BURN</span>
+									<div class="s-vals">
+										<span class="s-cur" id="p1_burn">0</span>
+										<span class="s-max"
+											><span class="s-max-lbl">MAX</span
+											><span class="s-max-num" id="p1_burn_max">0</span></span
+										>
+									</div>
+								</div>
+								<div class="core-v-div"></div>
+								<div class="streak-cell p1" id="p1_strk_cell">
+									<span class="s-lbl">STREAK</span>
+									<div class="s-vals">
+										<span class="s-cur" id="p1_strk">0</span>
+										<span class="s-max"
+											><span class="s-max-lbl">MAX</span
+											><span class="s-max-num" id="p1_strk_max">0</span></span
+										>
+									</div>
+								</div>
 							</div>
 						</div>
 					</div>
@@ -1976,30 +2054,34 @@
 									<span class="micro-label">LINES</span>
 									<span class="val" id="p2_lines">000</span>
 								</div>
-								<div class="mini-kpi">
-									<span class="micro-label">BURN</span>
-									<span class="val"
-										><span id="p2_burn">0</span
-										><span class="sub"
-											>/<span id="p2_burn_max">0</span></span
-										></span
-									>
+								<div class="mini-kpi tr-val">
+									<span class="micro-label">TR VAL</span>
+									<span class="val" id="p2_tr_val">22&#x202F;800</span>
 								</div>
 							</div>
+							<div class="core-h-div"></div>
 							<div class="core-bottom">
-								<span
-									><span class="lbl">TR VAL</span
-									><span class="num" id="p2_tr_val">22&#x202F;800</span></span
-								>
-								<span
-									><span class="lbl">STRK</span
-									><span class="num"
-										><span id="p2_strk">0</span
-										><span class="sub"
-											>/<span id="p2_strk_max">0</span></span
-										></span
-									></span
-								>
+								<div class="streak-cell">
+									<span class="s-lbl">BURN</span>
+									<div class="s-vals">
+										<span class="s-cur" id="p2_burn">0</span>
+										<span class="s-max"
+											><span class="s-max-lbl">MAX</span
+											><span class="s-max-num" id="p2_burn_max">0</span></span
+										>
+									</div>
+								</div>
+								<div class="core-v-div"></div>
+								<div class="streak-cell p2" id="p2_strk_cell">
+									<span class="s-lbl">STREAK</span>
+									<div class="s-vals">
+										<span class="s-cur" id="p2_strk">0</span>
+										<span class="s-max"
+											><span class="s-max-lbl">MAX</span
+											><span class="s-max-num" id="p2_strk_max">0</span></span
+										>
+									</div>
+								</div>
 							</div>
 						</div>
 					</div>
@@ -2274,10 +2356,10 @@
 								<span class="p1-txt">P1</span>
 								<span>DEV <strong id="p1_dev">--</strong></span>
 								<span>28P <strong id="p1_dev28">--</strong></span>
-								<span>I vs AVG <strong id="p1_idelta">0</strong></span>
+								<span>I vs EXP <strong id="p1_idelta">0</strong></span>
 							</div>
 							<div class="head-stats">
-								<span>I vs AVG <strong id="p2_idelta">0</strong></span>
+								<span>I vs EXP <strong id="p2_idelta">0</strong></span>
 								<span>28P <strong id="p2_dev28">--</strong></span>
 								<span>DEV <strong id="p2_dev">--</strong></span>
 								<span class="p2-txt">P2</span>
@@ -2486,6 +2568,7 @@
 					burn: document.getElementById(`${prefix}_burn`),
 					burnMax: document.getElementById(`${prefix}_burn_max`),
 					trVal: document.getElementById(`${prefix}_tr_val`),
+					strkCell: document.getElementById(`${prefix}_strk_cell`),
 					strk: document.getElementById(`${prefix}_strk`),
 					strkMax: document.getElementById(`${prefix}_strk_max`),
 					drtBadge: document.getElementById(`${prefix}_drt_badge`),
@@ -2952,12 +3035,13 @@
 				const h = canvas.height;
 				ctx.clearRect(0, 0, w, h);
 
-				const maxSegs = 30;
+				const segW = 3;
 				const gap = 1;
-				const segW = (w - gap * (maxSegs - 1)) / maxSegs;
+				const pitch = segW + gap;
+				const maxSegs = 42;
 
 				for (let i = 0; i < maxSegs; i++) {
-					const x = i * (segW + gap);
+					const x = i * pitch;
 					if (i < value) {
 						if (i >= DROUGHT_PANIC_THRESHOLD - 1) {
 							ctx.fillStyle = isMaxPanic ? PANIC_COLOR : DROUGHT_COLOR;
@@ -2967,12 +3051,10 @@
 					} else {
 						ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
 					}
-					ctx.fillRect(x, 1, Math.max(1, segW), h - 2);
+					ctx.fillRect(x, 1, segW, h - 2);
 				}
 
-				const panicX = Math.round(
-					(DROUGHT_PANIC_THRESHOLD - 1) * (segW + gap) - 0.5
-				);
+				const panicX = (DROUGHT_PANIC_THRESHOLD - 1) * pitch - 1;
 				ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
 				ctx.fillRect(panicX, 0, 1, h);
 			}
@@ -3041,47 +3123,47 @@
 				const w = canvas.width;
 				const h = canvas.height;
 				ctx.clearRect(0, 0, w, h);
-				ctx.font = '9.5px "JetBrains Mono", ui-monospace, monospace';
+				const defaultFont = '9.5px "JetBrains Mono", ui-monospace, monospace';
 				ctx.textAlign = 'left';
 				ctx.textBaseline = 'middle';
-				ctx.fillStyle = AXIS_TEXT_COLOR;
-				labels.forEach(({ y, text, color }) => {
+				labels.forEach(({ y, text, color, font }) => {
 					const cy = Math.max(6, Math.min(h - 6, y));
+					ctx.font = font || defaultFont;
 					ctx.fillStyle = color || AXIS_TEXT_COLOR;
 					ctx.fillText(text, 4, cy);
 				});
 			}
 
 			function setClearCountsLine(el, data, compact = false) {
-				const c4 = data?.clears[4]?.count || 0;
-				const c3 = data?.clears[3]?.count || 0;
-				const c2 = data?.clears[2]?.count || 0;
-				const c1 = data?.clears[1]?.count || 0;
-				const pairs = [
-					['4L', c4],
-					['3L', c3],
-					['2L', c2],
-					['1L', c1],
+				const entries = [
+					[4, '4L', data?.clears[4]?.count || 0],
+					[3, '3L', data?.clears[3]?.count || 0],
+					[2, '2L', data?.clears[2]?.count || 0],
+					[1, '1L', data?.clears[1]?.count || 0],
 				];
+				const makeSwatch = type => {
+					const sw = document.createElement('i');
+					sw.className = compact ? 'clr-sw sm' : 'clr-sw';
+					sw.style.background = LINES[type].color;
+					return sw;
+				};
 				if (compact) {
-					const nodes = pairs.map(([lbl, cnt]) => {
+					const nodes = entries.map(([type, lbl, cnt]) => {
 						const sp = document.createElement('span');
-						sp.textContent = `${lbl} `;
 						const st = document.createElement('strong');
 						st.textContent = String(cnt);
-						sp.appendChild(st);
+						sp.append(makeSwatch(type), document.createTextNode(`${lbl} `), st);
 						return sp;
 					});
 					el.replaceChildren(...nodes);
 					return;
 				}
 				const nodes = [];
-				pairs.forEach(([lbl, cnt], idx) => {
+				entries.forEach(([type, lbl, cnt], idx) => {
 					if (idx > 0) nodes.push(document.createTextNode(' · '));
-					nodes.push(document.createTextNode(`${lbl} `));
 					const st = document.createElement('strong');
 					st.textContent = String(cnt);
-					nodes.push(st);
+					nodes.push(makeSwatch(type), document.createTextNode(`${lbl} `), st);
 				});
 				el.replaceChildren(...nodes);
 			}
@@ -3097,6 +3179,7 @@
 				refs.trVal.textContent = fmtScore(getTetrisValue(level));
 				refs.strk.textContent = snap.currentTetrisStreak;
 				refs.strkMax.textContent = snap.maxTetrisStreak;
+				refs.strkCell.classList.toggle('hot', snap.currentTetrisStreak >= 2);
 
 				const isDrought = snap.droughtCur >= DROUGHT_PANIC_THRESHOLD;
 				const isMaxPanic = isDrought && snap.droughtCur >= snap.droughtMax;
@@ -3835,16 +3918,53 @@
 				const ctx = canvas.getContext('2d');
 				const w = canvas.width;
 				const h = canvas.height;
-				const midY = Math.floor(h / 2);
-				const ribbonH = 6;
-				const usableH = midY - ribbonH - 6;
+				const gapH = 44;
+				const heightH = h >= 400 ? 200 : 100;
+				const pad = (h - gapH - heightH * 2) / 2;
+				const p1BaseY = pad + heightH;
+				const gapTop = p1BaseY;
+				const p2BaseY = gapTop + gapH;
 				ctx.clearRect(0, 0, w, h);
 
-				const y10P1 = Math.round(midY - (10 / 20) * usableH) + 0.5;
-				const y10P2 = Math.round(midY + 1 + (10 / 20) * usableH) + 0.5;
-				const y20P1 = Math.round(midY - usableH) + 0.5;
-				const y20P2 = Math.round(midY + 1 + usableH) + 0.5;
+				const y10P1 = p1BaseY - heightH / 2 + 0.5;
+				const y10P2 = p2BaseY + heightH / 2 + 0.5;
 
+				// Central recessed gap for I-Conv dots + Drought ribbons
+				ctx.fillStyle = '#080b11';
+				ctx.fillRect(0, gapTop, w, gapH);
+
+				// Faint tracks behind P1 & P2 drought ribbons
+				ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
+				ctx.fillRect(0, gapTop + 14, w, 6);
+				ctx.fillRect(0, gapTop + 24, w, 6);
+
+				// Floor baselines framing the central gap
+				ctx.strokeStyle = '#2b3447';
+				ctx.lineWidth = 1;
+				ctx.beginPath();
+				ctx.moveTo(0, gapTop + 0.5);
+				ctx.lineTo(w, gapTop + 0.5);
+				ctx.moveTo(0, gapTop + 43.5);
+				ctx.lineTo(w, gapTop + 43.5);
+				ctx.stroke();
+
+				// Internal lane separators
+				ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+				ctx.beginPath();
+				ctx.moveTo(0, gapTop + 13.5);
+				ctx.lineTo(w, gapTop + 13.5);
+				ctx.moveTo(0, gapTop + 30.5);
+				ctx.lineTo(w, gapTop + 30.5);
+				ctx.stroke();
+
+				// Center divider hairline
+				ctx.strokeStyle = '#334155';
+				ctx.beginPath();
+				ctx.moveTo(0, gapTop + 22.5);
+				ctx.lineTo(w, gapTop + 22.5);
+				ctx.stroke();
+
+				// Faint 10-row dashed guides
 				ctx.save();
 				ctx.strokeStyle = 'rgba(124, 135, 156, 0.2)';
 				ctx.lineWidth = 1;
@@ -3856,13 +3976,6 @@
 				ctx.lineTo(w, y10P2);
 				ctx.stroke();
 				ctx.restore();
-
-				ctx.strokeStyle = 'rgba(230, 235, 245, 0.25)';
-				ctx.lineWidth = 1;
-				ctx.beginPath();
-				ctx.moveTo(0, midY + 0.5);
-				ctx.lineTo(w, midY + 0.5);
-				ctx.stroke();
 
 				const drawPlayerHeight = (snap, isP1) => {
 					const game = players[isP1 ? 0 : 1].game;
@@ -3877,16 +3990,16 @@
 						const evt = slice[i];
 						const x = i * PIECE_PITCH;
 						const bh = getBoardHeight(evt.board);
-						const pxH = (bh / 20) * usableH;
+						const pxH = (bh / 20) * heightH;
 
 						if (bh > 0) {
 							ctx.fillStyle = isP1
 								? 'rgba(56, 189, 248, 0.55)'
 								: 'rgba(250, 204, 21, 0.55)';
 							if (isP1) {
-								ctx.fillRect(x, midY - pxH, 1.5, pxH);
+								ctx.fillRect(x, p1BaseY - pxH, 1.5, pxH);
 							} else {
-								ctx.fillRect(x, midY + 1, 1.5, pxH);
+								ctx.fillRect(x, p2BaseY, 1.5, pxH);
 							}
 						}
 
@@ -3896,18 +4009,26 @@
 								evt.i_droughts?.cur >= DROUGHT_PANIC_THRESHOLD;
 							ctx.fillStyle = isMax ? PANIC_COLOR : DROUGHT_COLOR;
 							if (isP1) {
-								ctx.fillRect(x, 0, PIECE_PITCH, ribbonH);
+								ctx.fillRect(x, gapTop + 14, PIECE_PITCH, 6);
 							} else {
-								ctx.fillRect(x, h - ribbonH, PIECE_PITCH, ribbonH);
+								ctx.fillRect(x, gapTop + 24, PIECE_PITCH, 6);
 							}
 						}
 
 						if (evt.piece === 'I') {
 							const clear = BaseGame.getPieceClear(evt, frame);
 							const cleared = clear?.cleared || 0;
+							const dotY = isP1 ? gapTop + 7 : gapTop + 37;
+							if (evt.in_drought && cleared === 4) {
+								ctx.strokeStyle = DROUGHT_COLOR;
+								ctx.lineWidth = 1.25;
+								ctx.beginPath();
+								ctx.arc(x + 1, dotY, 4.2, 0, Math.PI * 2);
+								ctx.stroke();
+							}
 							ctx.fillStyle = CLEAR_DOT_COLORS[cleared] || CLEAR_DOT_COLORS[0];
 							ctx.beginPath();
-							ctx.arc(x + 1, isP1 ? midY - 4 : midY + 5, 2, 0, Math.PI * 2);
+							ctx.arc(x + 1, dotY, 2.2, 0, Math.PI * 2);
 							ctx.fill();
 						}
 					}
@@ -3916,12 +4037,15 @@
 				drawPlayerHeight(s0, true);
 				drawPlayerHeight(s1, false);
 
+				const laneFont = '700 8px "Silkscreen", ui-monospace, monospace';
 				drawRightAxis(uiRefs.heightAxis, [
-					{ y: y20P1, text: '20', color: AXIS_TEXT_COLOR },
-					{ y: y10P1, text: '10', color: AXIS_TEXT_COLOR },
-					{ y: midY, text: '0', color: '#8a95ab' },
-					{ y: y10P2, text: '10', color: AXIS_TEXT_COLOR },
-					{ y: y20P2, text: '20', color: AXIS_TEXT_COLOR },
+					{ y: pad, text: '20', color: AXIS_TEXT_COLOR },
+					{ y: p1BaseY - heightH / 2, text: '10', color: AXIS_TEXT_COLOR },
+					{ y: gapTop + 7, text: 'I', color: P1_COLOR, font: laneFont },
+					{ y: gapTop + 22, text: 'DRT', color: DROUGHT_COLOR, font: laneFont },
+					{ y: gapTop + 37, text: 'I', color: P2_COLOR, font: laneFont },
+					{ y: p2BaseY + heightH / 2, text: '10', color: AXIS_TEXT_COLOR },
+					{ y: p2BaseY + heightH, text: '20', color: AXIS_TEXT_COLOR },
 				]);
 			}
 
