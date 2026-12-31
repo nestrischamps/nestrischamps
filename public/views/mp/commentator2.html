@@ -29,8 +29,10 @@
 				--dim: #4c566a;
 
 				--p1: #38bdf8;
+				--p1-muted: #5da3c7;
 				--p1-fill: rgba(56, 189, 248, 0.14);
 				--p2: #facc15;
+				--p2-muted: #bfa248;
 				--p2-fill: rgba(250, 204, 21, 0.14);
 
 				--lead: #34d399;
@@ -267,12 +269,6 @@
 				top: -0.5px;
 			}
 
-			.clr-sw.sm {
-				width: 5px;
-				height: 5px;
-				margin-right: 2px;
-			}
-
 			.legend-line.dashed {
 				background: repeating-linear-gradient(
 					to right,
@@ -311,11 +307,11 @@
 
 			.runways-body {
 				flex: 1;
-				padding: 6px 8px;
+				padding: 4px 7px;
 				display: flex;
 				flex-direction: column;
 				justify-content: center;
-				gap: 5px;
+				gap: 4px;
 				position: relative;
 			}
 
@@ -342,15 +338,15 @@
 			.runways-rows {
 				display: flex;
 				flex-direction: column;
-				gap: 5px;
+				gap: 4px;
 			}
 
 			.rw-row {
-				height: 31px;
-				padding: 0 8px;
+				height: 34px;
+				padding: 0;
 				display: grid;
-				grid-template-columns: 106px 112px 1fr 112px 106px;
-				column-gap: 6px;
+				grid-template-columns: 114px 142px 116px 142px 114px;
+				column-gap: 8px;
 				align-items: center;
 				border-radius: 2px;
 				border: 1px solid transparent;
@@ -373,6 +369,11 @@
 				font-size: 9px;
 				color: var(--muted);
 				white-space: nowrap;
+				padding: 0 6px;
+			}
+
+			.rw-proj.p1 {
+				justify-content: flex-start;
 			}
 
 			.rw-proj.p2 {
@@ -381,8 +382,18 @@
 
 			.rw-proj strong {
 				font-size: 11px;
-				font-weight: 600;
+				font-weight: 500;
 				color: #8a95ab;
+			}
+
+			.rw-proj.p1.proj-leader strong {
+				color: var(--p1-muted);
+				font-weight: 600;
+			}
+
+			.rw-proj.p2.proj-leader strong {
+				color: var(--p2-muted);
+				font-weight: 600;
 			}
 
 			.rw-proj.is-hidden {
@@ -423,17 +434,26 @@
 			}
 
 			.rw-center {
-				display: grid;
-				grid-template-columns: 28px 72px 62px;
-				column-gap: 5px;
+				display: flex;
+				flex-direction: column;
 				align-items: center;
 				justify-content: center;
+				gap: 2px;
 				white-space: nowrap;
+			}
+
+			.rw-center-top {
+				display: inline-flex;
+				align-items: center;
+				justify-content: center;
+				gap: 3px;
+				height: 10px;
+				line-height: 10px;
 			}
 
 			.rw-thresh {
 				font-family: var(--font-mono);
-				font-size: 10px;
+				font-size: 9.5px;
 				font-weight: 700;
 				color: var(--muted);
 			}
@@ -442,15 +462,29 @@
 				color: var(--text);
 			}
 
+			.rw-pace-tag {
+				display: none;
+				font-family: var(--font-label);
+				font-size: 7px;
+				line-height: 10px;
+				color: var(--slate-text);
+				letter-spacing: 0.02em;
+			}
+
+			.rw-pace-tag.visible {
+				display: inline;
+			}
+
 			.rw-pill {
 				font-size: 11px;
 				font-weight: 700;
 				line-height: 17px;
-				padding: 0 6px;
+				height: 17px;
+				padding: 0 7px;
 				border-radius: 2px;
 				background: rgba(255, 255, 255, 0.06);
 				color: var(--muted);
-				min-width: 68px;
+				min-width: 72px;
 				text-align: center;
 			}
 
@@ -462,24 +496,6 @@
 			.rw-pill.p2-lead {
 				background: var(--p2-fill);
 				color: var(--p2);
-			}
-
-			.rw-pace-badge {
-				visibility: hidden;
-				font-family: var(--font-label);
-				font-size: 7px;
-				line-height: 14px;
-				padding: 0 4px;
-				border-radius: 2px;
-				background: var(--slate-tag);
-				border: 1px solid var(--slate-tag-border);
-				color: var(--slate-text);
-				text-align: center;
-				white-space: nowrap;
-			}
-
-			.rw-pace-badge.visible {
-				visibility: visible;
 			}
 
 			#panel_l2 {
@@ -547,7 +563,7 @@
 
 			/* === CENTER COLUMN (520 x 1056) === */
 			#panel_c1 {
-				height: 142px;
+				height: 152px;
 				display: flex;
 				flex-direction: column;
 			}
@@ -569,8 +585,8 @@
 			}
 
 			.c1-body {
-				height: 138px;
-				padding: 2px 8px 4px;
+				height: 148px;
+				padding: 4px 8px 4px;
 				display: flex;
 				flex-direction: column;
 				justify-content: space-between;
@@ -785,10 +801,26 @@
 				font-weight: 700;
 			}
 
-			/* Panel C2: Story Cue Strip (86px fixed) */
+			/* Panel C2: Match Highlights (116px fixed) */
 			#panel_c2 {
-				height: 86px;
-				padding: 2px 8px;
+				height: 116px;
+				display: flex;
+				flex-direction: column;
+			}
+
+			.c2-head {
+				height: 24px;
+				padding: 0 10px;
+				border-bottom: 1px solid var(--divider);
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				flex-shrink: 0;
+			}
+
+			.c2-body {
+				height: 89px;
+				padding: 4px 8px;
 				display: flex;
 				flex-direction: column;
 				justify-content: center;
@@ -901,14 +933,14 @@
 				column-gap: 8px;
 			}
 
-			/* Panel C3: Next & Core Meta (80px) */
+			/* Panel C3: Next & Core Meta (90px) */
 			#panel_c3 {
-				height: 80px;
+				height: 90px;
 			}
 
 			.meta-card {
-				height: 80px;
-				padding: 5px 6px;
+				height: 90px;
+				padding: 6px 6px;
 				display: grid;
 				grid-template-columns: 98px 138px;
 				column-gap: 6px;
@@ -929,7 +961,7 @@
 
 			.next-shell {
 				width: 98px;
-				height: 66px;
+				height: 76px;
 				background: var(--surface-alt);
 				border: 1px solid var(--divider);
 				border-radius: 2px;
@@ -966,7 +998,7 @@
 
 			.core-stats {
 				width: 138px;
-				height: 66px;
+				height: 76px;
 				background: var(--surface-alt);
 				border: 1px solid var(--divider);
 				border-radius: 2px;
@@ -976,8 +1008,8 @@
 			}
 
 			.core-top {
-				height: 30px;
-				padding: 2px 4px;
+				height: 36px;
+				padding: 3px 4px;
 				display: grid;
 				grid-template-columns: 30px 42px 1fr;
 				column-gap: 4px;
@@ -1021,7 +1053,7 @@
 			}
 
 			.core-bottom {
-				height: 35px;
+				height: 39px;
 				display: grid;
 				grid-template-columns: 1fr 1px 1fr;
 				align-items: stretch;
@@ -1091,14 +1123,14 @@
 				color: #94a3b8;
 			}
 
-			/* Panel C4: Adjacent 3x Playfield Cards (491px) */
+			/* Panel C4: Adjacent 3x Playfield Cards (497px) */
 			#panel_c4 {
-				height: 491px;
+				height: 497px;
 			}
 
 			.board-card {
 				position: relative;
-				height: 491px;
+				height: 497px;
 				display: flex;
 				align-items: center;
 				justify-content: center;
@@ -1131,109 +1163,24 @@
 				display: block;
 			}
 
-			/* Panel C5: Drought, I-Conv & Board State Footer (225px) */
-			#panel_c5 {
-				height: 225px;
+			/* Panel C5a: Board State Strip (44px) */
+			#panel_c5a {
+				height: 44px;
 			}
 
-			.footer-card {
-				height: 225px;
-				padding: 8px 8px 7px;
-				display: flex;
-				flex-direction: column;
-				justify-content: space-between;
-			}
-
-			.drought-head {
-				height: 16px;
+			.state-card {
+				height: 44px;
+				padding: 0 10px;
 				display: flex;
 				align-items: center;
 				justify-content: space-between;
-				font-size: 9px;
-				line-height: 13px;
-			}
-
-			.dcount {
-				color: var(--muted);
-				white-space: nowrap;
-			}
-
-			.dcount strong {
-				color: var(--text);
-			}
-
-			.dcount.active strong {
-				color: var(--drought);
-			}
-
-			.dcount.max-panic strong {
-				color: var(--panic);
-			}
-
-			.iconv-summary {
-				color: var(--muted);
-				white-space: nowrap;
-			}
-
-			.iconv-summary strong {
-				color: var(--text);
-			}
-
-			.bar-row {
-				display: grid;
-				grid-template-columns: 34px 168px 24px;
-				column-gap: 6px;
-				align-items: center;
-				height: 16px;
-			}
-
-			.bar-row.iconv-bar-row {
-				height: 13px;
-			}
-
-			.bar-row .blabel {
-				font-family: var(--font-label);
-				font-size: 7.5px;
-				line-height: 10px;
-				color: var(--muted);
-				text-transform: uppercase;
-			}
-
-			.bar-row canvas {
-				display: block;
-				background: var(--surface-alt);
-				border-radius: 1px;
-			}
-
-			.bar-row .bval {
-				font-size: 9.5px;
-				font-weight: 700;
-				line-height: 12px;
-				text-align: right;
-				color: var(--text);
-			}
-
-			.bar-row .bval.panic {
-				color: var(--drought);
-			}
-
-			.bar-row .bval.max-panic {
-				color: var(--panic);
-			}
-
-			.state-row {
-				height: 22px;
-				padding-top: 4px;
-				border-top: 1px solid var(--divider);
-				display: flex;
-				align-items: center;
-				justify-content: space-between;
-				gap: 4px;
+				gap: 6px;
 			}
 
 			.board-height-badge {
-				font-size: 10px;
+				font-size: 14px;
 				font-weight: 700;
+				line-height: 18px;
 				color: var(--text);
 				white-space: nowrap;
 			}
@@ -1241,20 +1188,24 @@
 			.state-pills {
 				display: flex;
 				align-items: center;
-				gap: 4px;
+				gap: 5px;
 			}
 
 			.state-pill {
 				font-family: var(--font-label);
-				font-size: 8px;
-				line-height: 14px;
-				padding: 0 5px;
+				font-size: 8.5px;
+				line-height: 18px;
+				height: 20px;
+				padding: 0 6px;
 				border-radius: 2px;
 				border: 1px solid var(--divider);
 				background: var(--surface-alt);
 				color: var(--dim);
 				text-align: center;
-				min-width: 26px;
+				min-width: 28px;
+				display: inline-flex;
+				align-items: center;
+				justify-content: center;
 			}
 
 			.state-pill.dr.active {
@@ -1292,27 +1243,81 @@
 				font-weight: 700;
 			}
 
-			.footer-summary {
-				padding-top: 5px;
-				border-top: 1px solid var(--divider);
+			/* Panel C5b: I-Drought Bars (117px) */
+			#panel_c5b {
+				height: 117px;
+			}
+
+			.drought-card {
+				height: 117px;
+				padding: 8px 8px 10px;
 				display: flex;
 				flex-direction: column;
-				gap: 4px;
-				font-size: 9.5px;
-				line-height: 13px;
+				justify-content: space-between;
+			}
+
+			.drought-head {
+				height: 20px;
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				font-size: 10px;
+				line-height: 14px;
+			}
+
+			.dcount {
 				color: var(--muted);
 				white-space: nowrap;
 			}
 
-			.footer-summary-row {
-				display: flex;
-				align-items: center;
-				justify-content: space-between;
+			.dcount strong {
+				color: var(--text);
 			}
 
-			.footer-summary strong {
-				color: var(--text);
+			.dcount.active strong {
+				color: var(--drought);
+			}
+
+			.dcount.max-panic strong {
+				color: var(--panic);
+			}
+
+			.bar-row {
+				display: grid;
+				grid-template-columns: 34px 168px 24px;
+				column-gap: 6px;
+				align-items: center;
+				height: 19px;
+			}
+
+			.bar-row .blabel {
+				font-family: var(--font-label);
+				font-size: 7.5px;
+				line-height: 10px;
+				color: var(--muted);
+				text-transform: uppercase;
+			}
+
+			.bar-row canvas {
+				display: block;
+				background: var(--surface-alt);
+				border-radius: 1px;
+			}
+
+			.bar-row .bval {
+				font-size: 9.5px;
 				font-weight: 700;
+				line-height: 12px;
+				text-align: right;
+				color: var(--text);
+			}
+
+			.bar-row .bval.panic {
+				color: var(--drought);
+			}
+
+			.bar-row .bval.max-panic {
+				color: var(--panic);
 			}
 
 			/* === RIGHT WING (678 x 1056) === */
@@ -1705,9 +1710,11 @@
 									<span class="rw-kind">RWY</span><strong>0</strong>
 								</div>
 								<div class="rw-center">
-									<span class="rw-thresh">L19</span>
+									<div class="rw-center-top">
+										<span class="rw-thresh">L19</span
+										><span class="rw-pace-tag" id="rw_19_split">· PACE</span>
+									</div>
 									<span class="rw-pill" id="rw_19_pill">TIE</span>
-									<span class="rw-pace-badge" id="rw_19_split">PACE LEAD</span>
 								</div>
 								<div class="rw-val p2" id="rw_19_p2_val">
 									<strong>0</strong><span class="rw-kind">RWY</span>
@@ -1725,9 +1732,11 @@
 									<span class="rw-kind">RWY</span><strong>0</strong>
 								</div>
 								<div class="rw-center">
-									<span class="rw-thresh">L29</span>
+									<div class="rw-center-top">
+										<span class="rw-thresh">L29</span
+										><span class="rw-pace-tag" id="rw_29_split">· PACE</span>
+									</div>
 									<span class="rw-pill" id="rw_29_pill">TIE</span>
-									<span class="rw-pace-badge" id="rw_29_split">PACE LEAD</span>
 								</div>
 								<div class="rw-val p2" id="rw_29_p2_val">
 									<strong>0</strong><span class="rw-kind">RWY</span>
@@ -1745,9 +1754,11 @@
 									<span class="rw-kind">RWY</span><strong>0</strong>
 								</div>
 								<div class="rw-center">
-									<span class="rw-thresh">L39</span>
+									<div class="rw-center-top">
+										<span class="rw-thresh">L39</span
+										><span class="rw-pace-tag" id="rw_39_split">· PACE</span>
+									</div>
 									<span class="rw-pill" id="rw_39_pill">TIE</span>
-									<span class="rw-pace-badge" id="rw_39_split">PACE LEAD</span>
 								</div>
 								<div class="rw-val p2" id="rw_39_p2_val">
 									<strong>0</strong><span class="rw-kind">RWY</span>
@@ -1973,20 +1984,25 @@
 					</div>
 				</section>
 
-				<!-- Panel C2 (86px fixed): Dedicated Story Cue Strip -->
+				<!-- Panel C2 (116px fixed): Match Highlights -->
 				<section class="panel" id="panel_c2">
-					<div class="story-idle" id="story_idle">MATCH LIVE</div>
-					<div class="story-cue empty" id="story_slot_0">
-						<span class="cue-tag"></span>
-						<span class="cue-body"></span>
+					<div class="c2-head">
+						<span class="micro-label">MATCH HIGHLIGHTS</span>
 					</div>
-					<div class="story-cue empty" id="story_slot_1">
-						<span class="cue-tag"></span>
-						<span class="cue-body"></span>
-					</div>
-					<div class="story-cue empty" id="story_slot_2">
-						<span class="cue-tag"></span>
-						<span class="cue-body"></span>
+					<div class="c2-body">
+						<div class="story-idle" id="story_idle">MATCH LIVE</div>
+						<div class="story-cue empty" id="story_slot_0">
+							<span class="cue-tag"></span>
+							<span class="cue-body"></span>
+						</div>
+						<div class="story-cue empty" id="story_slot_1">
+							<span class="cue-tag"></span>
+							<span class="cue-body"></span>
+						</div>
+						<div class="story-cue empty" id="story_slot_2">
+							<span class="cue-tag"></span>
+							<span class="cue-body"></span>
+						</div>
 					</div>
 				</section>
 
@@ -2110,16 +2126,36 @@
 					</div>
 				</section>
 
-				<!-- Panel C5 (225px): Side-by-Side Drought, I-Conv & Board State -->
-				<section class="pair-grid" id="panel_c5">
-					<div class="panel footer-card">
+				<!-- Panel C5a (44px): Board State Strip -->
+				<section class="pair-grid" id="panel_c5a">
+					<div class="panel state-card">
+						<span class="board-height-badge" id="p1_height_badge">H:00</span>
+						<div class="state-pills">
+							<span class="state-pill dr" id="p1_pill_dr">DR</span>
+							<span class="state-pill tr" id="p1_pill_tr">TR</span>
+							<span class="state-pill dw" id="p1_pill_dw">DW</span>
+							<span class="state-pill cs" id="p1_pill_cs">CS</span>
+						</div>
+					</div>
+
+					<div class="panel state-card">
+						<span class="board-height-badge" id="p2_height_badge">H:00</span>
+						<div class="state-pills">
+							<span class="state-pill dr" id="p2_pill_dr">DR</span>
+							<span class="state-pill tr" id="p2_pill_tr">TR</span>
+							<span class="state-pill dw" id="p2_pill_dw">DW</span>
+							<span class="state-pill cs" id="p2_pill_cs">CS</span>
+						</div>
+					</div>
+				</section>
+
+				<!-- Panel C5b (117px): I-Drought Bars -->
+				<section class="pair-grid" id="panel_c5b">
+					<div class="panel drought-card">
 						<div class="drought-head">
 							<span class="dcount" id="p1_drt_badge"
 								><span class="micro-label">I-DROUGHT</span>
 								<strong id="p1_drt_count">0</strong></span
-							>
-							<span class="iconv-summary"
-								>I-CONV <strong id="p1_iconv_txt">0/0 · --</strong></span
 							>
 						</div>
 						<div class="bar-row">
@@ -2137,43 +2173,13 @@
 							<canvas id="p1_drt_max_bar" width="168" height="13"></canvas>
 							<span class="bval" id="p1_drt_max_val">0</span>
 						</div>
-						<div class="bar-row iconv-bar-row">
-							<span class="blabel">CONV</span>
-							<canvas id="p1_iconv_bar" width="168" height="10"></canvas>
-							<span class="bval" id="p1_iconv_pct">--</span>
-						</div>
-						<div class="state-row">
-							<span class="board-height-badge" id="p1_height_badge">H:00</span>
-							<div class="state-pills">
-								<span class="state-pill dr" id="p1_pill_dr">DR</span>
-								<span class="state-pill tr" id="p1_pill_tr">TR</span>
-								<span class="state-pill dw" id="p1_pill_dw">DW</span>
-								<span class="state-pill cs" id="p1_pill_cs">CS</span>
-							</div>
-						</div>
-						<div class="footer-summary">
-							<div class="footer-summary-row">
-								<span>EFF ALL <strong id="p1_eff_all">--</strong></span>
-								<span>50L <strong id="p1_eff_50">--</strong></span>
-								<span>20L <strong id="p1_eff_20">--</strong></span>
-							</div>
-							<div class="footer-summary-row" id="p1_clears_txt">
-								<span>4L <strong>0</strong></span>
-								<span>3L <strong>0</strong></span>
-								<span>2L <strong>0</strong></span>
-								<span>1L <strong>0</strong></span>
-							</div>
-						</div>
 					</div>
 
-					<div class="panel footer-card">
+					<div class="panel drought-card">
 						<div class="drought-head">
 							<span class="dcount" id="p2_drt_badge"
 								><span class="micro-label">I-DROUGHT</span>
 								<strong id="p2_drt_count">0</strong></span
-							>
-							<span class="iconv-summary"
-								>I-CONV <strong id="p2_iconv_txt">0/0 · --</strong></span
 							>
 						</div>
 						<div class="bar-row">
@@ -2190,33 +2196,6 @@
 							<span class="blabel">MAX</span>
 							<canvas id="p2_drt_max_bar" width="168" height="13"></canvas>
 							<span class="bval" id="p2_drt_max_val">0</span>
-						</div>
-						<div class="bar-row iconv-bar-row">
-							<span class="blabel">CONV</span>
-							<canvas id="p2_iconv_bar" width="168" height="10"></canvas>
-							<span class="bval" id="p2_iconv_pct">--</span>
-						</div>
-						<div class="state-row">
-							<span class="board-height-badge" id="p2_height_badge">H:00</span>
-							<div class="state-pills">
-								<span class="state-pill dr" id="p2_pill_dr">DR</span>
-								<span class="state-pill tr" id="p2_pill_tr">TR</span>
-								<span class="state-pill dw" id="p2_pill_dw">DW</span>
-								<span class="state-pill cs" id="p2_pill_cs">CS</span>
-							</div>
-						</div>
-						<div class="footer-summary">
-							<div class="footer-summary-row">
-								<span>EFF ALL <strong id="p2_eff_all">--</strong></span>
-								<span>50L <strong id="p2_eff_50">--</strong></span>
-								<span>20L <strong id="p2_eff_20">--</strong></span>
-							</div>
-							<div class="footer-summary-row" id="p2_clears_txt">
-								<span>4L <strong>0</strong></span>
-								<span>3L <strong>0</strong></span>
-								<span>2L <strong>0</strong></span>
-								<span>1L <strong>0</strong></span>
-							</div>
 						</div>
 					</div>
 				</section>
@@ -2291,17 +2270,39 @@
 					<div class="panel-head">
 						<div class="head-top">
 							<span class="micro-label">BOARD HEIGHT · DROUGHTS</span>
-							<div class="head-stats">
+							<div class="head-stats" style="gap: 5px; align-items: baseline">
+								<span class="micro-label" style="margin-right: 2px"
+									>HEIGHT</span
+								>
+								<strong class="p1-txt" id="ht_p1_h" style="font-size: 11px"
+									>00</strong
+								>
 								<span
-									>H: <strong class="p1-txt" id="ht_p1_h">00</strong>/<strong
-										class="p1-txt"
+									style="display: inline-flex; align-items: baseline; gap: 2px"
+									><span
+										class="micro-label"
+										style="font-size: 7px; color: #7c879c"
+										>MAX</span
+									><span
 										id="ht_p1_max"
-										>00</strong
-									>
-									vs <strong class="p2-txt" id="ht_p2_h">00</strong>/<strong
-										class="p2-txt"
+										style="font-size: 10px; font-weight: 700; color: #94a3b8"
+										>00</span
+									></span
+								>
+								<span style="margin: 0 2px">vs</span>
+								<strong class="p2-txt" id="ht_p2_h" style="font-size: 11px"
+									>00</strong
+								>
+								<span
+									style="display: inline-flex; align-items: baseline; gap: 2px"
+									><span
+										class="micro-label"
+										style="font-size: 7px; color: #7c879c"
+										>MAX</span
+									><span
 										id="ht_p2_max"
-										>00</strong
+										style="font-size: 10px; font-weight: 700; color: #94a3b8"
+										>00</span
 									></span
 								>
 							</div>
@@ -2339,11 +2340,11 @@
 					</div>
 				</div>
 
-				<!-- Panel R3 (360px / 524px in .no-srabbit): 7-PIECE RNG · I-CLUTCH -->
+				<!-- Panel R3 (360px / 524px in .no-srabbit): 7-PIECE RNG · I-CONVERSION -->
 				<div class="panel" id="panel_r3">
 					<div class="panel-head">
 						<div class="head-top">
-							<span class="micro-label">7-PIECE RNG · I-CLUTCH</span>
+							<span class="micro-label">7-PIECE RNG · I-CONVERSION</span>
 							<div class="head-stats">
 								<span
 									>PIECES <strong class="p1-txt" id="r3_p1_cnt">0</strong> vs
@@ -2415,7 +2416,7 @@
 
 							<div class="clutch-box">
 								<div class="head-top" style="height: 14px">
-									<span class="micro-label">DRT TETRIS CLUTCH</span>
+									<span class="micro-label">DROUGHT TETRIS</span>
 									<span class="micro-label" style="color: var(--dim)"
 										>TETRIS / DRT I</span
 									>
@@ -2573,24 +2574,17 @@
 					strkMax: document.getElementById(`${prefix}_strk_max`),
 					drtBadge: document.getElementById(`${prefix}_drt_badge`),
 					drtCount: document.getElementById(`${prefix}_drt_count`),
-					iconvTxt: document.getElementById(`${prefix}_iconv_txt`),
 					drtCurBar: document.getElementById(`${prefix}_drt_cur_bar`),
 					drtLastBar: document.getElementById(`${prefix}_drt_last_bar`),
 					drtMaxBar: document.getElementById(`${prefix}_drt_max_bar`),
 					drtCurVal: document.getElementById(`${prefix}_drt_cur_val`),
 					drtLastVal: document.getElementById(`${prefix}_drt_last_val`),
 					drtMaxVal: document.getElementById(`${prefix}_drt_max_val`),
-					iconvBar: document.getElementById(`${prefix}_iconv_bar`),
-					iconvPct: document.getElementById(`${prefix}_iconv_pct`),
 					heightBadge: document.getElementById(`${prefix}_height_badge`),
 					pillDr: document.getElementById(`${prefix}_pill_dr`),
 					pillTr: document.getElementById(`${prefix}_pill_tr`),
 					pillDw: document.getElementById(`${prefix}_pill_dw`),
 					pillCs: document.getElementById(`${prefix}_pill_cs`),
-					effAll: document.getElementById(`${prefix}_eff_all`),
-					eff50: document.getElementById(`${prefix}_eff_50`),
-					eff20: document.getElementById(`${prefix}_eff_20`),
-					clearsTxt: document.getElementById(`${prefix}_clears_txt`),
 					dev: document.getElementById(`${prefix}_dev`),
 					dev28: document.getElementById(`${prefix}_dev28`),
 					idelta: document.getElementById(`${prefix}_idelta`),
@@ -3095,7 +3089,7 @@
 				ctx.stroke();
 			}
 
-			function drawClutchRatioBar(canvas, hits, total, color) {
+			function drawDroughtTetrisBar(canvas, hits, total, color) {
 				const ctx = canvas.getContext('2d');
 				const w = canvas.width;
 				const h = canvas.height;
@@ -3108,14 +3102,6 @@
 					ctx.fillStyle = color;
 					ctx.fillRect(0, 0, w * ratio, h);
 				}
-
-				const tickX = Math.round(w * 0.7) + 0.5;
-				ctx.strokeStyle = 'rgba(230, 235, 245, 0.35)';
-				ctx.lineWidth = 1;
-				ctx.beginPath();
-				ctx.moveTo(tickX, 0);
-				ctx.lineTo(tickX, h);
-				ctx.stroke();
 			}
 
 			function drawRightAxis(canvas, labels) {
@@ -3134,36 +3120,22 @@
 				});
 			}
 
-			function setClearCountsLine(el, data, compact = false) {
+			function setClearCountsLine(el, data) {
 				const entries = [
 					[4, '4L', data?.clears[4]?.count || 0],
 					[3, '3L', data?.clears[3]?.count || 0],
 					[2, '2L', data?.clears[2]?.count || 0],
 					[1, '1L', data?.clears[1]?.count || 0],
 				];
-				const makeSwatch = type => {
-					const sw = document.createElement('i');
-					sw.className = compact ? 'clr-sw sm' : 'clr-sw';
-					sw.style.background = LINES[type].color;
-					return sw;
-				};
-				if (compact) {
-					const nodes = entries.map(([type, lbl, cnt]) => {
-						const sp = document.createElement('span');
-						const st = document.createElement('strong');
-						st.textContent = String(cnt);
-						sp.append(makeSwatch(type), document.createTextNode(`${lbl} `), st);
-						return sp;
-					});
-					el.replaceChildren(...nodes);
-					return;
-				}
 				const nodes = [];
 				entries.forEach(([type, lbl, cnt], idx) => {
 					if (idx > 0) nodes.push(document.createTextNode(' · '));
+					const sw = document.createElement('i');
+					sw.className = 'clr-sw';
+					sw.style.background = LINES[type].color;
 					const st = document.createElement('strong');
 					st.textContent = String(cnt);
-					nodes.push(makeSwatch(type), document.createTextNode(`${lbl} `), st);
+					nodes.push(sw, document.createTextNode(`${lbl} `), st);
 				});
 				el.replaceChildren(...nodes);
 			}
@@ -3188,9 +3160,6 @@
 				refs.drtBadge.classList.toggle('active', isDrought && !isMaxPanic);
 				refs.drtBadge.classList.toggle('max-panic', isMaxPanic);
 
-				refs.iconvTxt.textContent = `${snap.iConv.tetrises}/${snap.iConv.i_pieces} · ${fmtPct(snap.iConv.rate)}`;
-				refs.iconvPct.textContent = fmtPct(snap.iConv.rate);
-
 				drawSegmentedDroughtBar(refs.drtCurBar, snap.droughtCur, isMaxPanic);
 				drawSegmentedDroughtBar(refs.drtLastBar, snap.droughtLast, false);
 				drawSegmentedDroughtBar(
@@ -3198,7 +3167,6 @@
 					snap.droughtMax,
 					snap.droughtMax >= DROUGHT_PANIC_THRESHOLD && isMaxPanic
 				);
-				drawIConvBar(refs.iconvBar, snap.iConv);
 
 				refs.drtCurVal.textContent = snap.droughtCur;
 				refs.drtCurVal.className = `bval${isMaxPanic ? ' max-panic' : isDrought ? ' panic' : ''}`;
@@ -3217,15 +3185,6 @@
 				refs.pillTr.classList.toggle('covered', isCv);
 				refs.pillDw.classList.toggle('active', Boolean(board?.double_well));
 				refs.pillCs.classList.toggle('active', Boolean(board?.clean_slope));
-
-				const eff = snap.effWindows;
-				refs.effAll.textContent =
-					eff.all.raw !== null ? Math.floor(eff.all.raw) : '--';
-				refs.eff50.textContent =
-					eff.last50.raw !== null ? Math.floor(eff.last50.raw) : '--';
-				refs.eff20.textContent =
-					eff.last20.raw !== null ? Math.floor(eff.last20.raw) : '--';
-				setClearCountsLine(refs.clearsTxt, snap.data, true);
 			}
 
 			function renderStoryCues(cues) {
@@ -3350,6 +3309,22 @@
 					);
 					refs.p2Proj.querySelector('strong').textContent = fmtScore(
 						row.p2Projection
+					);
+					const canCompareProj =
+						!s0.over &&
+						!s1.over &&
+						!row.p1Locked &&
+						!row.p2Locked &&
+						Number.isFinite(row.p1Projection) &&
+						Number.isFinite(row.p2Projection) &&
+						row.p1Projection !== row.p2Projection;
+					refs.p1Proj.classList.toggle(
+						'proj-leader',
+						canCompareProj && row.p1Projection > row.p2Projection
+					);
+					refs.p2Proj.classList.toggle(
+						'proj-leader',
+						canCompareProj && row.p2Projection > row.p1Projection
 					);
 
 					refs.p1Val.querySelector('.rw-kind').textContent =
@@ -3711,8 +3686,8 @@
 				const trt1 = s1.hasGame ? s1.data.running_stats.tetris_rate : null;
 				uiRefs.trtP1Val.textContent = s0.lines > 0 ? fmtPct(trt0) : '--';
 				uiRefs.trtP2Val.textContent = s1.lines > 0 ? fmtPct(trt1) : '--';
-				setClearCountsLine(uiRefs.trtP1Clears, s0.data, false);
-				setClearCountsLine(uiRefs.trtP2Clears, s1.data, false);
+				setClearCountsLine(uiRefs.trtP1Clears, s0.data);
+				setClearCountsLine(uiRefs.trtP2Clears, s1.data);
 
 				const eff0 = s0.effWindows;
 				const eff1 = s1.effWindows;
@@ -4131,13 +4106,13 @@
 				uiRefs.r3P1IConvTxt.textContent = `${s0.iConv.tetrises}/${s0.iConv.i_pieces} · ${fmtPct(s0.iConv.rate)}`;
 				uiRefs.r3P2IConvTxt.textContent = `${s1.iConv.tetrises}/${s1.iConv.i_pieces} · ${fmtPct(s1.iConv.rate)}`;
 
-				drawClutchRatioBar(
+				drawDroughtTetrisBar(
 					uiRefs.r3P1DrtBar,
 					s0.iConv.drought_tetrises,
 					s0.iConv.drought_i_pieces,
 					P1_COLOR
 				);
-				drawClutchRatioBar(
+				drawDroughtTetrisBar(
 					uiRefs.r3P2DrtBar,
 					s1.iConv.drought_tetrises,
 					s1.iConv.drought_i_pieces,
