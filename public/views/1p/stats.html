@@ -2875,7 +2875,9 @@
 					player.game?.over && frame === player.game.getLastFrame()
 				);
 				const fallingI =
-					!isGameOver && lastPiece?.piece === 'I' && !lastPiece.clear;
+					!isGameOver &&
+					lastPiece?.piece === 'I' &&
+					!BaseGame.getPieceClear(lastPiece, frame);
 				const placedI = Math.max(0, (iData.count ?? 0) - (fallingI ? 1 : 0));
 				const resolvedI = iData.indexes.slice(0, placedI);
 				const cy = iconvCtx.canvas.height / 2;
@@ -2890,7 +2892,7 @@
 					if (evt.index < drawStart) continue;
 
 					const cx = pieceXCenter(evt.index - drawStart);
-					const cleared = evt.clear?.cleared || 0;
+					const cleared = BaseGame.getPieceClear(evt, frame)?.cleared || 0;
 
 					if (endedDrought) {
 						iconvCtx.fillStyle = 'rgba(255, 159, 28, 0.20)';
@@ -3413,8 +3415,9 @@
 					const x = i * PIECE_PITCH;
 
 					// Vivid 1px vertical clear line
-					if (piece.clear && piece.clear.cleared) {
-						boardCtx.fillStyle = LINES[piece.clear.cleared]?.color || '#64748b';
+					const pieceClear = BaseGame.getPieceClear(piece, frame);
+					if (pieceClear && pieceClear.cleared) {
+						boardCtx.fillStyle = LINES[pieceClear.cleared]?.color || '#64748b';
 						boardCtx.fillRect(x + 2, 0, 1, BOARD_AREA_H);
 					}
 
@@ -3507,6 +3510,13 @@
 				}
 
 				const lastPiece = peek(frame?.pieces || []);
+				const isGameOver = Boolean(
+					player.game?.over && frame === player.game.getLastFrame()
+				);
+				const fallingI =
+					!isGameOver &&
+					lastPiece?.piece === 'I' &&
+					!BaseGame.getPieceClear(lastPiece, frame);
 				const iData = lastPiece?.pieces?.I;
 				const indexes = iData?.indexes || [];
 				let iPieces = 0;
@@ -3518,8 +3528,9 @@
 				for (let i = 0; i < indexes.length; i++) {
 					const evt = indexes[i];
 					if (evt.index > maxPieceIdx) break;
+					if (fallingI && evt.index === lastPiece.index) break;
 					iPieces++;
-					const cleared = evt.clear?.cleared || 0;
+					const cleared = BaseGame.getPieceClear(evt, frame)?.cleared || 0;
 					if (cleared === 4) tetrises++;
 					if (evt.index - prevIIdx - 1 >= DROUGHT_PANIC_THRESHOLD) {
 						drtI++;

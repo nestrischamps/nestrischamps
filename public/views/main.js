@@ -784,8 +784,9 @@ function renderDasNBoardStats(frame) {
 		const board_stats = piece.board;
 
 		// draw line clear event in between pieces
-		if (piece.clear && piece.clear.cleared) {
-			const line_data = LINES[piece.clear.cleared];
+		const pieceClear = BaseGame.getPieceClear(piece, frame);
+		if (pieceClear && pieceClear.cleared) {
+			const line_data = LINES[pieceClear.cleared];
 
 			dom.board_stats.ctx.fillStyle = line_data ? line_data.color : '#555';
 
