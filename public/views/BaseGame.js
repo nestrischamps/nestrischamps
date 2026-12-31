@@ -752,6 +752,7 @@ export default class BaseGame {
 	_recordLineClearEvent(cleared, clearPiece = peek(this.pieces)) {
 		const evt = {
 			...this.data.running_stats,
+			index: this.clears.length,
 			cleared,
 			clears: CLEAR_TYPES.reduce((acc, type) => {
 				acc[type] = { ...this.data.clears[type] };
@@ -1216,6 +1217,16 @@ export default class BaseGame {
 		return BaseGame.getIConversion(targetFrame, { isGameOver });
 	}
 
+	static getPieceClear(piece, frame) {
+		const clear = piece?.clear;
+		if (!clear) return null;
+		if (!frame) return clear;
+		if (Number.isInteger(clear.index)) {
+			return clear.index < (frame.clears?.length ?? 0) ? clear : null;
+		}
+		return clear;
+	}
+
 	static getIConversion(frame, { isGameOver = false } = {}) {
 		if (!frame) {
 			return createEmptyIConversion();
@@ -1225,7 +1236,9 @@ export default class BaseGame {
 		const iData = lastPiece?.pieces?.I;
 		const totalI = iData?.count ?? 0;
 		const fallingI =
-			!isGameOver && lastPiece?.piece === 'I' && !lastPiece.clear;
+			!isGameOver &&
+			lastPiece?.piece === 'I' &&
+			!BaseGame.getPieceClear(lastPiece, frame);
 		const placedI = Math.max(0, totalI - (fallingI ? 1 : 0));
 
 		const lastClear = peek(frame.clears || []);
@@ -1241,7 +1254,7 @@ export default class BaseGame {
 		const resolvedI = iData?.indexes ? iData.indexes.slice(0, placedI) : [];
 		for (let i = 0; i < resolvedI.length; i++) {
 			const evt = resolvedI[i];
-			const cleared = evt.clear?.cleared || 0;
+			const cleared = BaseGame.getPieceClear(evt, frame)?.cleared || 0;
 			if (cleared === 1) singles++;
 			else if (cleared === 2) doubles++;
 			else if (cleared === 3) triples++;

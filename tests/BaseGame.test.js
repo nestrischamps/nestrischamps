@@ -863,6 +863,100 @@ describe('I-piece Tetris conversion', () => {
 		});
 	});
 
+	it('hides future piece.clear spoilers when seeking earlier frames in replays', () => {
+		const game = createClassicGame();
+		const state = {
+			ctime: 1000,
+			level: 18,
+			lines: 0,
+			score: 0,
+			counts: { T: 0, J: 0, Z: 0, O: 0, S: 0, L: 0, I: 0 },
+		};
+		game.setFrame(makeFrame(state.ctime, 18, 0, 0, state.counts, 'I', 'T'));
+
+		// Spawn frame of I before its Tetris clears
+		const frameDuringFallingI = stepPiece(game, state, 'I');
+		const iPiece =
+			frameDuringFallingI.pieces[frameDuringFallingI.pieces.length - 1];
+
+		// Later frame records the Tetris clear onto iPiece
+		state.lines += 4;
+		state.score += 1200 * 19;
+		state.ctime += 16;
+		game.setFrame(
+			makeFrame(
+				state.ctime,
+				18,
+				state.lines,
+				state.score,
+				state.counts,
+				'T',
+				'I'
+			)
+		);
+		state.ctime += 16;
+		game.setFrame(
+			makeFrame(
+				state.ctime,
+				18,
+				state.lines,
+				state.score,
+				state.counts,
+				'T',
+				'I'
+			)
+		);
+		const frameAtTetris = game.getLastFrame();
+
+		// Spawn frame of a non-I piece before its single burn clears
+		const frameDuringFallingT = stepPiece(game, state, 'T');
+		const tPiece =
+			frameDuringFallingT.pieces[frameDuringFallingT.pieces.length - 1];
+		state.lines += 1;
+		state.score += 40 * 19;
+		state.ctime += 16;
+		game.setFrame(
+			makeFrame(
+				state.ctime,
+				18,
+				state.lines,
+				state.score,
+				state.counts,
+				'J',
+				'T'
+			)
+		);
+		state.ctime += 16;
+		game.setFrame(
+			makeFrame(
+				state.ctime,
+				18,
+				state.lines,
+				state.score,
+				state.counts,
+				'J',
+				'T'
+			)
+		);
+		const frameAtBurn = game.getLastFrame();
+
+		// Even after full replay parsing mutates piece.clear, earlier frames must not see future clears
+		expect(iPiece.clear.cleared).toBe(4);
+		expect(tPiece.clear.cleared).toBe(1);
+		expect(BaseGame.getPieceClear(iPiece, frameDuringFallingI)).toBeNull();
+		expect(game.getIConversion(frameDuringFallingI)).toEqual(emptyConv);
+		expect(BaseGame.getPieceClear(iPiece, frameAtTetris)?.cleared).toBe(4);
+		expect(game.getIConversion(frameAtTetris)).toEqual({
+			...emptyConv,
+			tetrises: 1,
+			i_pieces: 1,
+			rate: 1,
+		});
+		expect(BaseGame.getPieceClear(tPiece, frameDuringFallingT)).toBeNull();
+		expect(BaseGame.getPieceClear(tPiece, frameAtBurn)?.cleared).toBe(1);
+		expect(BaseGame.getPieceClear(iPiece, null)?.cleared).toBe(4);
+	});
+
 	it('tracks per-clear-type I-piece outcomes across seeking and game over', () => {
 		const game = createClassicGame();
 		const state = {
