@@ -385,11 +385,59 @@ describe('evaluateMatchStoryCues', () => {
 			'SIMUL_TETRIS',
 			'DROUGHT_PANIC',
 		]);
-		expect(cues[0].detail).toContain('700\u202F001');
-		expect(cues[0].detail).toContain('COVERS');
+		expect(cues[0].detail).toContain('100\u202F001');
+		expect(cues[0].detail).toContain('ALICE');
+		expect(cues[0].detail).toContain('L19 covers');
+		expect(cues[0].segments).toEqual(
+			expect.arrayContaining([
+				{ type: 'player', player: 1, text: 'BOB' },
+				{ type: 'player', player: 0, text: 'ALICE' },
+			])
+		);
+		expect(cues[1].segments).toEqual([
+			{ type: 'text', text: 'Simultaneous Tetris' },
+		]);
+		expect(cues[2].label).toBe('MAX DROUGHT');
+		expect(cues[2].segments).toEqual([
+			{ type: 'player', player: 0, text: 'ALICE' },
+			{ type: 'text', text: ' 15 pieces without I' },
+		]);
 	});
 
-	test('emits L20 accuracy swing when overall gap is small', () => {
+	test('emits PACE SPLIT with both players attributed in segments', () => {
+		const cues = evaluateMatchStoryCues({
+			p1: base({
+				name: 'Alice',
+				score: 600000,
+				runways: { LV19: 680000, LV29: 1120000, LV39: 1320000 },
+			}),
+			p2: base({
+				name: 'Bob',
+				score: 546400,
+				lines: 80,
+				runways: { LV19: 740000, LV29: 1180000, LV39: 1380000 },
+			}),
+		});
+		expect(cues.map(c => c.id)).toEqual(['RUNWAY_SPLIT']);
+		expect(cues[0].label).toBe('PACE SPLIT');
+		expect(cues[0].segments[0]).toEqual({
+			type: 'player',
+			player: 0,
+			text: 'ALICE',
+		});
+		expect(cues[0].segments[1]).toEqual({
+			type: 'text',
+			text: ' +53.6k score · ',
+		});
+		expect(cues[0].segments[2]).toEqual({
+			type: 'player',
+			player: 1,
+			text: 'BOB',
+		});
+		expect(cues[0].segments[3].text).toMatch(/^ \+\d+\.\d{2}T L19 rwy$/);
+	});
+
+	test('emits LAST 20 ACC swing when overall gap is small', () => {
 		const cues = evaluateMatchStoryCues({
 			p1: base({
 				name: 'Alice',
@@ -405,8 +453,13 @@ describe('evaluateMatchStoryCues', () => {
 			}),
 		});
 		expect(cues.map(c => c.id)).toEqual(['ACCURACY_GAP']);
-		expect(cues[0].label).toBe('L20 ACC');
-		expect(cues[0].detail).toContain('90% vs 63%');
+		expect(cues[0].label).toBe('LAST 20 ACC');
+		expect(cues[0].detail).toBe('ALICE 90% vs BOB 63%');
+		expect(cues[0].segments).toEqual([
+			{ type: 'player', player: 0, text: 'ALICE 90%' },
+			{ type: 'text', text: ' vs ' },
+			{ type: 'player', player: 1, text: 'BOB 63%' },
+		]);
 	});
 
 	test('emits DROUGHT_PANIC, HOT_STREAK, ACCURACY_GAP, and ICONV_GAP when active', () => {
@@ -433,12 +486,20 @@ describe('evaluateMatchStoryCues', () => {
 			'HOT_STREAK',
 			'ACCURACY_GAP',
 		]);
-		expect(cues[0].label).toBe('NEW MAX DRT');
+		expect(cues[0].label).toBe('MAX DROUGHT');
+		expect(cues[1].segments).toEqual([
+			{ type: 'player', player: 0, text: 'ALICE' },
+			{ type: 'text', text: ' 3x Tetris streak' },
+		]);
 
 		const onlyIConv = evaluateMatchStoryCues({
 			p1: base({ iConvRate: 0.8, iPieces: 10, accuracy: 0.9 }),
 			p2: base({ name: 'Bob', iConvRate: 0.5, iPieces: 10, accuracy: 0.88 }),
 		});
 		expect(onlyIConv.map(c => c.id)).toEqual(['ICONV_GAP']);
+		expect(onlyIConv[0].segments).toEqual([
+			{ type: 'player', player: 0, text: 'ALICE' },
+			{ type: 'text', text: ' +30%' },
+		]);
 	});
 });

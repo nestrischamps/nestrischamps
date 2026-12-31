@@ -536,6 +536,13 @@ function getShortName(player, fallback) {
 	return name ? name.toUpperCase() : fallback;
 }
 
+function pushCue(cues, cue) {
+	cues.push({
+		...cue,
+		detail: cue.segments.map(seg => seg.text).join(''),
+	});
+}
+
 export function evaluateMatchStoryCues(matchState) {
 	if (!matchState) return [];
 
@@ -574,18 +581,34 @@ export function evaluateMatchStoryCues(matchState) {
 				if (Number.isFinite(chaserRunway)) {
 					coverage =
 						chaserRunway >= targetScore
-							? ` · L${activeRow.threshold} COVERS`
-							: ` · L${activeRow.threshold} SHORT`;
+							? ` · L${activeRow.threshold} covers`
+							: ` · L${activeRow.threshold} short`;
 				}
 			}
 
-			cues.push({
+			pushCue(cues, {
 				id: 'CHASE_DOWN',
 				priority: 1,
 				severity: 'critical',
 				kind: 'CHASE_DOWN',
 				label: 'CHASE DOWN',
-				detail: `${getShortName(chaser, `P${chaserIdx + 1}`)} NEEDS ${formatScoreCompact(neededPts)} (${formatTetrisCount(neededT)}T) TO ${formatScoreCompact(targetScore)}${coverage}`,
+				segments: [
+					{
+						type: 'player',
+						player: chaserIdx,
+						text: getShortName(chaser, `P${chaserIdx + 1}`),
+					},
+					{
+						type: 'text',
+						text: ` needs ${formatScoreCompact(neededPts)} (${formatTetrisCount(neededT)}T) to catch `,
+					},
+					{
+						type: 'player',
+						player: leaderIdx,
+						text: getShortName(leader, `P${leaderIdx + 1}`),
+					},
+					...(coverage ? [{ type: 'text', text: coverage }] : []),
+				],
 				player: chaserIdx,
 			});
 		}
@@ -601,13 +624,30 @@ export function evaluateMatchStoryCues(matchState) {
 		if (runwayLeaderIdx !== null && scoreLeaderIdx !== null) {
 			const scoreLeader = scoreLeaderIdx === 0 ? p1 : p2;
 			const runwayLeader = runwayLeaderIdx === 0 ? p1 : p2;
-			cues.push({
+			const scoreDiffK = `${(Math.abs(p1.score - p2.score) / 1000).toFixed(1)}k`;
+			const rwyDiffT = Number.isFinite(activeRow.tetrisDiff)
+				? `${formatTetrisCount(activeRow.tetrisDiff)}T `
+				: '';
+			pushCue(cues, {
 				id: 'RUNWAY_SPLIT',
 				priority: 2,
 				severity: 'warn',
 				kind: 'RUNWAY_SPLIT',
-				label: 'RUNWAY SPLIT',
-				detail: `${getShortName(scoreLeader, `P${scoreLeaderIdx + 1}`)} SC · ${getShortName(runwayLeader, `P${runwayLeaderIdx + 1}`)} L${activeRow.threshold} PACE`,
+				label: 'PACE SPLIT',
+				segments: [
+					{
+						type: 'player',
+						player: scoreLeaderIdx,
+						text: getShortName(scoreLeader, `P${scoreLeaderIdx + 1}`),
+					},
+					{ type: 'text', text: ` +${scoreDiffK} score · ` },
+					{
+						type: 'player',
+						player: runwayLeaderIdx,
+						text: getShortName(runwayLeader, `P${runwayLeaderIdx + 1}`),
+					},
+					{ type: 'text', text: ` +${rwyDiffT}L${activeRow.threshold} rwy` },
+				],
 				player: runwayLeaderIdx,
 			});
 		}
@@ -615,13 +655,13 @@ export function evaluateMatchStoryCues(matchState) {
 
 	// 3. SIMUL_TETRIS
 	if (matchState.simulTetrisActive) {
-		cues.push({
+		pushCue(cues, {
 			id: 'SIMUL_TETRIS',
 			priority: 3,
 			severity: 'highlight',
 			kind: 'SIMUL_TETRIS',
 			label: 'SIMUL TETRIS',
-			detail: 'BACK-TO-BACK BOOM',
+			segments: [{ type: 'text', text: 'Simultaneous Tetris' }],
 			player: null,
 		});
 	}
@@ -636,13 +676,20 @@ export function evaluateMatchStoryCues(matchState) {
 		const cur = idx === 0 ? d1 : d2;
 		const max = player.droughtMax || 0;
 		const isNewMax = max > 0 && cur >= max;
-		cues.push({
+		pushCue(cues, {
 			id: 'DROUGHT_PANIC',
 			priority: 4,
 			severity: isNewMax ? 'critical' : 'warn',
 			kind: 'DROUGHT_PANIC',
-			label: isNewMax ? 'NEW MAX DRT' : 'DROUGHT',
-			detail: `${getShortName(player, `P${idx + 1}`)} ${cur} WITHOUT I`,
+			label: isNewMax ? 'MAX DROUGHT' : 'DROUGHT',
+			segments: [
+				{
+					type: 'player',
+					player: idx,
+					text: getShortName(player, `P${idx + 1}`),
+				},
+				{ type: 'text', text: ` ${cur} pieces without I` },
+			],
 			player: idx,
 		});
 	}
@@ -655,13 +702,20 @@ export function evaluateMatchStoryCues(matchState) {
 		const idx = s1 >= s2 ? 0 : 1;
 		const player = idx === 0 ? p1 : p2;
 		const streak = idx === 0 ? s1 : s2;
-		cues.push({
+		pushCue(cues, {
 			id: 'HOT_STREAK',
 			priority: 5,
 			severity: 'highlight',
 			kind: 'HOT_STREAK',
 			label: 'HOT STREAK',
-			detail: `${getShortName(player, `P${idx + 1}`)} ${streak}× TETRIS`,
+			segments: [
+				{
+					type: 'player',
+					player: idx,
+					text: getShortName(player, `P${idx + 1}`),
+				},
+				{ type: 'text', text: ` ${streak}x Tetris streak` },
+			],
 			player: idx,
 		});
 	}
@@ -680,27 +734,50 @@ export function evaluateMatchStoryCues(matchState) {
 
 		if (Math.abs(l20Diff) >= 0.15) {
 			const idx = l20Diff > 0 ? 0 : 1;
+			const otherIdx = idx === 0 ? 1 : 0;
 			const leader = idx === 0 ? p1 : p2;
 			const laggard = idx === 0 ? p2 : p1;
-			cues.push({
+			pushCue(cues, {
 				id: 'ACCURACY_GAP',
 				priority: 6,
 				severity: 'info',
 				kind: 'ACCURACY_GAP',
-				label: 'L20 ACC',
-				detail: `${getShortName(leader, `P${idx + 1}`)} ${Math.round(leader.l20Accuracy * 100)}% vs ${Math.round(laggard.l20Accuracy * 100)}%`,
+				label: 'LAST 20 ACC',
+				segments: [
+					{
+						type: 'player',
+						player: idx,
+						text: `${getShortName(leader, `P${idx + 1}`)} ${Math.round(leader.l20Accuracy * 100)}%`,
+					},
+					{ type: 'text', text: ' vs ' },
+					{
+						type: 'player',
+						player: otherIdx,
+						text: `${getShortName(laggard, `P${otherIdx + 1}`)} ${Math.round(laggard.l20Accuracy * 100)}%`,
+					},
+				],
 				player: idx,
 			});
 		} else if (Math.abs(overallDiff) >= 0.06) {
 			const idx = overallDiff > 0 ? 0 : 1;
 			const player = idx === 0 ? p1 : p2;
-			cues.push({
+			pushCue(cues, {
 				id: 'ACCURACY_GAP',
 				priority: 6,
 				severity: 'info',
 				kind: 'ACCURACY_GAP',
 				label: 'ACC GAP',
-				detail: `${getShortName(player, `P${idx + 1}`)} +${Math.round(Math.abs(overallDiff) * 100)}%`,
+				segments: [
+					{
+						type: 'player',
+						player: idx,
+						text: getShortName(player, `P${idx + 1}`),
+					},
+					{
+						type: 'text',
+						text: ` +${Math.round(Math.abs(overallDiff) * 100)}%`,
+					},
+				],
 				player: idx,
 			});
 		}
@@ -717,13 +794,20 @@ export function evaluateMatchStoryCues(matchState) {
 		if (Math.abs(diff) >= 0.2) {
 			const idx = diff > 0 ? 0 : 1;
 			const player = idx === 0 ? p1 : p2;
-			cues.push({
+			pushCue(cues, {
 				id: 'ICONV_GAP',
 				priority: 7,
 				severity: 'info',
 				kind: 'ICONV_GAP',
 				label: 'I-CONV GAP',
-				detail: `${getShortName(player, `P${idx + 1}`)} +${Math.round(Math.abs(diff) * 100)}%`,
+				segments: [
+					{
+						type: 'player',
+						player: idx,
+						text: getShortName(player, `P${idx + 1}`),
+					},
+					{ type: 'text', text: ` +${Math.round(Math.abs(diff) * 100)}%` },
+				],
 				player: idx,
 			});
 		}
