@@ -3892,6 +3892,112 @@
 					}
 				});
 
+				const drawSlotDeltaFill = (pts0, pts1, fillP1, fillP2) => {
+					if (pts0.length < 2 || pts1.length < 2) return;
+					const startSlot = Math.max(pts0[0].slot, pts1[0].slot);
+					const endSlot = Math.min(
+						pts0[pts0.length - 1].slot,
+						pts1[pts1.length - 1].slot
+					);
+					if (startSlot >= endSlot) return;
+
+					const slots = [];
+					let i = 0;
+					let j = 0;
+					const pushSlot = s => {
+						if (s < startSlot || s > endSlot) return;
+						if (slots.length === 0 || slots[slots.length - 1] !== s) {
+							slots.push(s);
+						}
+					};
+					pushSlot(startSlot);
+					while (i < pts0.length || j < pts1.length) {
+						const s0 = i < pts0.length ? pts0[i].slot : Infinity;
+						const s1 = j < pts1.length ? pts1[j].slot : Infinity;
+						const s = Math.min(s0, s1);
+						if (s0 === s) i += 1;
+						if (s1 === s) j += 1;
+						pushSlot(s);
+					}
+					pushSlot(endSlot);
+
+					let seg0 = 0;
+					let seg1 = 0;
+					const sampleAt = (pts, isZero, s) => {
+						let seg = isZero ? seg0 : seg1;
+						while (seg < pts.length - 2 && pts[seg + 1].slot < s) {
+							seg += 1;
+						}
+						if (isZero) seg0 = seg;
+						else seg1 = seg;
+						const a = pts[seg];
+						const b = pts[seg + 1];
+						const span = b.slot - a.slot;
+						const t = span > 0 ? (s - a.slot) / span : 0;
+						return a.accuracy + (b.accuracy - a.accuracy) * t;
+					};
+
+					const fillQuad = (sL, sR, v0L, v1L, v0R, v1R, color) => {
+						ctx.beginPath();
+						ctx.moveTo(sL * PIECE_PITCH + 1, mapY(v0L));
+						ctx.lineTo(sR * PIECE_PITCH + 1, mapY(v0R));
+						ctx.lineTo(sR * PIECE_PITCH + 1, mapY(v1R));
+						ctx.lineTo(sL * PIECE_PITCH + 1, mapY(v1L));
+						ctx.closePath();
+						ctx.fillStyle = color;
+						ctx.fill();
+					};
+
+					let prevS = slots[0];
+					let prev0 = sampleAt(pts0, true, prevS);
+					let prev1 = sampleAt(pts1, false, prevS);
+					for (let k = 1; k < slots.length; k++) {
+						const curS = slots[k];
+						const cur0 = sampleAt(pts0, true, curS);
+						const cur1 = sampleAt(pts1, false, curS);
+						const da = prev0 - prev1;
+						const db = cur0 - cur1;
+
+						if ((da > 0 && db < 0) || (da < 0 && db > 0)) {
+							const t = da / (da - db);
+							const crossS = prevS + t * (curS - prevS);
+							const crossV = prev0 + t * (cur0 - prev0);
+							fillQuad(
+								prevS,
+								crossS,
+								prev0,
+								prev1,
+								crossV,
+								crossV,
+								da >= 0 ? fillP1 : fillP2
+							);
+							fillQuad(
+								crossS,
+								curS,
+								crossV,
+								crossV,
+								cur0,
+								cur1,
+								db >= 0 ? fillP1 : fillP2
+							);
+						} else {
+							const p1Leads = da > 0 || (da === 0 && db >= 0);
+							fillQuad(
+								prevS,
+								curS,
+								prev0,
+								prev1,
+								cur0,
+								cur1,
+								p1Leads ? fillP1 : fillP2
+							);
+						}
+						prevS = curS;
+						prev0 = cur0;
+						prev1 = cur1;
+					}
+				};
+
 				const drawAccSeries = (points, color, blunderYOffset) => {
 					if (!points.length) return;
 					ctx.save();
@@ -3925,6 +4031,7 @@
 					ctx.restore();
 				};
 
+				drawSlotDeltaFill(a0.points, a1.points, P1_FILL, P2_FILL);
 				drawAccSeries(a0.points, P1_COLOR, -5);
 				drawAccSeries(a1.points, P2_COLOR, 5);
 				drawRightAxis(uiRefs.accAxis, yLabels);
