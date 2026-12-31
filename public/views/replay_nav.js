@@ -55,6 +55,25 @@ export function findAdjacentMistakePieceIndex(
 	return -1;
 }
 
+export function buildPieceEvalOrder(totalPieces, startIndex = 0) {
+	if (!Number.isInteger(totalPieces) || totalPieces <= 0) return [];
+
+	const rawStart = Number.isFinite(startIndex) ? Math.trunc(startIndex) : 0;
+	const start = Math.max(0, Math.min(totalPieces - 1, rawStart));
+	const order = [start];
+
+	for (
+		let offset = 1;
+		start - offset >= 0 || start + offset < totalPieces;
+		offset++
+	) {
+		if (start - offset >= 0) order.push(start - offset);
+		if (start + offset < totalPieces) order.push(start + offset);
+	}
+
+	return order;
+}
+
 export function findClearFrame(frames, clearIndex) {
 	if (
 		!Array.isArray(frames) ||

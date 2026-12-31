@@ -1,5 +1,6 @@
 import {
 	MIN_PLAYBACK_SPEED,
+	buildPieceEvalOrder,
 	findAdjacentMistakePieceIndex,
 	findClearFrame,
 	formatPlaybackSpeed,
@@ -66,6 +67,17 @@ describe('replay navigation helpers', () => {
 
 		// Backward from a later non-mistake piece jumps to the prior mistake
 		expect(findAdjacentMistakePieceIndex(pieces, 4, 52, -1)).toBe(3);
+	});
+
+	it('builds outward alternating evaluation order from a seek index', () => {
+		expect(buildPieceEvalOrder(5, 0)).toEqual([0, 1, 2, 3, 4]);
+		expect(buildPieceEvalOrder(5, 2)).toEqual([2, 1, 3, 0, 4]);
+		expect(buildPieceEvalOrder(5, 1)).toEqual([1, 0, 2, 3, 4]);
+		expect(buildPieceEvalOrder(5, 4)).toEqual([4, 3, 2, 1, 0]);
+		expect(buildPieceEvalOrder(1, 0)).toEqual([0]);
+		expect(buildPieceEvalOrder(0, 0)).toEqual([]);
+		expect(buildPieceEvalOrder(5, -3)).toEqual([0, 1, 2, 3, 4]);
+		expect(buildPieceEvalOrder(5, 99)).toEqual([4, 3, 2, 1, 0]);
 	});
 
 	it('binary-searches the first frame containing a clear index', () => {

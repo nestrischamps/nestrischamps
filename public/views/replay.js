@@ -5,6 +5,7 @@ import { MemoryFrameProjector } from '/js/MemoryFrame.js';
 import { peek } from '/views/utils.js';
 import {
 	MIN_PLAYBACK_SPEED,
+	buildPieceEvalOrder,
 	findAdjacentMistakePieceIndex,
 	findClearFrame,
 	formatPlaybackSpeed,
@@ -182,11 +183,6 @@ async function startReplay(_showFrame, { defaultSrabbitRate = false } = {}) {
 		);
 	});
 
-	if (useStackRabbit) {
-		// Don't call computeStackRabbitRecommendations() before games is initialized above
-		computeStackRabbitRecommendations();
-	}
-
 	// sort by duration descending to find the longest game
 	reference_game = [...games].sort((a, b) => b.duration - a.duration)[0];
 
@@ -206,6 +202,12 @@ async function startReplay(_showFrame, { defaultSrabbitRate = false } = {}) {
 		start_ts <= 0
 			? reference_game.frames[0]
 			: reference_game.getFrameAtElapsed(start_ts);
+
+	if (useStackRabbit) {
+		const startPieceIdx =
+			start_ts > 0 ? Math.max(0, reference_frame.pieces.length - 1) : 0;
+		computeStackRabbitRecommendations(startPieceIdx);
+	}
 
 	refs.playhead.onclick = () => {
 		pause();
@@ -679,28 +681,30 @@ export function seekToClear(clearIndex) {
 	return true;
 }
 
-let gameIdx = 0,
-	pieceEvtIdx = -1;
-function computeStackRabbitRecommendations() {
+function computeStackRabbitRecommendations(startPieceIdx = 0) {
 	const maxPieceEvtIdx = Math.max(
 		...games.map(g => peek(g.frames).pieces.length)
 	);
+	const evalOrder = buildPieceEvalOrder(maxPieceEvtIdx, startPieceIdx);
+	let gameIdx = 0;
+	let orderPos = -1;
 
 	async function getNextRecommendation() {
 		if (gameIdx === 0) {
-			if (++pieceEvtIdx >= maxPieceEvtIdx) return;
+			if (++orderPos >= evalOrder.length) return;
 		}
 
+		const pieceIdx = evalOrder[orderPos];
 		const game = games[gameIdx];
 		gameIdx = (gameIdx + 1) % games.length;
 
 		const piece_evts = peek(game.frames).pieces;
 
-		if (pieceEvtIdx < piece_evts.length) {
+		if (pieceIdx < piece_evts.length) {
 			await askStackRabbit(
-				piece_evts[pieceEvtIdx],
+				piece_evts[pieceIdx],
 				game,
-				pieceEvtIdx > 0 ? piece_evts[pieceEvtIdx - 1] : null
+				pieceIdx > 0 ? piece_evts[pieceIdx - 1] : null
 			);
 		}
 
