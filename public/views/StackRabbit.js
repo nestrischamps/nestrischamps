@@ -111,12 +111,22 @@ export function resolveInputConfig(inputSpeed, dasCharge = -1) {
 	};
 }
 
+export function inferInputSpeedFromLevels(
+	startLevel = 0,
+	maxLevel = 0,
+	explicitSpeed = null
+) {
+	if (isValidInputSpeed(explicitSpeed)) return explicitSpeed;
+
+	const start = Number(startLevel) || 0;
+	const max = Number(maxLevel) || 0;
+	return start >= 29 || max >= 30 ? '20' : '12';
+}
+
 export function inferReplayInputSpeed(game, explicitSpeed = null) {
 	if (isValidInputSpeed(explicitSpeed)) return explicitSpeed;
 
 	const startLevel = game?.data?.start_level ?? 0;
-	if (startLevel >= 29) return '20';
-
 	const pieces = game?.pieces;
 	const maxLevel =
 		Array.isArray(pieces) && pieces.length > 0
@@ -126,7 +136,7 @@ export function inferReplayInputSpeed(game, explicitSpeed = null) {
 				)
 			: (game?.data?.level ?? 0);
 
-	return maxLevel >= 30 ? '20' : '12';
+	return inferInputSpeedFromLevels(startLevel, maxLevel, explicitSpeed);
 }
 
 export function buildMoveParams({

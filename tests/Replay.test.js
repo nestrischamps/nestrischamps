@@ -126,3 +126,36 @@ describe('Replay stream errors', () => {
 		expectReplayErrorLogged(logSpy, 43);
 	});
 });
+
+describe('Replay StackRabbit input speed metadata', () => {
+	beforeEach(() => {
+		jest.spyOn(console, 'log').mockImplementation(() => {});
+		jest.spyOn(console, 'info').mockImplementation(() => {});
+		jest.spyOn(console, 'warn').mockImplementation(() => {});
+	});
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+	});
+
+	it.each([
+		[{ start_level: 18, end_level: 35 }, '20'],
+		[{ start_level: 29, end_level: 29 }, '20'],
+		[{ start_level: 18, end_level: 29 }, '12'],
+	])('sends inferred input speed for %j', async (levels, expectedSpeed) => {
+		jest.spyOn(ScoreDAO, 'getAnonymousScore').mockResolvedValue({
+			frame_file: '/nonexistent/dir/replay.nbin',
+			...levels,
+		});
+		const connection = makeConnection();
+		const replay = new Replay(connection, 1, 99);
+
+		await waitForStreamFailure(replay);
+
+		expect(connection.sent).toContainEqual([
+			'setStackRabbitInputSpeed',
+			1,
+			expectedSpeed,
+		]);
+	});
+});

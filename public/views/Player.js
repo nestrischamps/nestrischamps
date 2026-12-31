@@ -20,6 +20,7 @@ import addStackRabbitRecommendation from '/views/addStackRabbitRecommendation.js
 import {
 	DEFAULT_EXPECTIMAX_DEPTH,
 	getSharedStackRabbit,
+	inferInputSpeedFromLevels,
 	isValidInputSpeed,
 	isValidAggressionLevel,
 	parseExpectimaxDepth,
@@ -287,6 +288,12 @@ export default class Player extends EventTarget {
 			...DEFAULT_OPTIONS,
 			...options,
 		};
+
+		this._srabbit_input_speed_locked =
+			isValidInputSpeed(QueryString.get('srabbit_input_speed')) ||
+			isValidInputSpeed(options?.srabbit_input_speed);
+		this._srabbit_replay_input_speed = null;
+		this._srabbit_auto_input_speed = null;
 
 		this.hide_profile_card_on_next_game = false;
 		this.muted = !!this.options.muted;
@@ -987,6 +994,7 @@ export default class Player extends EventTarget {
 	// to be invoked when player id changes
 	_playerReset(id) {
 		this._last_v5_ready = null;
+		this._srabbit_replay_input_speed = null;
 		this._gameReset();
 		this._resetFrameBuffer();
 		this.setPeerId();
@@ -1001,6 +1009,7 @@ export default class Player extends EventTarget {
 	// to be invoked in between Games
 	_gameReset() {
 		this.winner_frame = 0;
+		this._srabbit_auto_input_speed = null;
 
 		this.preview_ctx.clear();
 		this.field_ctx.clear();
@@ -1135,6 +1144,30 @@ export default class Player extends EventTarget {
 
 		this.dom.flag.innerHTML =
 			code && flagURI ? `<img id="country_flag" src="${flagURI}">` : '';
+	}
+
+	setStackRabbitInputSpeed(speed) {
+		if (this._srabbit_input_speed_locked) return;
+		this._srabbit_replay_input_speed = isValidInputSpeed(speed) ? speed : null;
+	}
+
+	_getStackRabbitInputSpeed(frame) {
+		if (this._srabbit_input_speed_locked) {
+			return this.options.srabbit_input_speed;
+		}
+		if (this._srabbit_replay_input_speed) {
+			return this._srabbit_replay_input_speed;
+		}
+		if (!this._srabbit_auto_input_speed) {
+			const inferred = inferInputSpeedFromLevels(
+				this.game?.data?.start_level ?? 0,
+				frame?.raw?.level ?? this.game?.data?.level ?? 0
+			);
+			if (inferred !== '12') {
+				this._srabbit_auto_input_speed = inferred;
+			}
+		}
+		return this._srabbit_auto_input_speed || this.options.srabbit_input_speed;
 	}
 
 	setId(id) {
@@ -1464,6 +1497,7 @@ export default class Player extends EventTarget {
 		if (!piece_evt) {
 			piece_evt = fake_piece_evt;
 		} else if (this.stackRabbit) {
+			const inputSpeed = this._getStackRabbitInputSpeed(frame);
 			if (this.options.srabbit && !piece_evt.recommendation) {
 				piece_evt.recommendation = 'pending';
 				const game = this.game;
@@ -1473,7 +1507,7 @@ export default class Player extends EventTarget {
 					currentPiece: piece_evt.piece,
 					nextPiece: frame.raw.preview,
 					field: piece_evt.field,
-					inputSpeed: this.options.srabbit_input_speed,
+					inputSpeed,
 					expectimaxDepth: this.options.srabbit_depth,
 					timeBudgetMs: this.options.srabbit_time_budget,
 					aggressionLevel: this.options.srabbit_aggression,
@@ -1513,7 +1547,7 @@ export default class Player extends EventTarget {
 						nextPiece,
 						field: prior_piece_evt.field,
 						secondField: piece_evt.field,
-						inputSpeed: this.options.srabbit_input_speed,
+						inputSpeed,
 						expectimaxDepth:
 							this.options.srabbit_rate_depth ?? this.options.srabbit_depth,
 						timeBudgetMs: this.options.srabbit_time_budget,

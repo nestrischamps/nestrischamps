@@ -174,6 +174,10 @@ class TetrisCompetitionAPI {
 		getPlayer(player_idx)?.setCountryCode(code);
 	}
 
+	setStackRabbitInputSpeed(player_idx, speed) {
+		getPlayer(player_idx)?.setStackRabbitInputSpeed?.(speed);
+	}
+
 	setCameraState(player_idx, camera_state) {
 		getPlayer(player_idx)?.setCameraState(camera_state);
 	}
