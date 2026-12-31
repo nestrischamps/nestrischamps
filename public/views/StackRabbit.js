@@ -263,10 +263,23 @@ export default class StackRabbit {
 }
 
 export const DEFAULT_POOL_SIZE = 4;
+export const MAX_WORKERS_PER_PLAYER = 2;
 
 export function getDefaultPoolSize() {
 	const cores = globalThis.navigator?.hardwareConcurrency;
 	return Number.isInteger(cores) && cores > 0 ? cores : DEFAULT_POOL_SIZE;
+}
+
+export function getSharedPoolMaxWorkers(
+	consumers,
+	maxCores = getDefaultPoolSize()
+) {
+	const coreCap = Math.max(
+		1,
+		Number.isInteger(maxCores) ? maxCores : DEFAULT_POOL_SIZE
+	);
+	const consumerCap = Math.max(1, consumers) * MAX_WORKERS_PER_PLAYER;
+	return Math.min(coreCap, consumerCap);
 }
 
 // Trade extra WASM memory for multi-core throughput: multi-player views and
@@ -277,12 +290,16 @@ export class StackRabbitPool {
 		workerUrl,
 		createClient = null,
 	} = {}) {
+		this.setMaxWorkers(maxWorkers);
+		this.createClient = createClient || (() => new StackRabbit({ workerUrl }));
+		this.entries = [];
+	}
+
+	setMaxWorkers(maxWorkers) {
 		this.maxWorkers = Math.max(
 			1,
 			Number.isInteger(maxWorkers) ? maxWorkers : DEFAULT_POOL_SIZE
 		);
-		this.createClient = createClient || (() => new StackRabbit({ workerUrl }));
-		this.entries = [];
 	}
 
 	get size() {
@@ -369,11 +386,22 @@ export class StackRabbitPool {
 let sharedPool = null;
 let sharedConsumers = 0;
 
-export function getSharedStackRabbit() {
-	if (!sharedPool) {
-		sharedPool = new StackRabbitPool();
-	}
+export function getSharedStackRabbit({ createClient } = {}) {
 	sharedConsumers++;
+	const maxWorkers = getSharedPoolMaxWorkers(sharedConsumers);
+	if (!sharedPool) {
+		sharedPool = new StackRabbitPool({ maxWorkers, createClient });
+	} else {
+		sharedPool.setMaxWorkers(maxWorkers);
+	}
 	sharedPool.ensureSize(sharedConsumers);
 	return sharedPool;
+}
+
+export function resetSharedStackRabbit() {
+	if (sharedPool) {
+		sharedPool.terminate();
+		sharedPool = null;
+	}
+	sharedConsumers = 0;
 }

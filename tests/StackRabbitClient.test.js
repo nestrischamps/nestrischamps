@@ -2,11 +2,14 @@ import StackRabbit, {
 	DEFAULT_EXPECTIMAX_DEPTH,
 	DEFAULT_POOL_SIZE,
 	DEFAULT_RATE_MOVE_PROFILE,
+	MAX_WORKERS_PER_PLAYER,
 	STACKRABBIT_INPUT_TIMELINES,
 	StackRabbitPool,
 	buildMoveParams,
 	encodeBoard,
 	getDefaultPoolSize,
+	getSharedPoolMaxWorkers,
+	getSharedStackRabbit,
 	inferReplayInputSpeed,
 	isValidAggressionLevel,
 	isValidExpectimaxDepth,
@@ -15,6 +18,7 @@ import StackRabbit, {
 	normalizeStackRabbitLines,
 	parseExpectimaxDepth,
 	parseTimeBudgetMs,
+	resetSharedStackRabbit,
 	resolveInputConfig,
 } from '../public/views/StackRabbit.js';
 
@@ -251,6 +255,10 @@ describe('StackRabbit RPC client', () => {
 });
 
 describe('StackRabbitPool', () => {
+	afterEach(() => {
+		resetSharedStackRabbit();
+	});
+
 	function makeFakeClients() {
 		const clients = [];
 		const createClient = () => {
@@ -359,5 +367,61 @@ describe('StackRabbitPool', () => {
 		pool.terminate();
 		expect(clients[0].terminated).toBe(true);
 		expect(pool.size).toBe(0);
+	});
+
+	it('caps shared pool max workers at min(cores, consumers * 2)', () => {
+		expect(MAX_WORKERS_PER_PLAYER).toBe(2);
+		expect(getSharedPoolMaxWorkers(1, 16)).toBe(2);
+		expect(getSharedPoolMaxWorkers(2, 16)).toBe(4);
+		expect(getSharedPoolMaxWorkers(2, 2)).toBe(2);
+		expect(getSharedPoolMaxWorkers(4, 4)).toBe(4);
+		expect(getSharedPoolMaxWorkers(1, 1)).toBe(1);
+	});
+
+	it('raises the burst cap on an existing pool via setMaxWorkers', () => {
+		const { createClient } = makeFakeClients();
+		const pool = new StackRabbitPool({ maxWorkers: 2, createClient });
+
+		pool.ensureSize(4);
+		expect(pool.size).toBe(2);
+
+		pool.setMaxWorkers(4);
+		pool.ensureSize(4);
+		expect(pool.size).toBe(4);
+	});
+
+	it('pre-warms one worker per player and caps burst growth on the shared pool', async () => {
+		const { clients, createClient } = makeFakeClients();
+		const cores = getDefaultPoolSize();
+		const p1Cap = Math.min(cores, 2);
+		const p2Cap = Math.min(cores, 4);
+
+		const pool = getSharedStackRabbit({ createClient });
+		expect(pool.size).toBe(1);
+		expect(pool.maxWorkers).toBe(p1Cap);
+
+		const firstBurst = [];
+		for (let i = 0; i < 6; i++) {
+			firstBurst.push(pool.rateMove({ idx: i }));
+		}
+		expect(pool.size).toBe(p1Cap);
+
+		const samePool = getSharedStackRabbit({ createClient });
+		expect(samePool).toBe(pool);
+		expect(pool.size).toBe(Math.min(2, p2Cap));
+		expect(pool.maxWorkers).toBe(p2Cap);
+
+		const secondBurst = [];
+		for (let i = 6; i < 12; i++) {
+			secondBurst.push(pool.rateMove({ idx: i }));
+		}
+		expect(pool.size).toBe(p2Cap);
+
+		for (const client of clients) {
+			while (client.pending.length > 0) {
+				client.pending.shift().resolve('ok');
+			}
+		}
+		await Promise.all([...firstBurst, ...secondBurst]);
 	});
 });
