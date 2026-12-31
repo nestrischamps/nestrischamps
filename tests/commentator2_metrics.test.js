@@ -291,6 +291,31 @@ describe('buildPieceAccuracySeries', () => {
 		expect(result.l20).toBeCloseTo(result.overall, 6);
 		expect(result.l50).toBeCloseTo(result.overall, 6);
 	});
+
+	test('computes exact rolling l20 and l50 over more than 50 rated pieces', () => {
+		const pieces = [];
+		// First 20 rated pieces: high loss (1.0)
+		for (let i = 0; i < 20; i++) {
+			pieces.push({ rating: { evalLoss: 1.0, penalizedLoss: 1.0, grade: 0 } });
+		}
+		// Next 30 rated pieces: medium loss (0.2)
+		for (let i = 0; i < 30; i++) {
+			pieces.push({ rating: { evalLoss: 0.2, penalizedLoss: 0.2, grade: 2 } });
+		}
+		// Final 20 rated pieces: zero loss (0.0)
+		for (let i = 0; i < 20; i++) {
+			pieces.push({ rating: { evalLoss: 0.0, penalizedLoss: 0.0, grade: 4 } });
+		}
+		// Falling piece (excluded)
+		pieces.push({ rating: { evalLoss: 2.0, penalizedLoss: 2.0, grade: 0 } });
+
+		const result = buildPieceAccuracySeries(pieces, 314);
+		expect(result.ratedCount).toBe(70);
+		// l50 = 30 * 0.2 + 20 * 0.0 = 6 / 50 = 0.12
+		expect(result.l50).toBeCloseTo(Math.exp(-0.12 / 0.18), 6);
+		// l20 = 20 * 0.0 = 0.0 -> 1.0
+		expect(result.l20).toBeCloseTo(1, 6);
+	});
 });
 
 describe('computeRollingEfficiency and computeClearStreaks', () => {
@@ -501,5 +526,42 @@ describe('evaluateMatchStoryCues', () => {
 			{ type: 'player', player: 0, text: 'ALICE' },
 			{ type: 'text', text: ' +30%' },
 		]);
+	});
+
+	test('suppresses CHASE_DOWN when opponent has not started a game', () => {
+		const cues = evaluateMatchStoryCues({
+			p1: base({
+				name: 'Alice',
+				over: true,
+				score: 700000,
+				hasGame: true,
+				runways: { LV19: 700000, LV29: 700000, LV39: 700000 },
+			}),
+			p2: base({
+				name: 'Bob',
+				over: false,
+				score: 0,
+				hasGame: false,
+				runways: { LV19: null, LV29: null, LV39: null },
+				projections: { LV19: null, LV29: null, LV39: null },
+			}),
+		});
+		expect(cues.map(c => c.id)).not.toContain('CHASE_DOWN');
+	});
+
+	test('returns null diffs when one player has null runways', () => {
+		const runway = computeRunwayComparison(
+			base({
+				score: 500000,
+				runways: { LV19: 650000, LV29: 1100000, LV39: 1300000 },
+			}),
+			base({
+				score: 0,
+				runways: { LV19: null, LV29: null, LV39: null },
+				projections: { LV19: null, LV29: null, LV39: null },
+			})
+		);
+		expect(runway.rows[0].leader).toBeNull();
+		expect(runway.rows[0].tetrisDiff).toBeNull();
 	});
 });
