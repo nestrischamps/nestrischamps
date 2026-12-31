@@ -3015,6 +3015,7 @@
 						format_score: v => readableScoreFomatter(v),
 						stereo: idx === 0 ? -1 : 1,
 						curtain: QueryString.get('curtain') === '0' ? 0 : 1,
+						srabbit: QueryString.get('srabbit') !== '0',
 					}
 				);
 
