@@ -352,7 +352,9 @@ export function buildPieceAccuracySeries(pieces, maxWindow = 314) {
 	const drawStart = Math.max(0, end - Math.max(1, maxWindow));
 
 	const grades = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0 };
-	const lossWindow = [];
+	const lossWindow = new Float64Array(50);
+	let winPos = 0;
+	let winCount = 0;
 	const points = [];
 
 	let ratedCount = 0;
@@ -389,9 +391,10 @@ export function buildPieceAccuracySeries(pieces, maxWindow = 314) {
 
 		ratedCount += 1;
 		totalLoss += penalizedLoss;
-		lossWindow.push(penalizedLoss);
-		if (lossWindow.length > 50) {
-			lossWindow.shift();
+		lossWindow[winPos] = penalizedLoss;
+		winPos = (winPos + 1) % 50;
+		if (winCount < 50) {
+			winCount += 1;
 		}
 		grades[grade] = (grades[grade] ?? 0) + 1;
 		lastRating = rating;
@@ -412,18 +415,21 @@ export function buildPieceAccuracySeries(pieces, maxWindow = 314) {
 
 	let l50 = null;
 	let l20 = null;
-	if (lossWindow.length > 0) {
+	if (winCount > 0) {
 		let sum50 = 0;
 		let sum20 = 0;
-		const start20 = Math.max(0, lossWindow.length - 20);
-		for (let i = 0; i < lossWindow.length; i++) {
-			sum50 += lossWindow[i];
+		const count20 = Math.min(20, winCount);
+		const startIdx = winCount < 50 ? 0 : winPos;
+		const start20 = winCount - count20;
+		for (let i = 0; i < winCount; i++) {
+			const val = lossWindow[(startIdx + i) % 50];
+			sum50 += val;
 			if (i >= start20) {
-				sum20 += lossWindow[i];
+				sum20 += val;
 			}
 		}
-		l50 = getAccuracyFromMeanLoss(sum50 / lossWindow.length);
-		l20 = getAccuracyFromMeanLoss(sum20 / (lossWindow.length - start20));
+		l50 = getAccuracyFromMeanLoss(sum50 / winCount);
+		l20 = getAccuracyFromMeanLoss(sum20 / count20);
 	}
 
 	return {
@@ -554,8 +560,14 @@ export function evaluateMatchStoryCues(matchState) {
 	const cues = [];
 
 	// 1. CHASE_DOWN
+	const bothStarted = p1.hasGame !== false && p2.hasGame !== false;
 	const oneOver = Boolean(p1.over) !== Boolean(p2.over);
-	if (oneOver && Number.isFinite(p1.score) && Number.isFinite(p2.score)) {
+	if (
+		bothStarted &&
+		oneOver &&
+		Number.isFinite(p1.score) &&
+		Number.isFinite(p2.score)
+	) {
 		const leaderIdx = p1.over ? 0 : 1;
 		const chaserIdx = leaderIdx === 0 ? 1 : 0;
 		const leader = leaderIdx === 0 ? p1 : p2;
