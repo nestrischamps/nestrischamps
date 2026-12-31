@@ -3,6 +3,7 @@ import QueryString from '/js/QueryString.js';
 import BinaryFrame from '/js/BinaryFrame.js';
 import { MemoryFrameProjector } from '/js/MemoryFrame.js';
 import { peek } from '/views/utils.js';
+import { formatPlaybackSpeed } from '/views/replay_nav.js';
 import StackRabbit, {
 	DEFAULT_EXPECTIMAX_DEPTH,
 	inferReplayInputSpeed,
@@ -80,7 +81,8 @@ let playing = false,
 	showFrame,
 	play_timeout,
 	srabbit_rate = false,
-	stackRabbit = null;
+	stackRabbit = null,
+	copy_reset_timeout = null;
 
 export async function getReplayGame(gameid) {
 	const game_url = `/api/games/${gameid}`;
@@ -235,7 +237,11 @@ async function startReplay(_showFrame, { defaultSrabbitRate = false } = {}) {
 
 	registerKeybinds();
 
-	if (autoplay) play();
+	if (autoplay) {
+		play();
+	} else {
+		pause();
+	}
 }
 
 function registerKeybinds() {
@@ -289,6 +295,50 @@ function registerKeybinds() {
 	});
 }
 
+function makeButton(className, text, title) {
+	const button = document.createElement('button');
+	button.type = 'button';
+	button.classList.add(className);
+	button.textContent = text;
+	if (title) button.title = title;
+	return button;
+}
+
+function makeDivider() {
+	const div = document.createElement('div');
+	div.className = 'replay-divider';
+	return div;
+}
+
+function makeStepper(
+	dom_refs,
+	{
+		prevId,
+		nextId,
+		label,
+		prevText = '‹',
+		nextText = '›',
+		prevTitle,
+		nextTitle,
+		className = '',
+	}
+) {
+	const wrap = document.createElement('div');
+	wrap.className = className ? `replay-stepper ${className}` : 'replay-stepper';
+
+	const prevBtn = makeButton(prevId, prevText, prevTitle);
+	const labelEl = document.createElement('span');
+	labelEl.className = 'stepper-label';
+	labelEl.textContent = label;
+	const nextBtn = makeButton(nextId, nextText, nextTitle);
+
+	dom_refs[prevId] = prevBtn;
+	dom_refs[nextId] = nextBtn;
+
+	wrap.append(prevBtn, labelEl, nextBtn);
+	return { wrap, labelEl };
+}
+
 function addReplayControl() {
 	const cssFile = document.createElement('link');
 	cssFile.rel = 'stylesheet';
@@ -307,28 +357,59 @@ function addReplayControl() {
 	const replay_timeline = document.createElement('div');
 	replay_timeline.className = 'timeline';
 
-	[
-		['prevclear', '<< Clear', 'Shift + ←'],
-		['prevpiece', '<< Piece', '←'],
-		['prevframe', '< Frame', 'Alt + ←'],
-		['slower', 'Slower', '<'],
-		['play', 'Play', 'Space'],
-		['pause', 'Pause', 'Space'],
-		['faster', 'Faster', '>'],
-		['nextframe', 'Frame >', 'Alt + →'],
-		['nextpiece', 'Piece >>', '→'],
-		['nextclear', 'Clear >>', 'Shift + →'],
-		['getlink', 'Get Link'],
-	].forEach(([id, text, shortcut]) => {
-		const button = document.createElement('button');
-		button.classList.add(id);
-		button.innerText = text;
-		if (shortcut) button.title = `Shortcut: ${shortcut}`;
+	// Group 1: transport and playback speed
+	const transportGroup = document.createElement('div');
+	transportGroup.className = 'replay-group';
 
-		dom_refs[id] = button;
+	dom_refs.play = makeButton('play', '▶', 'Play (Space)');
+	dom_refs.play.classList.add('replay-btn');
+	dom_refs.pause = makeButton('pause', '❚❚', 'Pause (Space)');
+	dom_refs.pause.classList.add('replay-btn');
 
-		replay_buttons.appendChild(button);
+	const speedStepper = makeStepper(dom_refs, {
+		prevId: 'slower',
+		nextId: 'faster',
+		label: formatPlaybackSpeed(time_scale),
+		prevText: '−',
+		nextText: '+',
+		prevTitle: 'Slower (<)',
+		nextTitle: 'Faster (>)',
+		className: 'speed-stepper',
 	});
+	dom_refs.speed_label = speedStepper.labelEl;
+	transportGroup.append(dom_refs.play, dom_refs.pause, speedStepper.wrap);
+
+	// Group 2: paired seek steppers
+	const seekGroup = document.createElement('div');
+	seekGroup.className = 'replay-group';
+
+	seekGroup.append(
+		makeStepper(dom_refs, {
+			prevId: 'prevframe',
+			nextId: 'nextframe',
+			label: 'Frame',
+			prevTitle: 'Previous Frame (Alt + ←)',
+			nextTitle: 'Next Frame (Alt + →)',
+		}).wrap,
+		makeStepper(dom_refs, {
+			prevId: 'prevpiece',
+			nextId: 'nextpiece',
+			label: 'Piece',
+			prevTitle: 'Previous Piece (←)',
+			nextTitle: 'Next Piece (→)',
+		}).wrap,
+		makeStepper(dom_refs, {
+			prevId: 'prevclear',
+			nextId: 'nextclear',
+			label: 'Clear',
+			prevTitle: 'Previous Clear (Shift + ←)',
+			nextTitle: 'Next Clear (Shift + →)',
+		}).wrap
+	);
+
+	// Group 3: tools
+	const toolsGroup = document.createElement('div');
+	toolsGroup.className = 'replay-group';
 
 	if (useStackRabbit) {
 		const select = document.createElement('select');
@@ -363,8 +444,24 @@ function addReplayControl() {
 
 		select.value = srabbit_input_speed_param ?? '';
 		dom_refs.srabbit_speed = select;
-		replay_buttons.appendChild(select);
+		toolsGroup.appendChild(select);
 	}
+
+	dom_refs.getlink = makeButton(
+		'getlink',
+		'Link',
+		'Copy link at current timestamp'
+	);
+	dom_refs.getlink.classList.add('replay-btn');
+	toolsGroup.appendChild(dom_refs.getlink);
+
+	replay_buttons.append(
+		transportGroup,
+		makeDivider(),
+		seekGroup,
+		makeDivider(),
+		toolsGroup
+	);
 
 	const playhead = document.createElement('input');
 	playhead.type = 'range';
@@ -522,6 +619,13 @@ async function askStackRabbit(piece_evt, game, prior_piece_evt = null) {
 		console.log(
 			`Computed StackRabbit recommendation in ${Date.now() - then}ms.`
 		);
+		if (
+			!playing &&
+			reference_frame &&
+			piece_evt === peek(reference_frame.pieces)
+		) {
+			showFrame(reference_frame);
+		}
 	} catch (err) {
 		console.warn(`Unable to fetch StackRabbit recomendation: ${err.message}`);
 	}
@@ -556,6 +660,13 @@ async function askStackRabbit(piece_evt, game, prior_piece_evt = null) {
 			if (!event) {
 				delete prior_piece_evt.rating_params;
 				prior_piece_evt.rating_skipped = true;
+			} else if (
+				!playing &&
+				reference_frame &&
+				game === reference_game &&
+				prior_piece_evt.index < reference_frame.pieces.length
+			) {
+				showFrame(reference_frame);
 			}
 		} catch (err) {
 			console.warn(`Unable to rate StackRabbit move: ${err.message}`);
@@ -577,11 +688,20 @@ function getLink() {
 
 	// fire and forget!
 	navigator.clipboard.writeText(href);
+
+	if (refs?.getlink) {
+		clearTimeout(copy_reset_timeout);
+		refs.getlink.textContent = 'Copied';
+		copy_reset_timeout = setTimeout(() => {
+			refs.getlink.textContent = 'Link';
+		}, 1200);
+	}
 }
 
 function faster() {
 	// some complication here :(
 	// changing the time scale needs to change the reference start_time too.
+	const wasPlaying = playing;
 
 	if (time_scale >= 1) {
 		time_scale += 1;
@@ -589,13 +709,20 @@ function faster() {
 		time_scale = Math.min(1, time_scale * 2);
 	}
 
-	pause();
-	play();
+	if (refs?.speed_label) {
+		refs.speed_label.textContent = formatPlaybackSpeed(time_scale);
+	}
+
+	if (wasPlaying) {
+		pause();
+		play();
+	}
 }
 
 function slower() {
 	// some complication here :(
 	// changing the time scale needs to change the reference start_time too.
+	const wasPlaying = playing;
 
 	if (time_scale > 1) {
 		time_scale -= 1;
@@ -603,8 +730,14 @@ function slower() {
 		time_scale /= 2;
 	}
 
-	pause();
-	play();
+	if (refs?.speed_label) {
+		refs.speed_label.textContent = formatPlaybackSpeed(time_scale);
+	}
+
+	if (wasPlaying) {
+		pause();
+		play();
+	}
 }
 
 function getElapsedFromReference(frame) {
