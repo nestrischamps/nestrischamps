@@ -599,16 +599,16 @@
 			}
 
 			.c1-id-row {
-				height: 46px;
+				height: 44px;
 				display: grid;
-				grid-template-columns: 1fr 1px 1fr;
-				column-gap: 10px;
+				grid-template-columns: 1fr 1fr;
+				column-gap: 14px;
 				align-items: center;
 			}
 
 			.c1-heart-sep {
 				width: 1px;
-				height: 16px;
+				height: 14px;
 				background: #2b3447;
 			}
 
@@ -650,9 +650,9 @@
 			}
 
 			.player-name {
-				font-size: 15px;
+				font-size: 16px;
 				font-weight: 700;
-				line-height: 18px;
+				line-height: 19px;
 				text-transform: uppercase;
 				color: var(--text);
 				white-space: nowrap;
@@ -676,23 +676,23 @@
 
 			.hearts {
 				display: flex;
-				flex-wrap: wrap;
+				flex-wrap: nowrap;
 				align-items: center;
 				justify-content: flex-end;
-				gap: 2px;
-				max-width: 46px;
-				flex-shrink: 0;
+				gap: 3px;
 				font-size: 0;
+				min-width: 0;
 			}
 
-			.id-side.p2 .hearts {
+			.hearts.p2 {
 				justify-content: flex-start;
 			}
 
 			.hearts span {
-				width: 13px;
-				height: 12px;
+				width: 15px;
+				height: 14px;
 				display: block;
+				flex-shrink: 0;
 				background: url('/views/heart_grey.png') center / contain no-repeat;
 				image-rendering: pixelated;
 			}
@@ -771,31 +771,29 @@
 				color: var(--muted);
 			}
 
-			.c1-sub-row {
-				height: 24px;
-				display: flex;
+			.c1-bottom-row {
+				height: 28px;
+				display: grid;
+				grid-template-columns: 52px 1fr 1px 1fr 52px;
+				column-gap: 8px;
 				align-items: center;
-				justify-content: space-between;
-				font-size: 10px;
-				line-height: 14px;
-				color: var(--muted);
 				padding: 0 2px;
 				border-top: 1px solid var(--divider);
 			}
 
-			.c1-sub-side {
+			.c1-out-slot {
 				display: flex;
 				align-items: center;
-				gap: 6px;
-				white-space: nowrap;
+				justify-content: flex-start;
 			}
 
-			.c1-sub-side.p2 {
-				flex-direction: row-reverse;
+			.c1-out-slot.p2 {
+				justify-content: flex-end;
 			}
 
 			.out-badge {
 				display: inline-block;
+				visibility: hidden;
 				padding: 0 5px;
 				border-radius: 2px;
 				background: rgba(239, 68, 68, 0.22);
@@ -805,6 +803,10 @@
 				font-size: 8px;
 				line-height: 13px;
 				font-weight: 700;
+			}
+
+			.out-badge.visible {
+				visibility: visible;
 			}
 
 			/* Panel C2: Match Highlights (116px fixed) */
@@ -1592,7 +1594,7 @@
 				display: grid;
 				grid-template-columns: repeat(7, 1fr);
 				column-gap: 6px;
-				padding: 0 8px 4px;
+				padding: 0 8px 4px 42px;
 				background: var(--surface-alt);
 				border: 1px solid var(--divider);
 				border-top: 0;
@@ -2036,16 +2038,13 @@
 									<div class="player-name" id="p1_name">PLAYER 1</div>
 									<div class="player-seed" id="p1_seed"></div>
 								</div>
-								<div class="hearts" id="p1_hearts"></div>
 							</div>
-							<div class="c1-heart-sep"></div>
 							<div class="id-side p2" id="p2_id_card">
 								<div class="flag" id="p2_flag"></div>
 								<div class="name-wrap">
 									<div class="player-name" id="p2_name">PLAYER 2</div>
 									<div class="player-seed" id="p2_seed"></div>
 								</div>
-								<div class="hearts" id="p2_hearts"></div>
 							</div>
 						</div>
 
@@ -2061,9 +2060,16 @@
 							<div class="hero-score p2" id="c_p2_score">0</div>
 						</div>
 
-						<div class="c1-sub-row">
-							<div class="c1-sub-side p1" id="c_p1_state">L18 · 000</div>
-							<div class="c1-sub-side p2" id="c_p2_state">L18 · 000</div>
+						<div class="c1-bottom-row">
+							<div class="c1-out-slot p1">
+								<span class="out-badge" id="c_p1_out">OUT</span>
+							</div>
+							<div class="hearts p1" id="p1_hearts"></div>
+							<div class="c1-heart-sep"></div>
+							<div class="hearts p2" id="p2_hearts"></div>
+							<div class="c1-out-slot p2">
+								<span class="out-badge" id="c_p2_out">OUT</span>
+							</div>
 						</div>
 					</div>
 				</section>
@@ -2702,8 +2708,8 @@
 			const uiRefs = {
 				p1Score: document.getElementById('c_p1_score'),
 				p2Score: document.getElementById('c_p2_score'),
-				p1State: document.getElementById('c_p1_state'),
-				p2State: document.getElementById('c_p2_state'),
+				p1Out: document.getElementById('c_p1_out'),
+				p2Out: document.getElementById('c_p2_out'),
 				scoreDiff: document.getElementById('c_score_diff'),
 				tetrisDiff: document.getElementById('c_tetris_diff'),
 				lineDiff: document.getElementById('c_line_diff'),
@@ -3311,24 +3317,8 @@
 				uiRefs.p1Score.textContent = fmtScore(s0.score);
 				uiRefs.p2Score.textContent = fmtScore(s1.score);
 
-				const setSubLine = (el, snap, isP1) => {
-					const nameSpan = document.createElement('span');
-					nameSpan.className = isP1 ? 'p1-txt' : 'p2-txt';
-					nameSpan.style.fontWeight = '700';
-					nameSpan.textContent = snap.name.toUpperCase();
-					const statsSpan = document.createElement('span');
-					statsSpan.textContent = `L${snap.level} · ${String(snap.lines).padStart(3, '0')}`;
-					if (snap.over) {
-						const badge = document.createElement('span');
-						badge.className = 'out-badge';
-						badge.textContent = 'OUT';
-						el.replaceChildren(nameSpan, badge, statsSpan);
-					} else {
-						el.replaceChildren(nameSpan, statsSpan);
-					}
-				};
-				setSubLine(uiRefs.p1State, s0, true);
-				setSubLine(uiRefs.p2State, s1, false);
+				uiRefs.p1Out.classList.toggle('visible', Boolean(s0.over));
+				uiRefs.p2Out.classList.toggle('visible', Boolean(s1.over));
 
 				const scoreDiff = s0.score - s1.score;
 				const lineDiff = s0.lines - s1.lines;
