@@ -1,4 +1,5 @@
 export const MISTAKE_MAX_GRADE = 1;
+export const MIN_PLAYBACK_SPEED = 0.25;
 
 export function formatPlaybackSpeed(scale) {
 	return `${Number(scale.toFixed(2))}x`;

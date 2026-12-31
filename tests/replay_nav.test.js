@@ -1,4 +1,5 @@
 import {
+	MIN_PLAYBACK_SPEED,
 	findAdjacentMistakePieceIndex,
 	findClearFrame,
 	formatPlaybackSpeed,
@@ -14,7 +15,8 @@ function makePiece(frameIdx, grade) {
 
 describe('replay navigation helpers', () => {
 	it('formats playback speed labels cleanly', () => {
-		expect(formatPlaybackSpeed(0.25)).toBe('0.25x');
+		expect(MIN_PLAYBACK_SPEED).toBe(0.25);
+		expect(formatPlaybackSpeed(MIN_PLAYBACK_SPEED)).toBe('0.25x');
 		expect(formatPlaybackSpeed(0.5)).toBe('0.5x');
 		expect(formatPlaybackSpeed(1)).toBe('1x');
 		expect(formatPlaybackSpeed(2)).toBe('2x');
