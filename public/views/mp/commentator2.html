@@ -305,6 +305,12 @@
 				flex-shrink: 0;
 			}
 
+			.l1-head-left {
+				display: inline-flex;
+				align-items: center;
+				gap: 8px;
+			}
+
 			.runways-body {
 				flex: 1;
 				padding: 4px 7px;
@@ -345,8 +351,8 @@
 				height: 34px;
 				padding: 0;
 				display: grid;
-				grid-template-columns: 114px 142px 116px 142px 114px;
-				column-gap: 8px;
+				grid-template-columns: 34px 112px 136px 100px 136px 112px;
+				column-gap: 6px;
 				align-items: center;
 				border-radius: 2px;
 				border: 1px solid transparent;
@@ -369,15 +375,15 @@
 				font-size: 9px;
 				color: var(--muted);
 				white-space: nowrap;
-				padding: 0 6px;
+				padding: 0 4px;
 			}
 
 			.rw-proj.p1 {
-				justify-content: flex-start;
+				justify-content: flex-end;
 			}
 
 			.rw-proj.p2 {
-				justify-content: flex-end;
+				justify-content: flex-start;
 			}
 
 			.rw-proj strong {
@@ -433,46 +439,46 @@
 				color: var(--p2);
 			}
 
-			.rw-center {
+			.rw-thresh-col {
+				height: 100%;
 				display: flex;
-				flex-direction: column;
 				align-items: center;
 				justify-content: center;
-				gap: 2px;
-				white-space: nowrap;
-			}
-
-			.rw-center-top {
-				display: inline-flex;
-				align-items: center;
-				justify-content: center;
-				gap: 3px;
-				height: 10px;
-				line-height: 10px;
-			}
-
-			.rw-thresh {
+				border-right: 1px solid var(--divider);
 				font-family: var(--font-mono);
-				font-size: 9.5px;
+				font-size: 10px;
 				font-weight: 700;
 				color: var(--muted);
 			}
 
-			.rw-row.active .rw-thresh {
+			.rw-row.active .rw-thresh-col {
 				color: var(--text);
+			}
+
+			.rw-center {
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				white-space: nowrap;
 			}
 
 			.rw-pace-tag {
 				display: none;
 				font-family: var(--font-label);
-				font-size: 7px;
-				line-height: 10px;
-				color: var(--slate-text);
-				letter-spacing: 0.02em;
+				font-size: 7.5px;
+				line-height: 12px;
+				height: 14px;
+				padding: 0 5px;
+				border-radius: 2px;
+				border: 1px solid var(--border);
+				background: var(--surface-alt);
+				color: #cbd5e1;
+				letter-spacing: 0.03em;
+				align-items: center;
 			}
 
 			.rw-pace-tag.visible {
-				display: inline;
+				display: inline-flex;
 			}
 
 			.rw-pill {
@@ -1749,7 +1755,10 @@
 				<!-- Panel L1 (144px): L19 / L29 / L39 Runway Matrix -->
 				<div class="panel" id="panel_l1">
 					<div class="l1-head">
-						<span class="micro-label">RUNWAY MATRIX</span>
+						<div class="l1-head-left">
+							<span class="micro-label">RUNWAY MATRIX</span>
+							<span class="rw-pace-tag" id="rw_pace_badge">PACE LEAD</span>
+						</div>
 						<div class="head-stats">
 							<span class="p1-txt">P1</span>
 							<span>PROJ / RWY</span>
@@ -1761,6 +1770,7 @@
 						<div class="runways-hidden-note">RUNWAYS HIDDEN</div>
 						<div class="runways-rows">
 							<div class="rw-row" id="rw_row_19">
+								<div class="rw-thresh-col">L19</div>
 								<div class="rw-proj p1" id="rw_19_p1_proj">
 									<span>PROJ</span><strong>0</strong>
 								</div>
@@ -1768,10 +1778,6 @@
 									<span class="rw-kind">RWY</span><strong>0</strong>
 								</div>
 								<div class="rw-center">
-									<div class="rw-center-top">
-										<span class="rw-thresh">L19</span
-										><span class="rw-pace-tag" id="rw_19_split">· PACE</span>
-									</div>
 									<span class="rw-pill" id="rw_19_pill">TIE</span>
 								</div>
 								<div class="rw-val p2" id="rw_19_p2_val">
@@ -1783,6 +1789,7 @@
 							</div>
 
 							<div class="rw-row" id="rw_row_29">
+								<div class="rw-thresh-col">L29</div>
 								<div class="rw-proj p1" id="rw_29_p1_proj">
 									<span>PROJ</span><strong>0</strong>
 								</div>
@@ -1790,10 +1797,6 @@
 									<span class="rw-kind">RWY</span><strong>0</strong>
 								</div>
 								<div class="rw-center">
-									<div class="rw-center-top">
-										<span class="rw-thresh">L29</span
-										><span class="rw-pace-tag" id="rw_29_split">· PACE</span>
-									</div>
 									<span class="rw-pill" id="rw_29_pill">TIE</span>
 								</div>
 								<div class="rw-val p2" id="rw_29_p2_val">
@@ -1805,6 +1808,7 @@
 							</div>
 
 							<div class="rw-row" id="rw_row_39">
+								<div class="rw-thresh-col">L39</div>
 								<div class="rw-proj p1" id="rw_39_p1_proj">
 									<span>PROJ</span><strong>0</strong>
 								</div>
@@ -1812,10 +1816,6 @@
 									<span class="rw-kind">RWY</span><strong>0</strong>
 								</div>
 								<div class="rw-center">
-									<div class="rw-center-top">
-										<span class="rw-thresh">L39</span
-										><span class="rw-pace-tag" id="rw_39_split">· PACE</span>
-									</div>
 									<span class="rw-pill" id="rw_39_pill">TIE</span>
 								</div>
 								<div class="rw-val p2" id="rw_39_p2_val">
@@ -2709,13 +2709,13 @@
 					document.getElementById('story_slot_1'),
 					document.getElementById('story_slot_2'),
 				],
+				rwPaceBadge: document.getElementById('rw_pace_badge'),
 				rwRows: RUNWAY_THRESHOLDS.reduce((acc, t) => {
 					acc[t] = {
 						row: document.getElementById(`rw_row_${t}`),
 						p1Proj: document.getElementById(`rw_${t}_p1_proj`),
 						p1Val: document.getElementById(`rw_${t}_p1_val`),
 						pill: document.getElementById(`rw_${t}_pill`),
-						split: document.getElementById(`rw_${t}_split`),
 						p2Val: document.getElementById(`rw_${t}_p2_val`),
 						p2Proj: document.getElementById(`rw_${t}_p2_proj`),
 					};
@@ -3373,6 +3373,16 @@
 				});
 				renderStoryCues(cues);
 
+				const showPaceBadge = Boolean(
+					runway.isRunwaySplit &&
+					runway.activeThreshold !== null &&
+					!runwaysHidden
+				);
+				if (showPaceBadge) {
+					uiRefs.rwPaceBadge.textContent = `PACE LEAD · L${runway.activeThreshold}`;
+				}
+				uiRefs.rwPaceBadge.classList.toggle('visible', showPaceBadge);
+
 				runway.rows.forEach(row => {
 					const refs = uiRefs.rwRows[row.threshold];
 					refs.row.classList.toggle('hidden', !row.visible);
@@ -3440,11 +3450,6 @@
 							row.leader === 0 ? `◀ +${absT}T` : `+${absT}T ▶`;
 						refs.pill.className = `rw-pill ${row.leader === 0 ? 'p1-lead' : 'p2-lead'}`;
 					}
-
-					refs.split.classList.toggle(
-						'visible',
-						row.isActive && runway.isRunwaySplit
-					);
 				});
 			}
 
