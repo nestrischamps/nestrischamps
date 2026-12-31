@@ -3110,7 +3110,16 @@
 						state.maxHeight = bh;
 					}
 					state.dirtyPieces = true;
-					scheduleRender(DIRTY_PIECES | DIRTY_HIGHLIGHTS);
+					const shouldRefreshAcc =
+						!streamBg.classList.contains('no-srabbit') &&
+						(frame?.pieces?.length > MAX_PIECE_WINDOW + 1 ||
+							state.accSeries.points.length === 0);
+					if (shouldRefreshAcc) {
+						state.dirtyAcc = true;
+						scheduleRender(DIRTY_PIECES | DIRTY_ACCURACY | DIRTY_HIGHLIGHTS);
+					} else {
+						scheduleRender(DIRTY_PIECES | DIRTY_HIGHLIGHTS);
+					}
 				};
 
 				player.onLevel = () =>
