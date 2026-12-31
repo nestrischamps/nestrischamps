@@ -344,7 +344,7 @@
 			.core-bottom .lbl {
 				font-family: var(--font-label);
 				font-size: 8px;
-				color: var(--muted);
+				color: #8a95ab;
 				margin-right: 3px;
 			}
 
@@ -777,18 +777,32 @@
 			.clear-chips {
 				display: grid;
 				grid-template-columns: 1fr 1fr;
-				gap: 2px 6px;
-				font-size: 9px;
+				gap: 3px 10px;
+				width: 100%;
+				font-size: 10px;
 				line-height: 12px;
 				color: var(--muted);
 			}
 
-			.clear-chips span {
+			.clear-chips .chip {
+				display: grid;
+				grid-template-columns: 6px 1fr;
+				column-gap: 4px;
+				align-items: center;
 				white-space: nowrap;
+			}
+
+			.clear-chips .sw {
+				width: 6px;
+				height: 6px;
+				border-radius: 1px;
+				display: block;
 			}
 
 			.clear-chips strong {
 				color: var(--text);
+				font-weight: 700;
+				text-align: right;
 			}
 
 			.plot-wrap {
@@ -882,12 +896,19 @@
 				border-bottom: 2px solid var(--p2);
 			}
 
-			.score-inline-diff {
-				font-size: 12px;
+			.out-badge {
+				display: inline-block;
+				padding: 0 5px;
+				border-radius: 2px;
+				background: rgba(239, 68, 68, 0.22);
+				border: 1px solid rgba(239, 68, 68, 0.75);
+				color: #fca5a5;
+				font-family: var(--font-label);
+				font-size: 8px;
+				line-height: 13px;
 				font-weight: 700;
-				line-height: 14px;
-				white-space: nowrap;
-				color: var(--muted);
+				margin-right: 4px;
+				vertical-align: middle;
 			}
 
 			.score-tag-line {
@@ -956,7 +977,7 @@
 
 			.story-badge {
 				height: 20px;
-				max-width: 390px;
+				max-width: 560px;
 				padding: 0 8px;
 				border-radius: 2px;
 				border: 1px solid var(--border);
@@ -1131,7 +1152,7 @@
 			.rw-val .rw-kind {
 				font-family: var(--font-label);
 				font-size: 7px;
-				color: var(--dim);
+				color: #7c879c;
 				font-weight: 400;
 			}
 
@@ -1152,8 +1173,10 @@
 			}
 
 			.rw-thresh {
-				font-family: var(--font-label);
-				font-size: 10px;
+				font-family: var(--font-mono);
+				font-size: 11px;
+				font-weight: 700;
+				letter-spacing: 0.02em;
 				color: var(--muted);
 			}
 
@@ -1240,6 +1263,14 @@
 			}
 
 			.panel-head-stats .p2 {
+				color: var(--p2);
+			}
+
+			.panel-head-stats .hs-p1 {
+				color: var(--p1);
+			}
+
+			.panel-head-stats .hs-p2 {
 				color: var(--p2);
 			}
 
@@ -1517,7 +1548,7 @@
 							<span>DEV <strong id="p1_dev">--</strong></span>
 							<span>L28 <strong id="p1_dev28">--</strong></span>
 							<span
-								>I-DELTA <strong class="idelta" id="p1_idelta">0</strong></span
+								>I vs EXP <strong class="idelta" id="p1_idelta">0</strong></span
 							>
 						</div>
 						<div class="pieces-grid" id="p1_pieces_grid"></div>
@@ -1534,7 +1565,6 @@
 							<div class="score-block p1">
 								<div class="score-val-line">
 									<div class="score-val" id="c_p1_score">0</div>
-									<div class="score-inline-diff" id="c_p1_diff">0</div>
 								</div>
 								<div class="score-tag-line">
 									<span id="c_p1_label">PLAYER 1</span>
@@ -1546,14 +1576,13 @@
 								<div class="delta-score" id="c_score_diff">TIE</div>
 								<div class="delta-sub-row">
 									<span class="delta-tetris" id="c_tetris_diff">0.00T</span>
-									<span class="delta-lines" id="c_line_diff">0L</span>
+									<span class="delta-lines" id="c_line_diff">EVEN</span>
 								</div>
 							</div>
 
 							<div class="score-block p2">
 								<div class="score-val-line">
 									<div class="score-val" id="c_p2_score">0</div>
-									<div class="score-inline-diff" id="c_p2_diff">0</div>
 								</div>
 								<div class="score-tag-line">
 									<span id="c_p2_label">PLAYER 2</span>
@@ -1647,7 +1676,7 @@
 				<!-- Panel 2: Score & Runway Pace Trajectory (272px / 358px) -->
 				<section class="panel" id="panel_pace">
 					<div class="panel-head">
-						<span class="micro-label">SCORE &amp; RUNWAY PACE (BY LINES)</span>
+						<span class="micro-label">SCORE / RUNWAY PACE (BY LINES)</span>
 						<div class="panel-head-stats">
 							<span class="legend-chip"
 								><span class="legend-line" style="background: var(--p1)"></span
@@ -1728,10 +1757,22 @@
 								<div class="rail-kpi" id="trt_p1_val">--</div>
 							</div>
 							<div class="clear-chips">
-								<span>4 <strong id="trt_p1_c4">0</strong></span>
-								<span>3 <strong id="trt_p1_c3">0</strong></span>
-								<span>2 <strong id="trt_p1_c2">0</strong></span>
-								<span>1 <strong id="trt_p1_c1">0</strong></span>
+								<span class="chip"
+									><i class="sw" style="background: #ffffff"></i
+									><strong id="trt_p1_c4">0</strong></span
+								>
+								<span class="chip"
+									><i class="sw" style="background: #ff00b9"></i
+									><strong id="trt_p1_c3">0</strong></span
+								>
+								<span class="chip"
+									><i class="sw" style="background: #ff9f00"></i
+									><strong id="trt_p1_c2">0</strong></span
+								>
+								<span class="chip"
+									><i class="sw" style="background: #1678ff"></i
+									><strong id="trt_p1_c1">0</strong></span
+								>
 							</div>
 						</div>
 						<div class="plot-wrap">
@@ -1748,10 +1789,22 @@
 								<div class="rail-kpi" id="trt_p2_val">--</div>
 							</div>
 							<div class="clear-chips">
-								<span>4 <strong id="trt_p2_c4">0</strong></span>
-								<span>3 <strong id="trt_p2_c3">0</strong></span>
-								<span>2 <strong id="trt_p2_c2">0</strong></span>
-								<span>1 <strong id="trt_p2_c1">0</strong></span>
+								<span class="chip"
+									><i class="sw" style="background: #ffffff"></i
+									><strong id="trt_p2_c4">0</strong></span
+								>
+								<span class="chip"
+									><i class="sw" style="background: #ff00b9"></i
+									><strong id="trt_p2_c3">0</strong></span
+								>
+								<span class="chip"
+									><i class="sw" style="background: #ff9f00"></i
+									><strong id="trt_p2_c2">0</strong></span
+								>
+								<span class="chip"
+									><i class="sw" style="background: #1678ff"></i
+									><strong id="trt_p2_c1">0</strong></span
+								>
 							</div>
 						</div>
 					</div>
@@ -1875,7 +1928,7 @@
 
 					<div id="track_height">
 						<div class="panel-head">
-							<span class="micro-label">BOARD HEIGHT &amp; DROUGHTS</span>
+							<span class="micro-label">BOARD HEIGHT · DROUGHTS</span>
 							<div class="panel-head-stats" id="height_summary">
 								<span>I-PIECES <strong id="hs_ipieces">0 vs 0</strong></span>
 								<span>I-CONV <strong id="hs_iconv">-- vs --</strong></span>
@@ -2060,7 +2113,7 @@
 							<span>DEV <strong id="p2_dev">--</strong></span>
 							<span>L28 <strong id="p2_dev28">--</strong></span>
 							<span
-								>I-DELTA <strong class="idelta" id="p2_idelta">0</strong></span
+								>I vs EXP <strong class="idelta" id="p2_idelta">0</strong></span
 							>
 						</div>
 						<div class="pieces-grid" id="p2_pieces_grid"></div>
@@ -2077,6 +2130,7 @@
 			import {
 				DOM_DEV_NULL,
 				DROUGHT_PANIC_THRESHOLD,
+				LINES,
 				PIECES,
 				getEfficiencyRatio,
 			} from '/views/constants.js';
@@ -2094,6 +2148,7 @@
 				computeClearStreaks,
 				computeRollingEfficiency,
 				computeRunwayComparison,
+				computeTetrisDiffForScores,
 				evaluateMatchStoryCues,
 				recordClearByLinesSample,
 				recordScoreByLinesSample,
@@ -2107,9 +2162,10 @@
 			const DROUGHT_COLOR = '#f97316';
 			const PANIC_COLOR = '#ef4444';
 			const GRID_COLOR = 'rgba(124, 135, 156, 0.16)';
-			const AXIS_TEXT_COLOR = '#4c566a';
+			const AXIS_TEXT_COLOR = '#6b768c';
 			const MAX_PIECE_WINDOW = 314;
 			const PIECE_PITCH = 3;
+			const SIMUL_TETRIS_WINDOW_MS = 150;
 			const SIMUL_TETRIS_TTL_MS = 4000;
 			const GRADE_LABELS = {
 				4: 'BEST',
@@ -2119,11 +2175,11 @@
 				0: 'BLND',
 			};
 			const CLEAR_DOT_COLORS = {
-				4: '#ffffff',
-				3: '#ff00b9',
-				2: '#ff9f00',
-				1: '#1678ff',
-				0: '#4c566a',
+				4: LINES[4].color,
+				3: LINES[3].color,
+				2: LINES[2].color,
+				1: LINES[1].color,
+				0: '#4b5568',
 			};
 
 			const streamBg = document.getElementById('stream_bg');
@@ -2142,17 +2198,10 @@
 				return readableScoreFomatter(Math.round(val));
 			}
 
-			function fmtSignedScore(val) {
-				if (!Number.isFinite(val)) return '--';
-				const rounded = Math.round(val);
-				if (rounded === 0) return '0';
-				return `${rounded > 0 ? '+' : '-'}${readableScoreFomatter(Math.abs(rounded))}`;
-			}
-
-			function fmtCompactScore(val) {
+			function fmtCompactScore(val, decimalsM = 3) {
 				if (!Number.isFinite(val)) return '--';
 				const abs = Math.abs(val);
-				if (abs >= 1000000) return `${(val / 1000000).toFixed(2)}M`;
+				if (abs >= 1000000) return `${(val / 1000000).toFixed(decimalsM)}M`;
 				if (abs >= 1000) return `${Math.round(val / 1000)}k`;
 				return `${Math.round(val)}`;
 			}
@@ -2170,10 +2219,9 @@
 				return abs.toFixed(2);
 			}
 
-			function fmtSignedTetris(val) {
-				if (!Number.isFinite(val)) return '0.00T';
-				if (Math.abs(val) < 0.005) return '0.00T';
-				return `${val > 0 ? '+' : '-'}${fmtTetris(val)}T`;
+			function getBoardHeight(board) {
+				if (!board || !Number.isFinite(board.top_idx)) return 0;
+				return Math.max(0, Math.min(20, 20 - board.top_idx));
 			}
 
 			function createFlankRefs(prefix) {
@@ -2244,11 +2292,9 @@
 
 			const centerRefs = {
 				p1Score: document.getElementById('c_p1_score'),
-				p1Diff: document.getElementById('c_p1_diff'),
 				p1Label: document.getElementById('c_p1_label'),
 				p1State: document.getElementById('c_p1_state'),
 				p2Score: document.getElementById('c_p2_score'),
-				p2Diff: document.getElementById('c_p2_diff'),
 				p2Label: document.getElementById('c_p2_label'),
 				p2State: document.getElementById('c_p2_state'),
 				scoreDiff: document.getElementById('c_score_diff'),
@@ -2362,6 +2408,7 @@
 
 			let runwaysHidden = false;
 			let simulTimer = null;
+			let simulTetrisUntil = 0;
 			let renderQueued = false;
 
 			const players = [0, 1].map(idx => {
@@ -2473,7 +2520,10 @@
 							const now = Date.now();
 							state.lastTetrisAt = now;
 							const other = playerStates[1 - idx];
-							if (now - other.lastTetrisAt <= SIMUL_TETRIS_TTL_MS) {
+							if (
+								other.lastTetrisAt &&
+								now - other.lastTetrisAt <= SIMUL_TETRIS_WINDOW_MS
+							) {
 								triggerSimulTetris();
 							}
 						}
@@ -2483,10 +2533,9 @@
 
 				player.onPiece = frame => {
 					const lastPiece = peek(frame?.pieces || []);
-					if (lastPiece?.board && Number.isFinite(lastPiece.board.height)) {
-						if (lastPiece.board.height > state.maxHeight) {
-							state.maxHeight = lastPiece.board.height;
-						}
+					const bh = getBoardHeight(lastPiece?.board);
+					if (bh > state.maxHeight) {
+						state.maxHeight = bh;
 					}
 					scheduleRender();
 				};
@@ -2542,10 +2591,14 @@
 			});
 
 			function triggerSimulTetris() {
+				playerStates[0].lastTetrisAt = 0;
+				playerStates[1].lastTetrisAt = 0;
+				simulTetrisUntil = Date.now() + SIMUL_TETRIS_TTL_MS;
 				flankRefs[0].simul.classList.add('active');
 				flankRefs[1].simul.classList.add('active');
 				clearTimeout(simulTimer);
 				simulTimer = setTimeout(() => {
+					simulTetrisUntil = 0;
 					flankRefs[0].simul.classList.remove('active');
 					flankRefs[1].simul.classList.remove('active');
 					scheduleRender();
@@ -2553,13 +2606,7 @@
 			}
 
 			function isSimulTetrisActive() {
-				const t0 = playerStates[0].lastTetrisAt;
-				const t1 = playerStates[1].lastTetrisAt;
-				if (!t0 || !t1) return false;
-				const now = Date.now();
-				return (
-					now - t0 <= SIMUL_TETRIS_TTL_MS && now - t1 <= SIMUL_TETRIS_TTL_MS
-				);
+				return Date.now() < simulTetrisUntil;
 			}
 
 			function buildPlayerSnapshot(idx) {
@@ -2626,6 +2673,7 @@
 					currentBurn: streaks.currentBurn,
 					maxBurn: streaks.maxBurn,
 					accuracy: accSeries.overall,
+					l20Accuracy: accSeries.l20,
 					ratedCount: accSeries.ratedCount,
 					iConv,
 					iConvRate: iConv.rate,
@@ -2681,9 +2729,11 @@
 				const total = iConv.i_pieces || 0;
 				if (total > 0) {
 					const segments = [
-						{ val: iConv.tetrises, color: '#34d399' },
-						{ val: iConv.burns, color: '#facc15' },
-						{ val: iConv.stacked, color: '#4c566a' },
+						{ val: iConv.tetrises, color: LINES[4].color },
+						{ val: iConv.triples, color: LINES[3].color },
+						{ val: iConv.doubles, color: LINES[2].color },
+						{ val: iConv.singles, color: LINES[1].color },
+						{ val: iConv.stacked, color: '#4b5568' },
 					];
 					let x = 0;
 					segments.forEach(seg => {
@@ -2696,7 +2746,7 @@
 				}
 
 				const tickX = Math.round(w * 0.7) + 0.5;
-				ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+				ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
 				ctx.lineWidth = 1;
 				ctx.beginPath();
 				ctx.moveTo(tickX, 0);
@@ -2743,7 +2793,7 @@
 				refs.drtMaxVal.className = `bval${isMaxPanic ? ' max-panic' : ''}`;
 
 				const board = snap.lastPiece?.board;
-				const h = board?.height ?? 0;
+				const h = getBoardHeight(board);
 				refs.heightBadge.textContent = `H:${String(h).padStart(2, '0')}`;
 
 				refs.pillDr.classList.toggle('active', isDrought);
@@ -2779,8 +2829,8 @@
 				}
 
 				if (snap.lastPiece && Number.isFinite(snap.lastPiece.deviation)) {
-					refs.dev.textContent = fmtPct(snap.lastPiece.deviation);
-					refs.dev28.textContent = fmtPct(snap.lastPiece.deviation_28);
+					refs.dev.textContent = `${(snap.lastPiece.deviation * 100).toFixed(1)}%`;
+					refs.dev28.textContent = `${(snap.lastPiece.deviation_28 * 100).toFixed(1)}%`;
 				} else {
 					refs.dev.textContent = '--';
 					refs.dev28.textContent = '--';
@@ -2810,18 +2860,25 @@
 				centerRefs.p2Score.textContent = fmtScore(s1.score);
 				centerRefs.p1Label.textContent = s0.name.toUpperCase();
 				centerRefs.p2Label.textContent = s1.name.toUpperCase();
-				centerRefs.p1State.textContent = `${s0.over ? 'OUT · ' : ''}L${s0.level} · ${String(s0.lines).padStart(3, '0')}`;
-				centerRefs.p2State.textContent = `${s1.over ? 'OUT · ' : ''}L${s1.level} · ${String(s1.lines).padStart(3, '0')}`;
+
+				const setStateLine = (el, snap) => {
+					const text = `L${snap.level} · ${String(snap.lines).padStart(3, '0')}`;
+					if (snap.over) {
+						const badge = document.createElement('span');
+						badge.className = 'out-badge';
+						badge.textContent = 'OUT';
+						el.replaceChildren(badge, document.createTextNode(text));
+					} else {
+						el.textContent = text;
+					}
+				};
+				setStateLine(centerRefs.p1State, s0);
+				setStateLine(centerRefs.p2State, s1);
 
 				const scoreDiff = s0.score - s1.score;
 				const lineDiff = s0.lines - s1.lines;
-				const tDiffText = players[0].dom.t_diff.textContent || '0.00';
 
 				if (scoreDiff === 0) {
-					centerRefs.p1Diff.textContent = '0';
-					centerRefs.p2Diff.textContent = '0';
-					centerRefs.p1Diff.style.color = '#7c879c';
-					centerRefs.p2Diff.style.color = '#7c879c';
 					centerRefs.scoreDiff.textContent = 'TIE';
 					centerRefs.scoreDiff.style.color = '#e6ebf5';
 					centerRefs.tetrisDiff.textContent = '0.00T';
@@ -2829,20 +2886,33 @@
 				} else {
 					const p1Leads = scoreDiff > 0;
 					const leadColor = p1Leads ? P1_COLOR : P2_COLOR;
-					centerRefs.p1Diff.textContent = fmtSignedScore(scoreDiff);
-					centerRefs.p2Diff.textContent = fmtSignedScore(-scoreDiff);
-					centerRefs.p1Diff.style.color = p1Leads ? '#34d399' : '#ef4444';
-					centerRefs.p2Diff.style.color = p1Leads ? '#ef4444' : '#34d399';
-					centerRefs.scoreDiff.textContent = fmtSignedScore(
-						Math.abs(scoreDiff)
+					const leader = p1Leads ? s0 : s1;
+					const laggard = p1Leads ? s1 : s0;
+					const tDiff = computeTetrisDiffForScores(
+						leader.score,
+						laggard.score,
+						{
+							lines: laggard.lines,
+							level: laggard.level,
+							startLevel: laggard.startLevel,
+						}
 					);
+					centerRefs.scoreDiff.textContent = fmtScore(Math.abs(scoreDiff));
 					centerRefs.scoreDiff.style.color = leadColor;
-					const absT = tDiffText.replace(/^[+-]/, '');
-					centerRefs.tetrisDiff.textContent = `${p1Leads ? '◀ ' : ''}${absT}T${!p1Leads ? ' ▶' : ''}`;
+					centerRefs.tetrisDiff.textContent = `${p1Leads ? '◀ ' : ''}${fmtTetris(tDiff)}T${!p1Leads ? ' ▶' : ''}`;
 					centerRefs.tetrisDiff.style.color = leadColor;
 				}
-				centerRefs.lineDiff.textContent =
-					lineDiff === 0 ? 'EVEN L' : `${lineDiff > 0 ? '+' : ''}${lineDiff}L`;
+
+				if (lineDiff === 0) {
+					centerRefs.lineDiff.textContent = 'EVEN';
+					centerRefs.lineDiff.style.color = '#7c879c';
+				} else if (lineDiff > 0) {
+					centerRefs.lineDiff.textContent = `◀ +${lineDiff}L`;
+					centerRefs.lineDiff.style.color = P1_COLOR;
+				} else {
+					centerRefs.lineDiff.textContent = `+${Math.abs(lineDiff)}L ▶`;
+					centerRefs.lineDiff.style.color = P2_COLOR;
+				}
 
 				const cues = evaluateMatchStoryCues({
 					p1: s0,
@@ -2883,12 +2953,18 @@
 						row.p2Projection
 					);
 
-					refs.p1Val.querySelector('.rw-kind').textContent = row.p1Locked
-						? 'SCORE'
-						: 'RWY';
-					refs.p2Val.querySelector('.rw-kind').textContent = row.p2Locked
-						? 'SCORE'
-						: 'RWY';
+					refs.p1Val.querySelector('.rw-kind').textContent =
+						s0.over && s0.level < row.threshold
+							? 'FINAL'
+							: row.p1Locked
+								? 'SCORE'
+								: 'RWY';
+					refs.p2Val.querySelector('.rw-kind').textContent =
+						s1.over && s1.level < row.threshold
+							? 'FINAL'
+							: row.p2Locked
+								? 'SCORE'
+								: 'RWY';
 					refs.p1Val.querySelector('strong').textContent = fmtScore(
 						row.p1Runway
 					);
@@ -2899,10 +2975,13 @@
 					refs.p2Val.classList.toggle('leader', row.leader === 1);
 
 					if (!Number.isFinite(row.tetrisDiff) || row.leader === null) {
-						refs.pill.textContent = 'TIE';
+						refs.pill.textContent =
+							row.p1Runway === null || row.p2Runway === null ? '--' : 'TIE';
 						refs.pill.className = 'rw-pill';
 					} else {
-						refs.pill.textContent = fmtSignedTetris(row.tetrisDiff);
+						const absT = fmtTetris(Math.abs(row.tetrisDiff));
+						refs.pill.textContent =
+							row.leader === 0 ? `◀ +${absT}T` : `+${absT}T ▶`;
 						refs.pill.className = `rw-pill ${row.leader === 0 ? 'p1-lead' : 'p2-lead'}`;
 					}
 
@@ -2919,7 +2998,7 @@
 				ctx.textAlign = 'left';
 				labels.forEach(({ y, text }) => {
 					const clampedY = Math.max(8, Math.min(ctx.canvas.height - 8, y));
-					ctx.fillStyle = 'rgba(8, 10, 15, 0.75)';
+					ctx.fillStyle = 'rgba(11, 14, 20, 0.88)';
 					ctx.fillRect(
 						x - 1,
 						clampedY - 6,
@@ -3026,16 +3105,7 @@
 						? runway.rows.find(r => r.threshold === rayThresh)
 						: null;
 
-				let maxLines = Math.max(s0.lines, s1.lines, 40);
-				if (rayRow) {
-					if (!s0.over && Number.isFinite(rayRow.p1TargetLines)) {
-						maxLines = Math.max(maxLines, rayRow.p1TargetLines);
-					}
-					if (!s1.over && Number.isFinite(rayRow.p2TargetLines)) {
-						maxLines = Math.max(maxLines, rayRow.p2TargetLines);
-					}
-				}
-				maxLines = Math.ceil(maxLines / 10) * 10;
+				const maxLines = computeSharedMaxLines(s0, s1, runway);
 
 				let maxScore = Math.max(s0.score, s1.score, 200000);
 				if (rayRow) {
@@ -3069,34 +3139,38 @@
 					ctx.moveTo(padL, y);
 					ctx.lineTo(w - padR, y);
 					ctx.stroke();
-					yLabels.push({ y, text: v === 0 ? '0' : fmtCompactScore(v) });
+					yLabels.push({ y, text: v === 0 ? '0' : fmtCompactScore(v, 2) });
 				}
 
 				// Milestone lines (L19 / L29 / L39)
-				const milestoneDrawn = new Set();
-				runway.rows.forEach(row => {
-					if (!row.visible) return;
-					const target = row.p1TargetLines ?? row.p2TargetLines;
-					if (!Number.isFinite(target) || target > maxLines) return;
-					if (milestoneDrawn.has(target)) return;
-					milestoneDrawn.add(target);
-					const x = Math.round(mapX(target)) + 0.5;
-					ctx.save();
-					ctx.strokeStyle =
-						row.threshold === runway.activeThreshold
-							? 'rgba(230, 235, 245, 0.35)'
-							: 'rgba(124, 135, 156, 0.25)';
-					ctx.setLineDash([3, 3]);
-					ctx.beginPath();
-					ctx.moveTo(x, padT);
-					ctx.lineTo(x, h - padB);
-					ctx.stroke();
-					ctx.restore();
-					ctx.font = '9px "Silkscreen", ui-monospace, monospace';
-					ctx.fillStyle = AXIS_TEXT_COLOR;
-					ctx.textAlign = 'center';
-					ctx.fillText(`L${row.threshold}`, x, padT - 7);
-				});
+				drawMilestoneGuides(ctx, runway, maxLines, mapX, padT, h - padB, true);
+
+				// Chase-down target line when one player topped out ahead
+				if (s0.over !== s1.over) {
+					const leader = s0.over ? s0 : s1;
+					const chaser = s0.over ? s1 : s0;
+					if (leader.score > chaser.score) {
+						const ty = Math.round(mapY(leader.score)) + 0.5;
+						ctx.save();
+						ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)';
+						ctx.lineWidth = 1;
+						ctx.setLineDash([5, 4]);
+						ctx.beginPath();
+						ctx.moveTo(padL, ty);
+						ctx.lineTo(w - padR, ty);
+						ctx.stroke();
+						ctx.restore();
+						const tag = `TARGET ${fmtCompactScore(leader.score, 3)}`;
+						ctx.font = '9px "JetBrains Mono", ui-monospace, monospace';
+						const tw = ctx.measureText(tag).width + 8;
+						ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+						ctx.fillRect(w - padR - tw, ty - 14, tw, 12);
+						ctx.fillStyle = '#fca5a5';
+						ctx.textAlign = 'right';
+						ctx.textBaseline = 'middle';
+						ctx.fillText(tag, w - padR - 4, ty - 8);
+					}
+				}
 
 				// Delta fill strictly within shared line range
 				const ser0 = playerStates[0].scoreSeries;
@@ -3155,14 +3229,78 @@
 				drawInsetYLabels(ctx, yLabels, 4);
 			}
 
-			function renderClearTrack(canvas, ser0, ser1, accessor, maxLines) {
+			function computeSharedMaxLines(s0, s1, runway) {
+				const rayThresh = !runwaysHidden ? runway.rayThreshold : null;
+				const rayRow =
+					rayThresh !== null
+						? runway.rows.find(r => r.threshold === rayThresh)
+						: null;
+
+				let maxLines = Math.max(s0.lines, s1.lines, 40);
+				if (rayRow) {
+					if (!s0.over && Number.isFinite(rayRow.p1TargetLines)) {
+						maxLines = Math.max(maxLines, rayRow.p1TargetLines);
+					}
+					if (!s1.over && Number.isFinite(rayRow.p2TargetLines)) {
+						maxLines = Math.max(maxLines, rayRow.p2TargetLines);
+					}
+				}
+				return Math.ceil(maxLines / 10) * 10;
+			}
+
+			function drawMilestoneGuides(
+				ctx,
+				runway,
+				maxLines,
+				mapX,
+				yTop,
+				yBottom,
+				showLabels
+			) {
+				const milestoneDrawn = new Set();
+				runway.rows.forEach(row => {
+					if (!row.visible) return;
+					const target = row.p1TargetLines ?? row.p2TargetLines;
+					if (!Number.isFinite(target) || target > maxLines) return;
+					if (milestoneDrawn.has(target)) return;
+					milestoneDrawn.add(target);
+					const x = Math.round(mapX(target)) + 0.5;
+					ctx.save();
+					ctx.strokeStyle =
+						row.threshold === runway.activeThreshold
+							? 'rgba(230, 235, 245, 0.35)'
+							: 'rgba(124, 135, 156, 0.25)';
+					ctx.setLineDash([3, 3]);
+					ctx.beginPath();
+					ctx.moveTo(x, yTop);
+					ctx.lineTo(x, yBottom);
+					ctx.stroke();
+					ctx.restore();
+					if (showLabels) {
+						ctx.font = '700 10px "JetBrains Mono", ui-monospace, monospace';
+						ctx.fillStyle = '#8a95ab';
+						ctx.textAlign = 'center';
+						ctx.textBaseline = 'bottom';
+						ctx.fillText(`L${row.threshold}`, x, yTop - 4);
+					}
+				});
+			}
+
+			function renderClearTrack(
+				canvas,
+				ser0,
+				ser1,
+				accessor,
+				maxLines,
+				runway
+			) {
 				const ctx = canvas.getContext('2d');
 				const w = canvas.width;
 				const h = canvas.height;
 				ctx.clearRect(0, 0, w, h);
 
-				const padL = 36;
-				const padR = 12;
+				const padL = 44;
+				const padR = 16;
 				const padT = 8;
 				const padB = 8;
 				const plotW = w - padL - padR;
@@ -3185,6 +3323,8 @@
 					}
 				});
 
+				drawMilestoneGuides(ctx, runway, maxLines, mapX, padT, h - padB, false);
+
 				const aligned = alignSeriesByLines(ser0, ser1, accessor);
 				drawLineDeltaFill(
 					ctx,
@@ -3201,7 +3341,7 @@
 				drawInsetYLabels(ctx, yLabels, 4);
 			}
 
-			function renderClearsPanel(s0, s1) {
+			function renderClearsPanel(s0, s1, runway) {
 				const trt0 = s0.hasGame ? s0.data.running_stats.tetris_rate : null;
 				const trt1 = s1.hasGame ? s1.data.running_stats.tetris_rate : null;
 				centerRefs.trtP1Val.textContent = s0.lines > 0 ? fmtPct(trt0) : '--';
@@ -3230,21 +3370,23 @@
 
 				const ser0 = playerStates[0].clearSeries;
 				const ser1 = playerStates[1].clearSeries;
-				const maxLines = Math.max(s0.lines, s1.lines, 40);
+				const maxLines = computeSharedMaxLines(s0, s1, runway);
 
 				renderClearTrack(
 					centerRefs.trtCanvas,
 					ser0,
 					ser1,
 					e => e.trt,
-					maxLines
+					maxLines,
+					runway
 				);
 				renderClearTrack(
 					centerRefs.effCanvas,
 					ser0,
 					ser1,
 					e => e.eff,
-					maxLines
+					maxLines,
+					runway
 				);
 			}
 
@@ -3295,21 +3437,34 @@
 						: 'Waiting for StackRabbit move ratings...';
 				}
 
-				const padT = 10;
+				let minAcc = 1;
+				a0.points.forEach(pt => {
+					if (pt.accuracy < minAcc) minAcc = pt.accuracy;
+				});
+				a1.points.forEach(pt => {
+					if (pt.accuracy < minAcc) minAcc = pt.accuracy;
+				});
+				const yMin = hasPoints && minAcc < 0.5 ? 0 : 0.5;
+				const yTicks = yMin === 0 ? [0, 0.25, 0.5, 0.75, 1] : [0.5, 0.75, 1];
+
+				const padT = 14;
 				const padB = 10;
 				const plotH = h - padT - padB;
-				const mapY = acc => padT + (1 - Math.max(0, Math.min(1, acc))) * plotH;
+				const mapY = acc => {
+					const clamped = Math.max(yMin, Math.min(1, acc));
+					return padT + (1 - (clamped - yMin) / (1 - yMin)) * plotH;
+				};
 
 				const yLabels = [];
 				ctx.strokeStyle = GRID_COLOR;
 				ctx.lineWidth = 1;
-				[0, 0.25, 0.5, 0.75, 1].forEach(lvl => {
+				yTicks.forEach(lvl => {
 					const y = Math.round(mapY(lvl)) + 0.5;
 					ctx.beginPath();
 					ctx.moveTo(0, y);
 					ctx.lineTo(w, y);
 					ctx.stroke();
-					if (lvl === 0 || lvl === 0.5 || lvl === 0.75 || lvl === 1) {
+					if (yMin === 0 ? lvl !== 0.25 : true) {
 						yLabels.push({ y, text: `${Math.round(lvl * 100)}%` });
 					}
 				});
@@ -3352,17 +3507,46 @@
 				drawInsetYLabels(ctx, yLabels, 4);
 			}
 
+			function setPairSummary(el, v0, v1, suffix = '') {
+				const s0 = document.createElement('span');
+				s0.className = 'hs-p1';
+				s0.textContent = v0;
+				const sep = document.createTextNode(' vs ');
+				const s1 = document.createElement('span');
+				s1.className = 'hs-p2';
+				s1.textContent = v1;
+				const tail = document.createTextNode(suffix);
+				el.replaceChildren(s0, sep, s1, tail);
+			}
+
 			function renderBoardHeightTrack(s0, s1) {
 				const i0 = s0.iConv.i_pieces;
 				const i1 = s1.iConv.i_pieces;
 				const iDiff = i0 - i1;
-				centerRefs.hsIPieces.textContent = `${i0} vs ${i1} (${iDiff > 0 ? '+' : ''}${iDiff})`;
-				centerRefs.hsIConv.textContent = `${fmtPct(s0.iConv.rate)} vs ${fmtPct(s1.iConv.rate)}`;
-				centerRefs.hsDrtTr.textContent = `${s0.iConv.drought_tetrises}/${s0.iConv.drought_i_pieces} vs ${s1.iConv.drought_tetrises}/${s1.iConv.drought_i_pieces}`;
-				centerRefs.hsDroughts.textContent = `${s0.droughtCount} vs ${s1.droughtCount}`;
+				setPairSummary(
+					centerRefs.hsIPieces,
+					String(i0),
+					String(i1),
+					` (${iDiff > 0 ? '+' : ''}${iDiff})`
+				);
+				setPairSummary(
+					centerRefs.hsIConv,
+					fmtPct(s0.iConv.rate),
+					fmtPct(s1.iConv.rate)
+				);
+				setPairSummary(
+					centerRefs.hsDrtTr,
+					`${s0.iConv.drought_tetrises}/${s0.iConv.drought_i_pieces}`,
+					`${s1.iConv.drought_tetrises}/${s1.iConv.drought_i_pieces}`
+				);
+				setPairSummary(
+					centerRefs.hsDroughts,
+					String(s0.droughtCount),
+					String(s1.droughtCount)
+				);
 
-				const h0 = s0.lastPiece?.board?.height ?? 0;
-				const h1 = s1.lastPiece?.board?.height ?? 0;
+				const h0 = getBoardHeight(s0.lastPiece?.board);
+				const h1 = getBoardHeight(s1.lastPiece?.board);
 				centerRefs.htP1IConv.textContent = `${s0.iConv.tetrises}/${i0} (${fmtPct(s0.iConv.rate)})`;
 				centerRefs.htP1DrtTr.textContent = `${s0.iConv.drought_tetrises}/${s0.iConv.drought_i_pieces}`;
 				centerRefs.htP1H.textContent = String(h0).padStart(2, '0');
@@ -3386,6 +3570,21 @@
 				const usableH = midY - ribbonH - 4;
 				ctx.clearRect(0, 0, w, h);
 
+				// Faint 10-row danger guides inside both halves
+				ctx.save();
+				ctx.strokeStyle = 'rgba(124, 135, 156, 0.2)';
+				ctx.lineWidth = 1;
+				ctx.setLineDash([3, 4]);
+				const y10P1 = Math.round(midY - (10 / 20) * usableH) + 0.5;
+				const y10P2 = Math.round(midY + 1 + (10 / 20) * usableH) + 0.5;
+				ctx.beginPath();
+				ctx.moveTo(0, y10P1);
+				ctx.lineTo(w, y10P1);
+				ctx.moveTo(0, y10P2);
+				ctx.lineTo(w, y10P2);
+				ctx.stroke();
+				ctx.restore();
+
 				// Centerline
 				ctx.strokeStyle = 'rgba(230, 235, 245, 0.25)';
 				ctx.lineWidth = 1;
@@ -3407,7 +3606,7 @@
 					for (let i = 0; i < slice.length; i++) {
 						const evt = slice[i];
 						const x = i * PIECE_PITCH;
-						const bh = Math.min(20, evt.board?.height ?? 0);
+						const bh = getBoardHeight(evt.board);
 						const pxH = (bh / 20) * usableH;
 
 						if (bh > 0) {
@@ -3458,7 +3657,7 @@
 				renderFlank(1, s1);
 				renderScorePanel(s0, s1, runway);
 				renderPacePlot(s0, s1, runway);
-				renderClearsPanel(s0, s1);
+				renderClearsPanel(s0, s1, runway);
 				renderAccuracyTrack(s0, s1);
 				renderBoardHeightTrack(s0, s1);
 			}
