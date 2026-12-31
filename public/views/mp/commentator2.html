@@ -1248,12 +1248,56 @@
 				height: 117px;
 			}
 
+			@keyframes drought_card_pulse {
+				0%,
+				100% {
+					border-color: rgba(249, 115, 22, 0.92);
+					background-color: rgba(249, 115, 22, 0.1);
+					box-shadow:
+						inset 0 0 14px rgba(249, 115, 22, 0.18),
+						0 0 10px rgba(249, 115, 22, 0.22);
+				}
+				50% {
+					border-color: rgba(249, 115, 22, 0.34);
+					background-color: var(--surface);
+					box-shadow:
+						inset 0 0 4px rgba(249, 115, 22, 0.04),
+						0 0 0 rgba(249, 115, 22, 0);
+				}
+			}
+
+			@keyframes drought_max_pulse {
+				0%,
+				100% {
+					border-color: rgba(239, 68, 68, 0.98);
+					background-color: rgba(239, 68, 68, 0.14);
+					box-shadow:
+						inset 0 0 18px rgba(239, 68, 68, 0.26),
+						0 0 12px rgba(239, 68, 68, 0.3);
+				}
+				50% {
+					border-color: rgba(239, 68, 68, 0.38);
+					background-color: var(--surface);
+					box-shadow:
+						inset 0 0 4px rgba(239, 68, 68, 0.05),
+						0 0 0 rgba(239, 68, 68, 0);
+				}
+			}
+
 			.drought-card {
 				height: 117px;
 				padding: 8px 8px 10px;
 				display: flex;
 				flex-direction: column;
 				justify-content: space-between;
+			}
+
+			.drought-card.in-drought {
+				animation: drought_card_pulse 1.2s ease-in-out infinite;
+			}
+
+			.drought-card.max-panic {
+				animation: drought_max_pulse 0.75s ease-in-out infinite;
 			}
 
 			.drought-head {
@@ -1513,11 +1557,25 @@
 			}
 
 			.rng-bar.p1 {
-				background: var(--p1);
+				background: linear-gradient(
+					to bottom,
+					rgba(56, 189, 248, 0.62),
+					rgba(56, 189, 248, 0.28)
+				);
+				border: 1px solid rgba(56, 189, 248, 0.35);
+				border-top: 2px solid var(--p1);
+				border-bottom: 0;
 			}
 
 			.rng-bar.p2 {
-				background: var(--p2);
+				background: linear-gradient(
+					to bottom,
+					rgba(250, 204, 21, 0.58),
+					rgba(250, 204, 21, 0.26)
+				);
+				border: 1px solid rgba(250, 204, 21, 0.32);
+				border-top: 2px solid var(--p2);
+				border-bottom: 0;
 			}
 
 			.rng-labels-row {
@@ -1987,7 +2045,7 @@
 				<!-- Panel C2 (116px fixed): Match Highlights -->
 				<section class="panel" id="panel_c2">
 					<div class="c2-head">
-						<span class="micro-label">MATCH HIGHLIGHTS</span>
+						<span class="micro-label">CURRENT MATCH HIGHLIGHTS</span>
 					</div>
 					<div class="c2-body">
 						<div class="story-idle" id="story_idle">MATCH LIVE</div>
@@ -2151,7 +2209,7 @@
 
 				<!-- Panel C5b (117px): I-Drought Bars -->
 				<section class="pair-grid" id="panel_c5b">
-					<div class="panel drought-card">
+					<div class="panel drought-card" id="p1_drought_card">
 						<div class="drought-head">
 							<span class="dcount" id="p1_drt_badge"
 								><span class="micro-label">I-DROUGHT</span>
@@ -2175,7 +2233,7 @@
 						</div>
 					</div>
 
-					<div class="panel drought-card">
+					<div class="panel drought-card" id="p2_drought_card">
 						<div class="drought-head">
 							<span class="dcount" id="p2_drt_badge"
 								><span class="micro-label">I-DROUGHT</span>
@@ -2572,6 +2630,7 @@
 					strkCell: document.getElementById(`${prefix}_strk_cell`),
 					strk: document.getElementById(`${prefix}_strk`),
 					strkMax: document.getElementById(`${prefix}_strk_max`),
+					droughtCard: document.getElementById(`${prefix}_drought_card`),
 					drtBadge: document.getElementById(`${prefix}_drt_badge`),
 					drtCount: document.getElementById(`${prefix}_drt_count`),
 					drtCurBar: document.getElementById(`${prefix}_drt_cur_bar`),
@@ -3089,7 +3148,7 @@
 				ctx.stroke();
 			}
 
-			function drawDroughtTetrisBar(canvas, hits, total, color) {
+			function drawDroughtTetrisBar(canvas, hits, total, isP1) {
 				const ctx = canvas.getContext('2d');
 				const w = canvas.width;
 				const h = canvas.height;
@@ -3099,8 +3158,26 @@
 
 				if (total > 0 && hits > 0) {
 					const ratio = Math.min(1, hits / total);
-					ctx.fillStyle = color;
-					ctx.fillRect(0, 0, w * ratio, h);
+					const barW = Math.max(2, w * ratio);
+					const grad = ctx.createLinearGradient(0, 0, barW, 0);
+					if (isP1) {
+						grad.addColorStop(0, 'rgba(56, 189, 248, 0.32)');
+						grad.addColorStop(1, 'rgba(56, 189, 248, 0.62)');
+					} else {
+						grad.addColorStop(0, 'rgba(250, 204, 21, 0.30)');
+						grad.addColorStop(1, 'rgba(250, 204, 21, 0.58)');
+					}
+					ctx.fillStyle = grad;
+					ctx.fillRect(0, 0, barW, h);
+
+					ctx.fillStyle = isP1
+						? 'rgba(56, 189, 248, 0.35)'
+						: 'rgba(250, 204, 21, 0.32)';
+					ctx.fillRect(0, 0, barW, 1);
+					ctx.fillRect(0, h - 1, barW, 1);
+
+					ctx.fillStyle = isP1 ? P1_COLOR : P2_COLOR;
+					ctx.fillRect(Math.max(0, barW - 2), 0, 2, h);
 				}
 			}
 
@@ -3157,6 +3234,11 @@
 				const isMaxPanic = isDrought && snap.droughtCur >= snap.droughtMax;
 
 				refs.drtCount.textContent = snap.droughtCount;
+				refs.droughtCard.classList.toggle(
+					'in-drought',
+					isDrought && !isMaxPanic
+				);
+				refs.droughtCard.classList.toggle('max-panic', isMaxPanic);
 				refs.drtBadge.classList.toggle('active', isDrought && !isMaxPanic);
 				refs.drtBadge.classList.toggle('max-panic', isMaxPanic);
 
@@ -4110,13 +4192,13 @@
 					uiRefs.r3P1DrtBar,
 					s0.iConv.drought_tetrises,
 					s0.iConv.drought_i_pieces,
-					P1_COLOR
+					true
 				);
 				drawDroughtTetrisBar(
 					uiRefs.r3P2DrtBar,
 					s1.iConv.drought_tetrises,
 					s1.iConv.drought_i_pieces,
-					P2_COLOR
+					false
 				);
 				const drtRate0 =
 					s0.iConv.drought_i_pieces > 0
