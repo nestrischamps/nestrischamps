@@ -3,7 +3,12 @@ import QueryString from '/js/QueryString.js';
 import BinaryFrame from '/js/BinaryFrame.js';
 import { MemoryFrameProjector } from '/js/MemoryFrame.js';
 import { peek } from '/views/utils.js';
-import { formatPlaybackSpeed } from '/views/replay_nav.js';
+import {
+	findAdjacentMistakePieceIndex,
+	findClearFrame,
+	formatPlaybackSpeed,
+	getMistakePieceIndices,
+} from '/views/replay_nav.js';
 import StackRabbit, {
 	DEFAULT_EXPECTIMAX_DEPTH,
 	inferReplayInputSpeed,
@@ -215,6 +220,8 @@ async function startReplay(_showFrame, { defaultSrabbitRate = false } = {}) {
 	refs.nextpiece.onclick = getNextByType('pieces');
 	refs.prevclear.onclick = getPrevByType('clears');
 	refs.nextclear.onclick = getNextByType('clears');
+	if (refs.prevmistake) refs.prevmistake.onclick = prevMistake;
+	if (refs.nextmistake) refs.nextmistake.onclick = nextMistake;
 	refs.slower.onclick = slower;
 	refs.faster.onclick = faster;
 	refs.getlink.onclick = getLink;
@@ -276,6 +283,16 @@ function registerKeybinds() {
 					refs.prevframe.click();
 				} else {
 					refs.prevpiece.click();
+				}
+				break;
+			case 'b':
+				if (refs.nextmistake && !refs.nextmistake.disabled) {
+					refs.nextmistake.click();
+				}
+				break;
+			case 'B':
+				if (refs.prevmistake && !refs.prevmistake.disabled) {
+					refs.prevmistake.click();
 				}
 				break;
 			case ' ':
@@ -407,6 +424,22 @@ function addReplayControl() {
 		}).wrap
 	);
 
+	if (srabbit_rate) {
+		const mistakeStepper = makeStepper(dom_refs, {
+			prevId: 'prevmistake',
+			nextId: 'nextmistake',
+			label: 'Mistake+',
+			prevTitle: 'Previous Mistake/Blunder (Shift + B)',
+			nextTitle: 'Next Mistake/Blunder (B)',
+		});
+		const countEl = document.createElement('span');
+		countEl.className = 'count';
+		countEl.textContent = '0';
+		mistakeStepper.labelEl.appendChild(countEl);
+		dom_refs.mistake_count = countEl;
+		seekGroup.appendChild(mistakeStepper.wrap);
+	}
+
 	// Group 3: tools
 	const toolsGroup = document.createElement('div');
 	toolsGroup.className = 'replay-group';
@@ -492,6 +525,8 @@ function play() {
 	refs.nextpiece.disabled = true;
 	refs.prevclear.disabled = true;
 	refs.nextclear.disabled = true;
+	if (refs.prevmistake) refs.prevmistake.disabled = true;
+	if (refs.nextmistake) refs.nextmistake.disabled = true;
 
 	// align playback to current time
 	const cur_ctime = reference_frame.raw.ctime;
@@ -563,6 +598,77 @@ function getPrevByType(type) {
 
 		doFrame(getElapsedFromReference(prev_frame));
 	};
+}
+
+function prevMistake() {
+	if (!reference_game || !reference_frame) return;
+	const targetIdx = findAdjacentMistakePieceIndex(
+		reference_game.pieces,
+		reference_frame.pieces.length - 1,
+		reference_frame.idx,
+		-1
+	);
+	if (targetIdx < 0) return;
+	doFrame(getElapsedFromReference(reference_game.pieces[targetIdx].frame));
+}
+
+function nextMistake() {
+	if (!reference_game || !reference_frame) return;
+	const targetIdx = findAdjacentMistakePieceIndex(
+		reference_game.pieces,
+		reference_frame.pieces.length - 1,
+		reference_frame.idx,
+		1
+	);
+	if (targetIdx < 0) return;
+	doFrame(getElapsedFromReference(reference_game.pieces[targetIdx].frame));
+}
+
+function updateMistakeControls() {
+	if (!refs?.mistake_count || !reference_game) return;
+	const mistakes = getMistakePieceIndices(reference_game.pieces);
+	const currentPieceIdx = reference_frame
+		? reference_frame.pieces.length - 1
+		: -1;
+	const pos = mistakes.indexOf(currentPieceIdx);
+	refs.mistake_count.textContent =
+		pos >= 0 ? `${pos + 1}/${mistakes.length}` : String(mistakes.length);
+
+	if (playing || !reference_frame) {
+		refs.prevmistake.disabled = true;
+		refs.nextmistake.disabled = true;
+		return;
+	}
+	refs.prevmistake.disabled =
+		findAdjacentMistakePieceIndex(
+			reference_game.pieces,
+			currentPieceIdx,
+			reference_frame.idx,
+			-1
+		) < 0;
+	refs.nextmistake.disabled =
+		findAdjacentMistakePieceIndex(
+			reference_game.pieces,
+			currentPieceIdx,
+			reference_frame.idx,
+			1
+		) < 0;
+}
+
+export function seekToPiece(pieceIndex) {
+	const frame = reference_game?.pieces?.[pieceIndex]?.frame;
+	if (!frame) return false;
+	if (playing) pause();
+	doFrame(getElapsedFromReference(frame));
+	return true;
+}
+
+export function seekToClear(clearIndex) {
+	const frame = findClearFrame(reference_game?.frames, clearIndex);
+	if (!frame) return false;
+	if (playing) pause();
+	doFrame(getElapsedFromReference(frame));
+	return true;
 }
 
 let gameIdx = 0,
@@ -660,13 +766,15 @@ async function askStackRabbit(piece_evt, game, prior_piece_evt = null) {
 			if (!event) {
 				delete prior_piece_evt.rating_params;
 				prior_piece_evt.rating_skipped = true;
-			} else if (
-				!playing &&
-				reference_frame &&
-				game === reference_game &&
-				prior_piece_evt.index < reference_frame.pieces.length
-			) {
-				showFrame(reference_frame);
+			} else if (game === reference_game) {
+				updateMistakeControls();
+				if (
+					!playing &&
+					reference_frame &&
+					prior_piece_evt.index < reference_frame.pieces.length
+				) {
+					showFrame(reference_frame);
+				}
 			}
 		} catch (err) {
 			console.warn(`Unable to rate StackRabbit move: ${err.message}`);
@@ -763,6 +871,7 @@ function doFrame(ms) {
 			reference_frame.clears.length >= reference_game.clears.length;
 		refs.prevclear.disabled = reference_frame.clears.length < 1;
 	}
+	updateMistakeControls();
 }
 
 function showNextFrame() {
