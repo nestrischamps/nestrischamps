@@ -4222,12 +4222,20 @@
 				uiRefs.r3P1Cnt.textContent = total0;
 				uiRefs.r3P2Cnt.textContent = total1;
 
-				const lvlClass = `l${s1.hasGame ? s1.level % 10 : s0.level % 10}`;
+				const livePlayers = [s0, s1].filter(s => s.hasGame && !s.over);
+				const activePlayers = livePlayers.length
+					? livePlayers
+					: [s0, s1].filter(s => s.hasGame);
+				const lvlClass = activePlayers.length
+					? `l${Math.max(...activePlayers.map(s => s.level)) % 10}`
+					: '';
 				if (rngLabelsRow.dataset.lvlClass !== lvlClass) {
 					if (rngLabelsRow.dataset.lvlClass) {
 						rngLabelsRow.classList.remove(rngLabelsRow.dataset.lvlClass);
 					}
-					rngLabelsRow.classList.add(lvlClass);
+					if (lvlClass) {
+						rngLabelsRow.classList.add(lvlClass);
+					}
 					rngLabelsRow.dataset.lvlClass = lvlClass;
 				}
 
