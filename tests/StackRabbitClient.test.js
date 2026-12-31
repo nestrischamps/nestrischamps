@@ -10,6 +10,7 @@ import StackRabbit, {
 	getDefaultPoolSize,
 	getSharedPoolMaxWorkers,
 	getSharedStackRabbit,
+	inferInputSpeedFromLevels,
 	inferReplayInputSpeed,
 	isValidAggressionLevel,
 	isValidExpectimaxDepth,
@@ -124,6 +125,17 @@ describe('StackRabbit client helpers', () => {
 		expect(inferReplayInputSpeed(makeGame(18, [], 31))).toBe('20');
 		expect(inferReplayInputSpeed(makeGame(18, [], 28))).toBe('12');
 		expect(inferReplayInputSpeed(null)).toBe('12');
+	});
+
+	it('infers input speed directly from start and max levels', () => {
+		expect(inferInputSpeedFromLevels(18, 35, '30')).toBe('30');
+		expect(inferInputSpeedFromLevels(18, 35, 'das')).toBe('das');
+		expect(inferInputSpeedFromLevels(18, 35, '99')).toBe('20');
+		expect(inferInputSpeedFromLevels(18, 28)).toBe('12');
+		expect(inferInputSpeedFromLevels(18, 29)).toBe('12');
+		expect(inferInputSpeedFromLevels(18, 30)).toBe('20');
+		expect(inferInputSpeedFromLevels(29, 29)).toBe('20');
+		expect(inferInputSpeedFromLevels(null, undefined)).toBe('12');
 	});
 
 	it('validates and parses expectimaxDepth and timeBudgetMs', () => {

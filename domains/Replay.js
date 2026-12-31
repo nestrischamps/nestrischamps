@@ -5,6 +5,7 @@ import fs from 'fs';
 import BinaryFrame from '../public/js/BinaryFrame.js';
 import ScoreDAO from '../daos/ScoreDAO.js';
 import config from '../modules/config.js';
+import { inferInputSpeedFromLevels } from '../public/views/StackRabbit.js';
 
 class Replay {
 	constructor(connection, player_idx, game_id_or_url, time_scale = 1) {
@@ -67,6 +68,15 @@ class Replay {
 				'setCountryCode',
 				this.player_idx,
 				score_data.country_code,
+			]);
+			const input_speed = inferInputSpeedFromLevels(
+				score_data.start_level,
+				score_data.end_level
+			);
+			this.connection.send([
+				'setStackRabbitInputSpeed',
+				this.player_idx,
+				input_speed,
 			]);
 
 			if (config.get('game.frames_bucket')) {
