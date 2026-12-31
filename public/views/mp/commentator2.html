@@ -1478,12 +1478,12 @@
 				border: 1px solid var(--divider);
 				border-radius: 3px 3px 0 0;
 				border-bottom: 0;
-				padding: 14px 8px 6px;
+				padding: 14px 8px 6px 42px;
 			}
 
 			.rng-bars-overlay {
 				position: absolute;
-				inset: 14px 8px 6px;
+				inset: 14px 8px 6px 42px;
 				pointer-events: none;
 				z-index: 2;
 			}
@@ -1498,13 +1498,17 @@
 
 			.rng-exp-label {
 				position: absolute;
-				left: 0;
-				top: -13px;
-				font-size: 8px;
+				left: -38px;
+				top: 0;
+				transform: translateY(-50%);
+				width: 32px;
+				text-align: right;
+				font-size: 8.5px;
 				font-weight: 700;
+				line-height: 10px;
 				color: var(--muted);
-				background: var(--surface-alt);
-				padding: 0 3px 0 1px;
+				background: transparent;
+				padding: 0;
 			}
 
 			.rng-col {
