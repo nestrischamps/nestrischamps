@@ -151,18 +151,18 @@ describe('computeRunwayComparison', () => {
 		expect(result.rows[1].p1TargetLines).toBe(230);
 	});
 
-	test('keeps activeThreshold when one player is over and the other is live', () => {
+	test('locks future thresholds, suppresses split, and keeps live rayThreshold during chase-down', () => {
 		const p1 = makePlayer({
 			over: true,
-			level: 22,
-			lines: 160,
+			level: 29,
+			lines: 232,
 			score: 900000,
 			runways: { LV19: 700000, LV29: 900000, LV39: 900000 },
 		});
 		const p2 = makePlayer({
 			over: false,
-			level: 20,
-			lines: 140,
+			level: 23,
+			lines: 170,
 			score: 760000,
 			runways: { LV19: 710000, LV29: 1050000, LV39: 1200000 },
 		});
@@ -170,14 +170,53 @@ describe('computeRunwayComparison', () => {
 		const result = computeRunwayComparison(p1, p2);
 		expect(result.activeThreshold).toBe(29);
 		expect(result.rayThreshold).toBe(29);
+		expect(result.isRunwaySplit).toBe(false);
 		expect(result.rows[0].p1Locked).toBe(true);
 		expect(result.rows[0].p2Locked).toBe(true);
+		expect(result.rows[1].p1Locked).toBe(true);
+		expect(result.rows[2].p1Locked).toBe(true);
+		expect(result.rows[1].p2Locked).toBe(false);
+
+		const bothOver = computeRunwayComparison(
+			makePlayer({ over: true, level: 22, lines: 160 }),
+			makePlayer({ over: true, level: 20, lines: 140 })
+		);
+		expect(bothOver.rayThreshold).toBeNull();
+		expect(bothOver.isRunwaySplit).toBe(false);
 
 		const late = computeRunwayComparison(
 			makePlayer({ level: 39, lines: 330 }),
 			makePlayer({ level: 30, lines: 240 })
 		);
 		expect(late.rayThreshold).toBeNull();
+	});
+
+	test('ignores meaningless LV19 runway for L19 starter in mixed start levels', () => {
+		const p1 = makePlayer({
+			startLevel: 18,
+			level: 18,
+			lines: 100,
+			score: 500000,
+			runways: { LV19: 650000, LV29: 1100000, LV39: 1300000 },
+		});
+		const p2 = makePlayer({
+			startLevel: 19,
+			level: 19,
+			lines: 80,
+			score: 480000,
+			runways: { LV19: 480000, LV29: 1150000, LV39: 1350000 },
+		});
+
+		const result = computeRunwayComparison(p1, p2);
+		expect(result.rows[0].visible).toBe(true);
+		expect(result.rows[0].p1Runway).toBe(650000);
+		expect(result.rows[0].p2Runway).toBeNull();
+		expect(result.rows[0].scoreDiff).toBeNull();
+		expect(result.rows[0].leader).toBeNull();
+
+		expect(result.rows[1].p1Runway).toBe(1100000);
+		expect(result.rows[1].p2Runway).toBe(1150000);
+		expect(result.rows[1].leader).toBe(1);
 	});
 });
 
@@ -313,7 +352,7 @@ describe('evaluateMatchStoryCues', () => {
 		...overrides,
 	});
 
-	test('prioritizes CHASE_DOWN, RUNWAY_SPLIT, SIMUL_TETRIS and caps at 3 cues', () => {
+	test('emits CHASE_DOWN without RUNWAY_SPLIT and caps at 3 cues', () => {
 		const p1 = base({
 			name: 'Alice',
 			over: true,
@@ -343,11 +382,31 @@ describe('evaluateMatchStoryCues', () => {
 		expect(cues).toHaveLength(3);
 		expect(cues.map(c => c.id)).toEqual([
 			'CHASE_DOWN',
-			'RUNWAY_SPLIT',
 			'SIMUL_TETRIS',
+			'DROUGHT_PANIC',
 		]);
 		expect(cues[0].detail).toContain('700\u202F001');
 		expect(cues[0].detail).toContain('COVERS');
+	});
+
+	test('emits L20 accuracy swing when overall gap is small', () => {
+		const cues = evaluateMatchStoryCues({
+			p1: base({
+				name: 'Alice',
+				accuracy: 0.89,
+				l20Accuracy: 0.9,
+				ratedCount: 30,
+			}),
+			p2: base({
+				name: 'Bob',
+				accuracy: 0.85,
+				l20Accuracy: 0.63,
+				ratedCount: 30,
+			}),
+		});
+		expect(cues.map(c => c.id)).toEqual(['ACCURACY_GAP']);
+		expect(cues[0].label).toBe('L20 ACC');
+		expect(cues[0].detail).toContain('90% vs 63%');
 	});
 
 	test('emits DROUGHT_PANIC, HOT_STREAK, ACCURACY_GAP, and ICONV_GAP when active', () => {

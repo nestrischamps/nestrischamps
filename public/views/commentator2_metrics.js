@@ -78,12 +78,14 @@ export function computeTetrisDiffForScores(leaderScore, laggardScore, state) {
 }
 
 function getRunwayValue(player, threshold) {
+	if (!player || player.startLevel >= threshold) return null;
 	const key = `LV${threshold}`;
 	const val = player?.runways?.[key];
 	return Number.isFinite(val) ? val : null;
 }
 
 function getProjectionValue(player, threshold) {
+	if (!player || player.startLevel >= threshold) return null;
 	const key = `LV${threshold}`;
 	const val = player?.projections?.[key];
 	return Number.isFinite(val) ? val : null;
@@ -91,11 +93,14 @@ function getProjectionValue(player, threshold) {
 
 function isThresholdLocked(player, threshold) {
 	if (!player) return false;
-	return player.level >= threshold || player.startLevel >= threshold;
+	return (
+		Boolean(player.over) ||
+		player.level >= threshold ||
+		player.startLevel >= threshold
+	);
 }
 
 export function computeRunwayComparison(p1, p2) {
-	const hasBoth = Boolean(p1 && p2);
 	const p1Live = Boolean(p1 && !p1.over);
 	const p2Live = Boolean(p2 && !p2.over);
 
@@ -112,11 +117,23 @@ export function computeRunwayComparison(p1, p2) {
 	}
 
 	let rayThreshold = null;
-	if (hasBoth) {
-		const maxLevel = Math.max(p1.level, p2.level);
-		const maxStart = Math.max(p1.startLevel, p2.startLevel);
+	const livePlayers = [p1, p2].filter(p => p && !p.over);
+	if (livePlayers.length === 2) {
+		const maxLevel = Math.max(livePlayers[0].level, livePlayers[1].level);
+		const maxStart = Math.max(
+			livePlayers[0].startLevel,
+			livePlayers[1].startLevel
+		);
 		for (const threshold of RUNWAY_THRESHOLDS) {
 			if (maxLevel < threshold && maxStart < threshold) {
+				rayThreshold = threshold;
+				break;
+			}
+		}
+	} else if (livePlayers.length === 1) {
+		const live = livePlayers[0];
+		for (const threshold of RUNWAY_THRESHOLDS) {
+			if (live.level < threshold && live.startLevel < threshold) {
 				rayThreshold = threshold;
 				break;
 			}
@@ -210,6 +227,8 @@ export function computeRunwayComparison(p1, p2) {
 	const scoreLeader = getScoreLeader(p1, p2);
 	const activeRow = rows.find(row => row.threshold === activeThreshold) || null;
 	const isRunwaySplit = Boolean(
+		p1Live &&
+		p2Live &&
 		activeRow &&
 		activeRow.leader !== null &&
 		scoreLeader !== null &&
@@ -654,9 +673,26 @@ export function evaluateMatchStoryCues(matchState) {
 		Number.isFinite(p1.accuracy) &&
 		Number.isFinite(p2.accuracy)
 	) {
-		const diff = p1.accuracy - p2.accuracy;
-		if (Math.abs(diff) >= 0.06) {
-			const idx = diff > 0 ? 0 : 1;
+		const overallDiff = p1.accuracy - p2.accuracy;
+		const hasL20 =
+			Number.isFinite(p1.l20Accuracy) && Number.isFinite(p2.l20Accuracy);
+		const l20Diff = hasL20 ? p1.l20Accuracy - p2.l20Accuracy : 0;
+
+		if (Math.abs(l20Diff) >= 0.15) {
+			const idx = l20Diff > 0 ? 0 : 1;
+			const leader = idx === 0 ? p1 : p2;
+			const laggard = idx === 0 ? p2 : p1;
+			cues.push({
+				id: 'ACCURACY_GAP',
+				priority: 6,
+				severity: 'info',
+				kind: 'ACCURACY_GAP',
+				label: 'L20 ACC',
+				detail: `${getShortName(leader, `P${idx + 1}`)} ${Math.round(leader.l20Accuracy * 100)}% vs ${Math.round(laggard.l20Accuracy * 100)}%`,
+				player: idx,
+			});
+		} else if (Math.abs(overallDiff) >= 0.06) {
+			const idx = overallDiff > 0 ? 0 : 1;
 			const player = idx === 0 ? p1 : p2;
 			cues.push({
 				id: 'ACCURACY_GAP',
@@ -664,7 +700,7 @@ export function evaluateMatchStoryCues(matchState) {
 				severity: 'info',
 				kind: 'ACCURACY_GAP',
 				label: 'ACC GAP',
-				detail: `${getShortName(player, `P${idx + 1}`)} +${Math.round(Math.abs(diff) * 100)}%`,
+				detail: `${getShortName(player, `P${idx + 1}`)} +${Math.round(Math.abs(overallDiff) * 100)}%`,
 				player: idx,
 			});
 		}
