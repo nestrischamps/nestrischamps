@@ -1,23 +1,163 @@
 #replay {
-	position: absolute;
+	position: fixed;
+	left: 0;
+	right: 0;
 	bottom: 0;
-	width: 100%;
-	padding-bottom: 15px;
-	background-color: rgba(255, 255, 255, 0.75);
+	z-index: 1000;
+	padding: 6px 12px 10px;
+	background: rgba(13, 17, 23, 0.9);
+	border-top: 1px solid rgba(255, 255, 255, 0.12);
+	backdrop-filter: blur(6px);
+	color: #e6edf3;
+	font-family:
+		-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial,
+		sans-serif;
+	font-size: 12px;
 }
 
 #replay .buttons {
-	text-align: center;
-	margin: 0.35rem 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-wrap: nowrap;
+	gap: 8px;
+	margin-bottom: 6px;
 }
 
-#replay .buttons button,
-#replay .buttons select {
-	margin: 0 0.5rem;
+#replay .replay-group {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+#replay .replay-divider {
+	width: 1px;
+	height: 20px;
+	background: rgba(255, 255, 255, 0.14);
+	flex-shrink: 0;
+}
+
+#replay .replay-btn,
+#replay .replay-stepper button,
+#replay .srabbit_speed {
+	height: 26px;
+	background: rgba(255, 255, 255, 0.06);
+	color: #e6edf3;
+	border: 1px solid rgba(255, 255, 255, 0.14);
+	border-radius: 6px;
+	font: inherit;
+	line-height: 1;
+	cursor: pointer;
+	transition:
+		background-color 120ms ease,
+		border-color 120ms ease;
+}
+
+#replay .replay-btn {
+	padding: 0 10px;
+	white-space: nowrap;
+}
+
+#replay .replay-btn.play,
+#replay .replay-btn.pause {
+	min-width: 34px;
+	padding: 0 9px;
+	background: rgba(56, 189, 248, 0.16);
+	border-color: rgba(56, 189, 248, 0.45);
+	color: #e0f2fe;
+}
+
+#replay .replay-btn:hover:not(:disabled),
+#replay .replay-stepper button:hover:not(:disabled),
+#replay .srabbit_speed:hover:not(:disabled) {
+	background: rgba(255, 255, 255, 0.14);
+	border-color: rgba(255, 255, 255, 0.28);
+}
+
+#replay .replay-btn.play:hover:not(:disabled),
+#replay .replay-btn.pause:hover:not(:disabled) {
+	background: rgba(56, 189, 248, 0.28);
+	border-color: rgba(56, 189, 248, 0.65);
+}
+
+#replay .replay-btn:focus-visible,
+#replay .replay-stepper button:focus-visible,
+#replay .srabbit_speed:focus-visible {
+	outline: 2px solid #38bdf8;
+	outline-offset: 1px;
+}
+
+#replay button:disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+
+#replay .replay-stepper {
+	display: inline-flex;
+	align-items: center;
+	height: 26px;
+	background: rgba(255, 255, 255, 0.06);
+	border: 1px solid rgba(255, 255, 255, 0.14);
+	border-radius: 6px;
+	overflow: hidden;
+}
+
+#replay .replay-stepper button {
+	height: 100%;
+	min-width: 24px;
+	padding: 0 6px;
+	background: transparent;
+	border: 0;
+	border-radius: 0;
+	font-size: 14px;
+}
+
+#replay .replay-stepper .stepper-label {
+	padding: 0 8px;
+	color: #cbd5e1;
+	font-size: 12px;
+	font-weight: 500;
+	white-space: nowrap;
+	user-select: none;
+	font-variant-numeric: tabular-nums;
+	border-left: 1px solid rgba(255, 255, 255, 0.08);
+	border-right: 1px solid rgba(255, 255, 255, 0.08);
+	height: 100%;
+	display: inline-flex;
+	align-items: center;
+}
+
+#replay .replay-stepper.speed-stepper .stepper-label {
+	min-width: 44px;
+	justify-content: center;
+}
+
+#replay .replay-stepper .count {
+	margin-left: 5px;
+	color: #94a3b8;
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+}
+
+#replay .srabbit_speed {
+	padding: 0 8px;
+}
+
+#replay .srabbit_speed option {
+	background: #0d1117;
+	color: #e6edf3;
+}
+
+#replay .timeline {
+	display: flex;
+	align-items: center;
 }
 
 #replay input[type='range'] {
 	margin: 0;
 	padding: 0;
 	width: 100%;
+	height: 6px;
+	accent-color: #38bdf8;
+	cursor: pointer;
 }

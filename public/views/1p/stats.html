@@ -194,6 +194,10 @@
 				left: 1px;
 			}
 
+			#stream_bg.replay-mode .plot-wrap[data-hover-group] {
+				cursor: pointer;
+			}
+
 			.panel.is-hovering {
 				border-color: rgba(56, 189, 248, 0.45);
 			}
@@ -1976,7 +1980,7 @@
 			import Connection from '/js/connection.js';
 			import BaseGame from '/views/BaseGame.js';
 			import Player from '/views/Player.js';
-			import manageReplay from '/views/replay.js';
+			import manageReplay, { seekToPiece, seekToClear } from '/views/replay.js';
 			import addStackRabbitRecommendation from '/views/addStackRabbitRecommendation.js';
 			import { peek, getPercent, readableScoreFomatter } from '/views/utils.js';
 			import {
@@ -3645,6 +3649,27 @@
 						}
 						if (hoverState.group === group) clearHover();
 					});
+					wrap.addEventListener('click', event => {
+						if (!isReplayMode) return;
+						const rect = wrap.getBoundingClientRect();
+						if (rect.width <= 0) return;
+						const x = ((event.clientX - rect.left) / rect.width) * plotW;
+						const slot = Math.floor(x / pitch);
+						if (slot < 0) return;
+						if (group === 'clear') {
+							const idx = clearHoverMeta.drawStart + slot;
+							if (idx < clearHoverMeta.clears.length) {
+								clearHover();
+								seekToClear(idx);
+							}
+						} else if (group === 'piece') {
+							const idx = pieceHoverMeta.drawStart + slot;
+							if (idx < pieceHoverMeta.pieces.length) {
+								clearHover();
+								seekToPiece(idx);
+							}
+						}
+					});
 				}
 			}
 
@@ -3944,6 +3969,7 @@
 			isReplayMode = Boolean(
 				manageReplay(showFrame, { defaultSrabbitRate: true })
 			);
+			streamBg.classList.toggle('replay-mode', isReplayMode);
 			pbsCardEl.hidden = isReplayMode;
 
 			updateEvalAxisTicks();

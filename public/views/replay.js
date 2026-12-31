@@ -3,6 +3,13 @@ import QueryString from '/js/QueryString.js';
 import BinaryFrame from '/js/BinaryFrame.js';
 import { MemoryFrameProjector } from '/js/MemoryFrame.js';
 import { peek } from '/views/utils.js';
+import {
+	MIN_PLAYBACK_SPEED,
+	findAdjacentMistakePieceIndex,
+	findClearFrame,
+	formatPlaybackSpeed,
+	getMistakePieceIndices,
+} from '/views/replay_nav.js';
 import StackRabbit, {
 	DEFAULT_EXPECTIMAX_DEPTH,
 	inferReplayInputSpeed,
@@ -80,7 +87,9 @@ let playing = false,
 	showFrame,
 	play_timeout,
 	srabbit_rate = false,
-	stackRabbit = null;
+	stackRabbit = null,
+	copy_reset_timeout = null,
+	last_mistake_piece_count = -1;
 
 export async function getReplayGame(gameid) {
 	const game_url = `/api/games/${gameid}`;
@@ -213,9 +222,12 @@ async function startReplay(_showFrame, { defaultSrabbitRate = false } = {}) {
 	refs.nextpiece.onclick = getNextByType('pieces');
 	refs.prevclear.onclick = getPrevByType('clears');
 	refs.nextclear.onclick = getNextByType('clears');
+	if (refs.prevmistake) refs.prevmistake.onclick = prevMistake;
+	if (refs.nextmistake) refs.nextmistake.onclick = nextMistake;
 	refs.slower.onclick = slower;
 	refs.faster.onclick = faster;
 	refs.getlink.onclick = getLink;
+	updateSpeedControls();
 
 	if (refs.srabbit_speed) {
 		refs.srabbit_speed.onchange = () => {
@@ -235,7 +247,11 @@ async function startReplay(_showFrame, { defaultSrabbitRate = false } = {}) {
 
 	registerKeybinds();
 
-	if (autoplay) play();
+	if (autoplay) {
+		play();
+	} else {
+		pause();
+	}
 }
 
 function registerKeybinds() {
@@ -272,6 +288,18 @@ function registerKeybinds() {
 					refs.prevpiece.click();
 				}
 				break;
+			case 'b':
+				if (event.altKey) return;
+				if (refs.nextmistake && !refs.nextmistake.disabled) {
+					refs.nextmistake.click();
+				}
+				break;
+			case 'B':
+				if (event.altKey) return;
+				if (refs.prevmistake && !refs.prevmistake.disabled) {
+					refs.prevmistake.click();
+				}
+				break;
 			case ' ':
 				if (playing) {
 					refs.pause.click();
@@ -287,6 +315,50 @@ function registerKeybinds() {
 		// prevent default browser behaviour (scrolling, activating focused button or slider, etc.)
 		event.preventDefault();
 	});
+}
+
+function makeButton(className, text, title) {
+	const button = document.createElement('button');
+	button.type = 'button';
+	button.classList.add(className);
+	button.textContent = text;
+	if (title) button.title = title;
+	return button;
+}
+
+function makeDivider() {
+	const div = document.createElement('div');
+	div.className = 'replay-divider';
+	return div;
+}
+
+function makeStepper(
+	dom_refs,
+	{
+		prevId,
+		nextId,
+		label,
+		prevText = '‹',
+		nextText = '›',
+		prevTitle,
+		nextTitle,
+		className = '',
+	}
+) {
+	const wrap = document.createElement('div');
+	wrap.className = className ? `replay-stepper ${className}` : 'replay-stepper';
+
+	const prevBtn = makeButton(prevId, prevText, prevTitle);
+	const labelEl = document.createElement('span');
+	labelEl.className = 'stepper-label';
+	labelEl.textContent = label;
+	const nextBtn = makeButton(nextId, nextText, nextTitle);
+
+	dom_refs[prevId] = prevBtn;
+	dom_refs[nextId] = nextBtn;
+
+	wrap.append(prevBtn, labelEl, nextBtn);
+	return { wrap, labelEl };
 }
 
 function addReplayControl() {
@@ -307,28 +379,75 @@ function addReplayControl() {
 	const replay_timeline = document.createElement('div');
 	replay_timeline.className = 'timeline';
 
-	[
-		['prevclear', '<< Clear', 'Shift + ←'],
-		['prevpiece', '<< Piece', '←'],
-		['prevframe', '< Frame', 'Alt + ←'],
-		['slower', 'Slower', '<'],
-		['play', 'Play', 'Space'],
-		['pause', 'Pause', 'Space'],
-		['faster', 'Faster', '>'],
-		['nextframe', 'Frame >', 'Alt + →'],
-		['nextpiece', 'Piece >>', '→'],
-		['nextclear', 'Clear >>', 'Shift + →'],
-		['getlink', 'Get Link'],
-	].forEach(([id, text, shortcut]) => {
-		const button = document.createElement('button');
-		button.classList.add(id);
-		button.innerText = text;
-		if (shortcut) button.title = `Shortcut: ${shortcut}`;
+	// Group 1: transport and playback speed
+	const transportGroup = document.createElement('div');
+	transportGroup.className = 'replay-group';
 
-		dom_refs[id] = button;
+	dom_refs.play = makeButton('play', '▶', 'Play (Space)');
+	dom_refs.play.classList.add('replay-btn');
+	dom_refs.pause = makeButton('pause', '❚❚', 'Pause (Space)');
+	dom_refs.pause.classList.add('replay-btn');
 
-		replay_buttons.appendChild(button);
+	const speedStepper = makeStepper(dom_refs, {
+		prevId: 'slower',
+		nextId: 'faster',
+		label: formatPlaybackSpeed(time_scale),
+		prevText: '−',
+		nextText: '+',
+		prevTitle: 'Slower (<)',
+		nextTitle: 'Faster (>)',
+		className: 'speed-stepper',
 	});
+	dom_refs.speed_label = speedStepper.labelEl;
+	transportGroup.append(dom_refs.play, dom_refs.pause, speedStepper.wrap);
+
+	// Group 2: paired seek steppers
+	const seekGroup = document.createElement('div');
+	seekGroup.className = 'replay-group';
+
+	seekGroup.append(
+		makeStepper(dom_refs, {
+			prevId: 'prevframe',
+			nextId: 'nextframe',
+			label: 'Frame',
+			prevTitle: 'Previous Frame (Alt + ←)',
+			nextTitle: 'Next Frame (Alt + →)',
+		}).wrap,
+		makeStepper(dom_refs, {
+			prevId: 'prevpiece',
+			nextId: 'nextpiece',
+			label: 'Piece',
+			prevTitle: 'Previous Piece (←)',
+			nextTitle: 'Next Piece (→)',
+		}).wrap,
+		makeStepper(dom_refs, {
+			prevId: 'prevclear',
+			nextId: 'nextclear',
+			label: 'Clear',
+			prevTitle: 'Previous Clear (Shift + ←)',
+			nextTitle: 'Next Clear (Shift + →)',
+		}).wrap
+	);
+
+	if (srabbit_rate) {
+		const mistakeStepper = makeStepper(dom_refs, {
+			prevId: 'prevmistake',
+			nextId: 'nextmistake',
+			label: 'Mistake+',
+			prevTitle: 'Previous Mistake/Blunder (Shift + B)',
+			nextTitle: 'Next Mistake/Blunder (B)',
+		});
+		const countEl = document.createElement('span');
+		countEl.className = 'count';
+		countEl.textContent = '0';
+		mistakeStepper.labelEl.appendChild(countEl);
+		dom_refs.mistake_count = countEl;
+		seekGroup.appendChild(mistakeStepper.wrap);
+	}
+
+	// Group 3: tools
+	const toolsGroup = document.createElement('div');
+	toolsGroup.className = 'replay-group';
 
 	if (useStackRabbit) {
 		const select = document.createElement('select');
@@ -363,8 +482,24 @@ function addReplayControl() {
 
 		select.value = srabbit_input_speed_param ?? '';
 		dom_refs.srabbit_speed = select;
-		replay_buttons.appendChild(select);
+		toolsGroup.appendChild(select);
 	}
+
+	dom_refs.getlink = makeButton(
+		'getlink',
+		'Link',
+		'Copy link at current timestamp'
+	);
+	dom_refs.getlink.classList.add('replay-btn');
+	toolsGroup.appendChild(dom_refs.getlink);
+
+	replay_buttons.append(
+		transportGroup,
+		makeDivider(),
+		seekGroup,
+		makeDivider(),
+		toolsGroup
+	);
 
 	const playhead = document.createElement('input');
 	playhead.type = 'range';
@@ -395,6 +530,8 @@ function play() {
 	refs.nextpiece.disabled = true;
 	refs.prevclear.disabled = true;
 	refs.nextclear.disabled = true;
+	if (refs.prevmistake) refs.prevmistake.disabled = true;
+	if (refs.nextmistake) refs.nextmistake.disabled = true;
 
 	// align playback to current time
 	const cur_ctime = reference_frame.raw.ctime;
@@ -406,7 +543,7 @@ function play() {
 	showNextFrame();
 }
 
-function pause() {
+function stopPlayback() {
 	playing = false;
 	refs.play.hidden = false;
 	refs.pause.hidden = true;
@@ -414,18 +551,21 @@ function pause() {
 	refs.getlink.disabled = false;
 
 	play_timeout = clearTimeout(play_timeout);
+}
 
-	doFrame(getElapsedFromReference(reference_frame));
+function pause() {
+	stopPlayback();
+	renderFrame(reference_frame);
 }
 
 function nextFrame() {
 	const next_frame = reference_game.frames[reference_frame.idx + 1];
-	doFrame(getElapsedFromReference(next_frame));
+	if (next_frame) renderFrame(next_frame);
 }
 
 function prevFrame() {
 	const prev_frame = reference_game.frames[reference_frame.idx - 1];
-	doFrame(getElapsedFromReference(prev_frame));
+	if (prev_frame) renderFrame(prev_frame);
 }
 
 function getNextByType(type) {
@@ -439,7 +579,7 @@ function getNextByType(type) {
 		);
 
 		const next_frame = reference_game.frames[frame_idx];
-		doFrame(getElapsedFromReference(next_frame));
+		renderFrame(next_frame);
 	};
 }
 
@@ -464,8 +604,79 @@ function getPrevByType(type) {
 			prev_frame = reference_game.frames[frame_idx + 1];
 		}
 
-		doFrame(getElapsedFromReference(prev_frame));
+		renderFrame(prev_frame);
 	};
+}
+
+function prevMistake() {
+	if (!reference_game || !reference_frame) return;
+	const targetIdx = findAdjacentMistakePieceIndex(
+		reference_game.pieces,
+		reference_frame.pieces.length - 1,
+		reference_frame.idx,
+		-1
+	);
+	if (targetIdx < 0) return;
+	renderFrame(reference_game.pieces[targetIdx].frame);
+}
+
+function nextMistake() {
+	if (!reference_game || !reference_frame) return;
+	const targetIdx = findAdjacentMistakePieceIndex(
+		reference_game.pieces,
+		reference_frame.pieces.length - 1,
+		reference_frame.idx,
+		1
+	);
+	if (targetIdx < 0) return;
+	renderFrame(reference_game.pieces[targetIdx].frame);
+}
+
+function updateMistakeControls() {
+	if (!refs?.mistake_count || !reference_game) return;
+	const mistakes = getMistakePieceIndices(reference_game.pieces);
+	const currentPieceIdx = reference_frame
+		? reference_frame.pieces.length - 1
+		: -1;
+	const pos = mistakes.indexOf(currentPieceIdx);
+	refs.mistake_count.textContent =
+		pos >= 0 ? `${pos + 1}/${mistakes.length}` : String(mistakes.length);
+
+	if (playing || !reference_frame) {
+		refs.prevmistake.disabled = true;
+		refs.nextmistake.disabled = true;
+		return;
+	}
+	refs.prevmistake.disabled =
+		findAdjacentMistakePieceIndex(
+			reference_game.pieces,
+			currentPieceIdx,
+			reference_frame.idx,
+			-1
+		) < 0;
+	refs.nextmistake.disabled =
+		findAdjacentMistakePieceIndex(
+			reference_game.pieces,
+			currentPieceIdx,
+			reference_frame.idx,
+			1
+		) < 0;
+}
+
+export function seekToPiece(pieceIndex) {
+	const frame = reference_game?.pieces?.[pieceIndex]?.frame;
+	if (!frame) return false;
+	if (playing) stopPlayback();
+	renderFrame(frame);
+	return true;
+}
+
+export function seekToClear(clearIndex) {
+	const frame = findClearFrame(reference_game?.frames, clearIndex);
+	if (!frame) return false;
+	if (playing) stopPlayback();
+	renderFrame(frame);
+	return true;
 }
 
 let gameIdx = 0,
@@ -522,6 +733,13 @@ async function askStackRabbit(piece_evt, game, prior_piece_evt = null) {
 		console.log(
 			`Computed StackRabbit recommendation in ${Date.now() - then}ms.`
 		);
+		if (
+			!playing &&
+			reference_frame &&
+			piece_evt === peek(reference_frame.pieces)
+		) {
+			showFrame(reference_frame);
+		}
 	} catch (err) {
 		console.warn(`Unable to fetch StackRabbit recomendation: ${err.message}`);
 	}
@@ -556,6 +774,15 @@ async function askStackRabbit(piece_evt, game, prior_piece_evt = null) {
 			if (!event) {
 				delete prior_piece_evt.rating_params;
 				prior_piece_evt.rating_skipped = true;
+			} else if (game === reference_game) {
+				updateMistakeControls();
+				if (
+					!playing &&
+					reference_frame &&
+					prior_piece_evt.index < reference_frame.pieces.length
+				) {
+					showFrame(reference_frame);
+				}
 			}
 		} catch (err) {
 			console.warn(`Unable to rate StackRabbit move: ${err.message}`);
@@ -575,13 +802,31 @@ function getLink() {
 		href += `?ts=${ts}`;
 	}
 
-	// fire and forget!
-	navigator.clipboard.writeText(href);
+	Promise.resolve(navigator.clipboard?.writeText(href))
+		.then(() => {
+			if (!refs?.getlink) return;
+			clearTimeout(copy_reset_timeout);
+			refs.getlink.textContent = 'Copied';
+			copy_reset_timeout = setTimeout(() => {
+				refs.getlink.textContent = 'Link';
+			}, 1200);
+		})
+		.catch(() => {});
+}
+
+function updateSpeedControls() {
+	if (refs?.speed_label) {
+		refs.speed_label.textContent = formatPlaybackSpeed(time_scale);
+	}
+	if (refs?.slower) {
+		refs.slower.disabled = time_scale <= MIN_PLAYBACK_SPEED;
+	}
 }
 
 function faster() {
 	// some complication here :(
 	// changing the time scale needs to change the reference start_time too.
+	const wasPlaying = playing;
 
 	if (time_scale >= 1) {
 		time_scale += 1;
@@ -589,47 +834,68 @@ function faster() {
 		time_scale = Math.min(1, time_scale * 2);
 	}
 
-	pause();
-	play();
+	updateSpeedControls();
+
+	if (wasPlaying) {
+		pause();
+		play();
+	}
 }
 
 function slower() {
 	// some complication here :(
 	// changing the time scale needs to change the reference start_time too.
+	if (time_scale <= MIN_PLAYBACK_SPEED) return;
+	const wasPlaying = playing;
 
 	if (time_scale > 1) {
 		time_scale -= 1;
 	} else {
-		time_scale /= 2;
+		time_scale = Math.max(MIN_PLAYBACK_SPEED, time_scale / 2);
 	}
 
-	pause();
-	play();
+	updateSpeedControls();
+
+	if (wasPlaying) {
+		pause();
+		play();
+	}
 }
 
 function getElapsedFromReference(frame) {
 	return frame.raw.ctime - reference_game.frames[0].raw.ctime;
 }
 
-function doFrame(ms) {
-	reference_frame = reference_game.getFrameAtElapsed(ms);
+function renderFrame(frame) {
+	if (!frame) return;
+	reference_frame = frame;
 
 	showFrame(reference_frame);
 
-	refs.playhead.value = getElapsedFromReference(reference_frame);
-	refs.playhead.title = refs.playhead.value;
+	const elapsed = getElapsedFromReference(reference_frame);
+	refs.playhead.value = elapsed;
+	refs.playhead.title = elapsed;
 
+	const pieceCount = reference_frame.pieces.length;
 	if (!playing) {
 		refs.nextframe.disabled =
-			ms >= getElapsedFromReference(peek(reference_game.frames));
-		refs.prevframe.disabled = ms <= 0;
-		refs.nextpiece.disabled =
-			reference_frame.pieces.length >= reference_game.pieces.length;
-		refs.prevpiece.disabled = reference_frame.pieces.length < 1;
+			reference_frame.idx >= reference_game.frames.length - 1;
+		refs.prevframe.disabled = reference_frame.idx <= 0;
+		refs.nextpiece.disabled = pieceCount >= reference_game.pieces.length;
+		refs.prevpiece.disabled = pieceCount < 1;
 		refs.nextclear.disabled =
 			reference_frame.clears.length >= reference_game.clears.length;
 		refs.prevclear.disabled = reference_frame.clears.length < 1;
+		last_mistake_piece_count = pieceCount;
+		updateMistakeControls();
+	} else if (pieceCount !== last_mistake_piece_count) {
+		last_mistake_piece_count = pieceCount;
+		updateMistakeControls();
 	}
+}
+
+function doFrame(ms) {
+	renderFrame(reference_game.getFrameAtElapsed(ms));
 }
 
 function showNextFrame() {
@@ -649,7 +915,7 @@ function showNextFrame() {
 
 	play_timeout = setTimeout(() => {
 		play_timeout = null;
-		doFrame(getElapsedFromReference(next_frame));
+		renderFrame(next_frame);
 		showNextFrame();
 	}, send_delay);
 }
