@@ -1,0 +1,4063 @@
+<!doctype html>
+<html>
+	<head>
+		<meta charset="utf-8" />
+		<title>NestrisChamps: Commentator 2</title>
+		<style>
+			@font-face {
+				font-family: 'Silkscreen';
+				src: url('/fonts/Silkscreen-Regular.ttf') format('truetype');
+				font-weight: 400;
+				font-style: normal;
+			}
+
+			@font-face {
+				font-family: 'Silkscreen';
+				src: url('/fonts/Silkscreen-Bold.ttf') format('truetype');
+				font-weight: 700;
+				font-style: normal;
+			}
+
+			:root {
+				--bg: #080a0f;
+				--surface: #0f1219;
+				--surface-alt: #0b0e14;
+				--border: #222938;
+				--divider: #1c2333;
+				--text: #e6ebf5;
+				--muted: #7c879c;
+				--dim: #4c566a;
+
+				--p1: #38bdf8;
+				--p1-fill: rgba(56, 189, 248, 0.14);
+				--p2: #facc15;
+				--p2-fill: rgba(250, 204, 21, 0.14);
+
+				--lead: #34d399;
+				--lag: #ef4444;
+				--drought: #f97316;
+				--panic: #ef4444;
+				--blunder: #ff2e88;
+
+				--pill-dr: #f97316;
+				--pill-tr: #9f5dc3;
+				--pill-cv: #ef4444;
+				--pill-dw: #f8f81b;
+				--pill-cs: #53bab2;
+
+				--slate-bg: #121722;
+				--slate-border: #283246;
+				--slate-tag: #1e2636;
+				--slate-tag-border: #334155;
+				--slate-text: #cbd5e1;
+
+				--font-label: 'Silkscreen', ui-monospace, monospace;
+				--font-mono:
+					'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, Consolas,
+					monospace;
+			}
+
+			* {
+				box-sizing: border-box;
+			}
+
+			html,
+			body {
+				margin: 0;
+				padding: 0;
+				width: 1920px;
+				height: 1080px;
+				overflow: hidden;
+				background: transparent;
+				color: var(--text);
+				font-family: var(--font-mono);
+				font-variant-numeric: tabular-nums;
+				-webkit-font-smoothing: antialiased;
+			}
+
+			#stream_bg {
+				position: relative;
+				width: 1920px;
+				height: 1080px;
+				padding: 12px;
+				display: grid;
+				grid-template-columns: 678px 520px 678px;
+				column-gap: 10px;
+				background: var(--bg);
+				overflow: hidden;
+			}
+
+			.panel {
+				background: var(--surface);
+				border: 1px solid var(--border);
+				border-radius: 4px;
+				overflow: hidden;
+				min-height: 0;
+			}
+
+			.col-left,
+			.col-center,
+			.col-right {
+				display: flex;
+				flex-direction: column;
+				gap: 8px;
+				min-height: 0;
+				height: 1056px;
+			}
+
+			.micro-label {
+				font-family: var(--font-label);
+				font-size: 9px;
+				line-height: 11px;
+				letter-spacing: 0.04em;
+				color: var(--muted);
+				text-transform: uppercase;
+				white-space: nowrap;
+			}
+
+			.track-divider {
+				height: 1px;
+				width: 100%;
+				background: var(--divider);
+				flex-shrink: 0;
+			}
+
+			.p1-txt {
+				color: var(--p1);
+			}
+
+			.p2-txt {
+				color: var(--p2);
+			}
+
+			/* === WING PLOT SPINE (6px + 628px + 36px + 6px = 676px) === */
+			.plot-row {
+				display: grid;
+				grid-template-columns: 628px 36px;
+				padding: 0 6px;
+				align-items: stretch;
+				min-height: 0;
+			}
+
+			.plot-wrap {
+				position: relative;
+				width: 628px;
+				background: var(--surface-alt);
+				border-radius: 2px;
+				overflow: hidden;
+			}
+
+			canvas.plot {
+				display: block;
+				width: 628px;
+				background: transparent;
+			}
+
+			canvas.y-gutter {
+				display: block;
+				width: 36px;
+				background: transparent;
+			}
+
+			.plot-hint {
+				position: absolute;
+				inset: 0;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				font-size: 11px;
+				color: var(--dim);
+				pointer-events: none;
+				text-align: center;
+			}
+
+			.plot-hint.hidden {
+				display: none;
+			}
+
+			.panel-head {
+				padding: 0 10px;
+				display: flex;
+				flex-direction: column;
+				justify-content: center;
+				flex-shrink: 0;
+			}
+
+			.head-top {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 10px;
+				height: 18px;
+			}
+
+			.head-stats {
+				display: flex;
+				align-items: center;
+				gap: 10px;
+				font-size: 10px;
+				line-height: 13px;
+				color: var(--muted);
+				white-space: nowrap;
+			}
+
+			.head-stats strong {
+				color: var(--text);
+				font-weight: 700;
+			}
+
+			.head-kpis {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 10px;
+				height: 26px;
+			}
+
+			.kpi-pair {
+				display: flex;
+				align-items: baseline;
+				gap: 8px;
+				white-space: nowrap;
+			}
+
+			.kpi-pair.right {
+				flex-direction: row-reverse;
+			}
+
+			.kpi-num {
+				font-size: 19px;
+				font-weight: 700;
+				line-height: 22px;
+				letter-spacing: -0.02em;
+			}
+
+			.kpi-detail {
+				font-size: 10px;
+				line-height: 13px;
+				color: var(--muted);
+			}
+
+			.kpi-detail strong {
+				color: var(--text);
+				font-weight: 700;
+			}
+
+			.legend-chip {
+				display: inline-flex;
+				align-items: center;
+				gap: 4px;
+			}
+
+			.legend-line {
+				width: 10px;
+				height: 2px;
+				border-radius: 1px;
+				display: inline-block;
+			}
+
+			.legend-line.dashed {
+				background: repeating-linear-gradient(
+					to right,
+					currentColor 0,
+					currentColor 3px,
+					transparent 3px,
+					transparent 6px
+				);
+			}
+
+			.tri-down {
+				width: 0;
+				height: 0;
+				border-left: 4px solid transparent;
+				border-right: 4px solid transparent;
+				border-top: 6px solid var(--blunder);
+				display: inline-block;
+			}
+
+			/* === LEFT WING (678 x 1056) === */
+			#panel_l1 {
+				height: 144px;
+				display: flex;
+				flex-direction: column;
+				position: relative;
+			}
+
+			.l1-head {
+				height: 24px;
+				padding: 0 10px;
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				flex-shrink: 0;
+			}
+
+			.runways-body {
+				flex: 1;
+				padding: 6px 8px;
+				display: flex;
+				flex-direction: column;
+				justify-content: center;
+				gap: 5px;
+				position: relative;
+			}
+
+			#stream_bg.runways-hidden .runways-rows {
+				visibility: hidden;
+			}
+
+			.runways-hidden-note {
+				display: none;
+				position: absolute;
+				inset: 0;
+				align-items: center;
+				justify-content: center;
+				font-family: var(--font-label);
+				font-size: 10px;
+				letter-spacing: 0.08em;
+				color: var(--dim);
+			}
+
+			#stream_bg.runways-hidden .runways-hidden-note {
+				display: flex;
+			}
+
+			.runways-rows {
+				display: flex;
+				flex-direction: column;
+				gap: 5px;
+			}
+
+			.rw-row {
+				height: 31px;
+				padding: 0 8px;
+				display: grid;
+				grid-template-columns: 106px 112px 1fr 112px 106px;
+				column-gap: 6px;
+				align-items: center;
+				border-radius: 2px;
+				border: 1px solid transparent;
+				background: var(--surface-alt);
+			}
+
+			.rw-row.hidden {
+				visibility: hidden;
+			}
+
+			.rw-row.active {
+				border-color: rgba(255, 255, 255, 0.22);
+				background: rgba(255, 255, 255, 0.04);
+			}
+
+			.rw-proj {
+				display: flex;
+				align-items: baseline;
+				gap: 4px;
+				font-size: 9px;
+				color: var(--muted);
+				white-space: nowrap;
+			}
+
+			.rw-proj.p2 {
+				justify-content: flex-end;
+			}
+
+			.rw-proj strong {
+				font-size: 11px;
+				font-weight: 600;
+				color: #8a95ab;
+			}
+
+			.rw-proj.is-hidden {
+				visibility: hidden;
+			}
+
+			.rw-val {
+				display: flex;
+				align-items: baseline;
+				gap: 4px;
+				font-size: 13px;
+				font-weight: 700;
+				color: var(--text);
+				white-space: nowrap;
+			}
+
+			.rw-val.p1 {
+				justify-content: flex-end;
+			}
+
+			.rw-val.p2 {
+				justify-content: flex-start;
+			}
+
+			.rw-val .rw-kind {
+				font-family: var(--font-label);
+				font-size: 7px;
+				color: #7c879c;
+				font-weight: 400;
+			}
+
+			.rw-val.leader.p1 {
+				color: var(--p1);
+			}
+
+			.rw-val.leader.p2 {
+				color: var(--p2);
+			}
+
+			.rw-center {
+				display: grid;
+				grid-template-columns: 28px 72px 62px;
+				column-gap: 5px;
+				align-items: center;
+				justify-content: center;
+				white-space: nowrap;
+			}
+
+			.rw-thresh {
+				font-family: var(--font-mono);
+				font-size: 10px;
+				font-weight: 700;
+				color: var(--muted);
+			}
+
+			.rw-row.active .rw-thresh {
+				color: var(--text);
+			}
+
+			.rw-pill {
+				font-size: 11px;
+				font-weight: 700;
+				line-height: 17px;
+				padding: 0 6px;
+				border-radius: 2px;
+				background: rgba(255, 255, 255, 0.06);
+				color: var(--muted);
+				min-width: 68px;
+				text-align: center;
+			}
+
+			.rw-pill.p1-lead {
+				background: var(--p1-fill);
+				color: var(--p1);
+			}
+
+			.rw-pill.p2-lead {
+				background: var(--p2-fill);
+				color: var(--p2);
+			}
+
+			.rw-pace-badge {
+				visibility: hidden;
+				font-family: var(--font-label);
+				font-size: 7px;
+				line-height: 14px;
+				padding: 0 4px;
+				border-radius: 2px;
+				background: var(--slate-tag);
+				border: 1px solid var(--slate-tag-border);
+				color: var(--slate-text);
+				text-align: center;
+				white-space: nowrap;
+			}
+
+			.rw-pace-badge.visible {
+				visibility: visible;
+			}
+
+			#panel_l2 {
+				height: 360px;
+				display: flex;
+				flex-direction: column;
+			}
+
+			#panel_l2 .panel-head {
+				height: 48px;
+			}
+
+			#panel_l2 .plot-row {
+				height: 309px;
+				padding-top: 2px;
+				padding-bottom: 3px;
+			}
+
+			#pace_canvas,
+			#pace_axis {
+				height: 304px;
+			}
+
+			#panel_l3 {
+				height: 268px;
+				display: flex;
+				flex-direction: column;
+			}
+
+			#panel_l3 .panel-head {
+				height: 48px;
+			}
+
+			#panel_l3 .plot-row {
+				height: 217px;
+				padding-top: 2px;
+				padding-bottom: 3px;
+			}
+
+			#trt_canvas,
+			#trt_axis {
+				height: 212px;
+			}
+
+			#panel_l4 {
+				height: 260px;
+				display: flex;
+				flex-direction: column;
+			}
+
+			#panel_l4 .panel-head {
+				height: 48px;
+			}
+
+			#panel_l4 .plot-row {
+				height: 209px;
+				padding-top: 2px;
+				padding-bottom: 3px;
+			}
+
+			#eff_canvas,
+			#eff_axis {
+				height: 204px;
+			}
+
+			/* === CENTER COLUMN (520 x 1056) === */
+			#panel_c1 {
+				height: 142px;
+				display: flex;
+				flex-direction: column;
+			}
+
+			.c1-accent {
+				height: 2px;
+				width: 100%;
+				display: grid;
+				grid-template-columns: 1fr 1fr;
+				flex-shrink: 0;
+			}
+
+			.c1-accent .a-p1 {
+				background: var(--p1);
+			}
+
+			.c1-accent .a-p2 {
+				background: var(--p2);
+			}
+
+			.c1-body {
+				height: 138px;
+				padding: 2px 8px 4px;
+				display: flex;
+				flex-direction: column;
+				justify-content: space-between;
+			}
+
+			.c1-id-row {
+				height: 46px;
+				display: grid;
+				grid-template-columns: 1fr 1px 1fr;
+				column-gap: 10px;
+				align-items: center;
+			}
+
+			.c1-heart-sep {
+				width: 1px;
+				height: 16px;
+				background: #2b3447;
+			}
+
+			.id-side {
+				display: flex;
+				align-items: center;
+				gap: 7px;
+				min-width: 0;
+			}
+
+			.id-side.p2 {
+				flex-direction: row-reverse;
+				text-align: right;
+			}
+
+			.flag {
+				width: 36px;
+				height: 24px;
+				flex-shrink: 0;
+				border-radius: 2px;
+				border: 1px solid var(--border);
+				background: var(--surface-alt);
+				overflow: hidden;
+			}
+
+			.flag img {
+				width: 100%;
+				height: 100%;
+				object-fit: cover;
+				display: block;
+			}
+
+			.name-wrap {
+				flex: 1;
+				min-width: 0;
+				display: flex;
+				flex-direction: column;
+				justify-content: center;
+			}
+
+			.player-name {
+				font-size: 15px;
+				font-weight: 700;
+				line-height: 18px;
+				text-transform: uppercase;
+				color: var(--text);
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
+			}
+
+			.player-seed {
+				display: none;
+				font-family: var(--font-label);
+				font-size: 8px;
+				line-height: 10px;
+				letter-spacing: 0.06em;
+				color: var(--muted);
+				text-transform: uppercase;
+			}
+
+			.id-side.has-seed .player-seed {
+				display: block;
+			}
+
+			.hearts {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: flex-end;
+				gap: 2px;
+				max-width: 46px;
+				flex-shrink: 0;
+				font-size: 0;
+			}
+
+			.id-side.p2 .hearts {
+				justify-content: flex-start;
+			}
+
+			.hearts span {
+				width: 13px;
+				height: 12px;
+				display: block;
+				background: url('/views/heart_grey.png') center / contain no-repeat;
+				image-rendering: pixelated;
+			}
+
+			.hearts span.win {
+				background-image: url('/views/heart_red.png');
+			}
+
+			.c1-score-row {
+				height: 62px;
+				display: grid;
+				grid-template-columns: 1fr 148px 1fr;
+				column-gap: 8px;
+				align-items: center;
+			}
+
+			.hero-score {
+				font-size: 28px;
+				font-weight: 700;
+				line-height: 32px;
+				letter-spacing: -0.03em;
+				color: var(--text);
+				white-space: nowrap;
+				padding-bottom: 2px;
+			}
+
+			.hero-score.p1 {
+				text-align: left;
+				border-bottom: 2px solid var(--p1);
+			}
+
+			.hero-score.p2 {
+				text-align: right;
+				border-bottom: 2px solid var(--p2);
+			}
+
+			.delta-core {
+				height: 54px;
+				display: flex;
+				flex-direction: column;
+				align-items: center;
+				justify-content: center;
+				background: var(--surface-alt);
+				border: 1px solid var(--divider);
+				border-radius: 3px;
+				padding: 3px 6px;
+			}
+
+			.delta-score {
+				font-size: 20px;
+				font-weight: 700;
+				line-height: 22px;
+				letter-spacing: -0.02em;
+				color: var(--text);
+				white-space: nowrap;
+			}
+
+			.delta-sub-row {
+				display: flex;
+				align-items: baseline;
+				gap: 8px;
+				margin-top: 2px;
+				white-space: nowrap;
+			}
+
+			.delta-tetris {
+				font-size: 12px;
+				font-weight: 700;
+				line-height: 14px;
+				color: var(--text);
+			}
+
+			.delta-lines {
+				font-size: 11px;
+				line-height: 13px;
+				color: var(--muted);
+			}
+
+			.c1-sub-row {
+				height: 24px;
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				font-size: 10px;
+				line-height: 14px;
+				color: var(--muted);
+				padding: 0 2px;
+				border-top: 1px solid var(--divider);
+			}
+
+			.c1-sub-side {
+				display: flex;
+				align-items: center;
+				gap: 6px;
+				white-space: nowrap;
+			}
+
+			.c1-sub-side.p2 {
+				flex-direction: row-reverse;
+			}
+
+			.out-badge {
+				display: inline-block;
+				padding: 0 5px;
+				border-radius: 2px;
+				background: rgba(239, 68, 68, 0.22);
+				border: 1px solid rgba(239, 68, 68, 0.75);
+				color: #fca5a5;
+				font-family: var(--font-label);
+				font-size: 8px;
+				line-height: 13px;
+				font-weight: 700;
+			}
+
+			/* Panel C2: Story Cue Strip (86px fixed) */
+			#panel_c2 {
+				height: 86px;
+				padding: 2px 8px;
+				display: flex;
+				flex-direction: column;
+				justify-content: center;
+				gap: 4px;
+				position: relative;
+			}
+
+			.story-idle {
+				position: absolute;
+				inset: 0;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				font-family: var(--font-label);
+				font-size: 9px;
+				letter-spacing: 0.08em;
+				color: var(--dim);
+				pointer-events: none;
+			}
+
+			.story-cue {
+				height: 24px;
+				width: 100%;
+				padding: 0 6px;
+				background: var(--slate-bg);
+				border: 1px solid var(--slate-border);
+				border-radius: 3px;
+				color: var(--slate-text);
+				display: flex;
+				align-items: center;
+				gap: 7px;
+				font-size: 10px;
+				line-height: 20px;
+				overflow: hidden;
+				white-space: nowrap;
+			}
+
+			.story-cue.empty {
+				display: none;
+			}
+
+			.cue-tag {
+				flex-shrink: 0;
+				padding: 0 5px;
+				height: 16px;
+				line-height: 14px;
+				font-family: var(--font-label);
+				font-size: 7.5px;
+				letter-spacing: 0.03em;
+				border-radius: 2px;
+				background: var(--slate-tag);
+				border: 1px solid var(--slate-tag-border);
+				color: var(--slate-text);
+				display: inline-flex;
+				align-items: center;
+			}
+
+			.cue-tag.urgent {
+				background: rgba(239, 68, 68, 0.16);
+				border: 1px solid rgba(239, 68, 68, 0.55);
+				color: #fca5a5;
+			}
+
+			.cue-body {
+				flex: 1;
+				min-width: 0;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				white-space: nowrap;
+				font-size: 10px;
+				color: var(--slate-text);
+			}
+
+			.cue-p1,
+			.cue-p2 {
+				display: inline-flex;
+				align-items: center;
+				gap: 3px;
+				font-weight: 700;
+			}
+
+			.cue-p1 {
+				color: var(--p1);
+			}
+
+			.cue-p2 {
+				color: var(--p2);
+			}
+
+			.cue-dot {
+				width: 6px;
+				height: 6px;
+				border-radius: 1px;
+				display: inline-block;
+				flex-shrink: 0;
+			}
+
+			.cue-p1 .cue-dot {
+				background: var(--p1);
+			}
+
+			.cue-p2 .cue-dot {
+				background: var(--p2);
+			}
+
+			/* Side-by-side pair wrappers (C3, C4, C5) */
+			.pair-grid {
+				display: grid;
+				grid-template-columns: 256px 256px;
+				column-gap: 8px;
+			}
+
+			/* Panel C3: Next & Core Meta (80px) */
+			#panel_c3 {
+				height: 80px;
+			}
+
+			.meta-card {
+				height: 80px;
+				padding: 6px;
+				display: grid;
+				grid-template-columns: 100px 136px;
+				column-gap: 6px;
+				align-items: center;
+			}
+
+			.meta-card.p2 {
+				grid-template-columns: 136px 100px;
+			}
+
+			.meta-card.p2 .next-shell {
+				order: 2;
+			}
+
+			.meta-card.p2 .core-stats {
+				order: 1;
+			}
+
+			.next-shell {
+				width: 100px;
+				height: 64px;
+				background: var(--surface-alt);
+				border: 1px solid var(--divider);
+				border-radius: 2px;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				position: relative;
+				overflow: hidden;
+			}
+
+			.next-label {
+				position: absolute;
+				top: 2px;
+				left: 4px;
+				font-family: var(--font-label);
+				font-size: 7px;
+				line-height: 8px;
+				color: var(--dim);
+				pointer-events: none;
+			}
+
+			.meta-card.p2 .next-label {
+				left: auto;
+				right: 4px;
+			}
+
+			.next-piece {
+				box-sizing: content-box;
+				width: 93px;
+				height: 45px;
+				padding: 0;
+				margin-top: 5px;
+			}
+
+			.core-stats {
+				width: 136px;
+				height: 64px;
+				display: flex;
+				flex-direction: column;
+				justify-content: space-between;
+			}
+
+			.core-top {
+				display: grid;
+				grid-template-columns: 34px 44px 1fr;
+				column-gap: 3px;
+				height: 40px;
+			}
+
+			.mini-kpi {
+				background: var(--surface-alt);
+				border: 1px solid var(--divider);
+				border-radius: 2px;
+				padding: 2px 3px;
+				display: flex;
+				flex-direction: column;
+				justify-content: space-between;
+			}
+
+			.mini-kpi .micro-label {
+				font-size: 7px;
+				line-height: 9px;
+			}
+
+			.mini-kpi .val {
+				font-size: 13px;
+				font-weight: 700;
+				line-height: 15px;
+				color: var(--text);
+				white-space: nowrap;
+			}
+
+			.mini-kpi .val .sub {
+				font-size: 9px;
+				font-weight: 600;
+				color: var(--muted);
+			}
+
+			.core-bottom {
+				height: 20px;
+				padding: 0 4px;
+				background: var(--surface-alt);
+				border: 1px solid var(--divider);
+				border-radius: 2px;
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				font-size: 9px;
+				line-height: 11px;
+				white-space: nowrap;
+			}
+
+			.core-bottom .lbl {
+				font-family: var(--font-label);
+				font-size: 7px;
+				color: #8a95ab;
+				margin-right: 2px;
+			}
+
+			.core-bottom .num {
+				font-weight: 700;
+				color: var(--text);
+			}
+
+			.core-bottom .num .sub {
+				color: var(--muted);
+				font-weight: 500;
+			}
+
+			/* Panel C4: Adjacent 3x Playfield Cards (491px) */
+			#panel_c4 {
+				height: 491px;
+			}
+
+			.board-card {
+				position: relative;
+				height: 491px;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				background: var(--surface);
+			}
+
+			.board-field {
+				position: relative;
+				box-sizing: content-box;
+				width: 237px;
+				height: 477px;
+				padding: 2px;
+				background: #000;
+				box-shadow: 0 0 0 1px var(--divider);
+			}
+
+			.simul-tetris {
+				display: none;
+				position: absolute;
+				top: 50%;
+				left: 50%;
+				transform: translate(-50%, -50%);
+				z-index: 20;
+				pointer-events: none;
+				max-width: 214px;
+				filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.85));
+			}
+
+			.simul-tetris.active {
+				display: block;
+			}
+
+			/* Panel C5: Drought, I-Conv & Board State Footer (225px) */
+			#panel_c5 {
+				height: 225px;
+			}
+
+			.footer-card {
+				height: 225px;
+				padding: 8px 8px 7px;
+				display: flex;
+				flex-direction: column;
+				justify-content: space-between;
+			}
+
+			.drought-head {
+				height: 16px;
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				font-size: 9px;
+				line-height: 13px;
+			}
+
+			.dcount {
+				color: var(--muted);
+				white-space: nowrap;
+			}
+
+			.dcount strong {
+				color: var(--text);
+			}
+
+			.dcount.active strong {
+				color: var(--drought);
+			}
+
+			.dcount.max-panic strong {
+				color: var(--panic);
+			}
+
+			.iconv-summary {
+				color: var(--muted);
+				white-space: nowrap;
+			}
+
+			.iconv-summary strong {
+				color: var(--text);
+			}
+
+			.bar-row {
+				display: grid;
+				grid-template-columns: 34px 168px 24px;
+				column-gap: 6px;
+				align-items: center;
+				height: 16px;
+			}
+
+			.bar-row.iconv-bar-row {
+				height: 13px;
+			}
+
+			.bar-row .blabel {
+				font-family: var(--font-label);
+				font-size: 7.5px;
+				line-height: 10px;
+				color: var(--muted);
+				text-transform: uppercase;
+			}
+
+			.bar-row canvas {
+				display: block;
+				background: var(--surface-alt);
+				border-radius: 1px;
+			}
+
+			.bar-row .bval {
+				font-size: 9.5px;
+				font-weight: 700;
+				line-height: 12px;
+				text-align: right;
+				color: var(--text);
+			}
+
+			.bar-row .bval.panic {
+				color: var(--drought);
+			}
+
+			.bar-row .bval.max-panic {
+				color: var(--panic);
+			}
+
+			.state-row {
+				height: 22px;
+				padding-top: 4px;
+				border-top: 1px solid var(--divider);
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 4px;
+			}
+
+			.board-height-badge {
+				font-size: 10px;
+				font-weight: 700;
+				color: var(--text);
+				white-space: nowrap;
+			}
+
+			.state-pills {
+				display: flex;
+				align-items: center;
+				gap: 4px;
+			}
+
+			.state-pill {
+				font-family: var(--font-label);
+				font-size: 8px;
+				line-height: 14px;
+				padding: 0 5px;
+				border-radius: 2px;
+				border: 1px solid var(--divider);
+				background: var(--surface-alt);
+				color: var(--dim);
+				text-align: center;
+				min-width: 26px;
+			}
+
+			.state-pill.dr.active {
+				background: var(--pill-dr);
+				border-color: transparent;
+				color: #080a0f;
+				font-weight: 700;
+			}
+
+			.state-pill.tr.active {
+				background: var(--pill-tr);
+				border-color: transparent;
+				color: #fff;
+				font-weight: 700;
+			}
+
+			.state-pill.tr.covered {
+				background: var(--pill-cv);
+				border-color: transparent;
+				color: #fff;
+				font-weight: 700;
+			}
+
+			.state-pill.dw.active {
+				background: var(--pill-dw);
+				border-color: transparent;
+				color: #080a0f;
+				font-weight: 700;
+			}
+
+			.state-pill.cs.active {
+				background: var(--pill-cs);
+				border-color: transparent;
+				color: #080a0f;
+				font-weight: 700;
+			}
+
+			.footer-summary {
+				padding-top: 5px;
+				border-top: 1px solid var(--divider);
+				display: flex;
+				flex-direction: column;
+				gap: 4px;
+				font-size: 9.5px;
+				line-height: 13px;
+				color: var(--muted);
+				white-space: nowrap;
+			}
+
+			.footer-summary-row {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+			}
+
+			.footer-summary strong {
+				color: var(--text);
+				font-weight: 700;
+			}
+
+			/* === RIGHT WING (678 x 1056) === */
+			#panel_r1 {
+				height: 366px;
+				display: flex;
+				flex-direction: column;
+			}
+
+			#panel_r1 .panel-head {
+				height: 54px;
+				gap: 2px;
+			}
+
+			#panel_r1 .plot-row {
+				height: 309px;
+				padding-top: 4px;
+				padding-bottom: 5px;
+			}
+
+			#acc_canvas,
+			#acc_axis {
+				height: 300px;
+			}
+
+			#panel_r2 {
+				height: 314px;
+				display: flex;
+				flex-direction: column;
+			}
+
+			#panel_r2 .panel-head {
+				height: 48px;
+				gap: 2px;
+			}
+
+			#panel_r2 .plot-row {
+				height: 263px;
+				padding-top: 2px;
+				padding-bottom: 3px;
+			}
+
+			#height_canvas,
+			#height_axis {
+				height: 258px;
+			}
+
+			#panel_r3 {
+				height: 360px;
+				display: flex;
+				flex-direction: column;
+			}
+
+			/* .no-srabbit collapses R1 ONLY inside Right Wing */
+			#stream_bg.no-srabbit #panel_r1 {
+				display: none;
+			}
+
+			#stream_bg.no-srabbit #panel_r2 {
+				height: 524px;
+			}
+
+			#stream_bg.no-srabbit #panel_r2 .plot-row {
+				height: 473px;
+			}
+
+			#stream_bg.no-srabbit #height_canvas,
+			#stream_bg.no-srabbit #height_axis {
+				height: 468px;
+			}
+
+			#stream_bg.no-srabbit #panel_r3 {
+				height: 524px;
+			}
+
+			/* Panel R3: 7-Piece RNG · I-Clutch */
+			#panel_r3 .panel-head {
+				height: 48px;
+				gap: 2px;
+			}
+
+			.r3-body {
+				flex: 1;
+				padding: 10px 10px 10px;
+				display: flex;
+				flex-direction: column;
+				justify-content: space-between;
+				gap: 10px;
+				min-height: 0;
+			}
+
+			.rng-chart-wrap {
+				flex: 1;
+				min-height: 0;
+				display: flex;
+				flex-direction: column;
+				gap: 0;
+			}
+
+			.rng-bars-stage {
+				flex: 1;
+				min-height: 112px;
+				position: relative;
+				display: grid;
+				grid-template-columns: repeat(7, 1fr);
+				column-gap: 6px;
+				background: var(--surface-alt);
+				border: 1px solid var(--divider);
+				border-radius: 3px 3px 0 0;
+				border-bottom: 0;
+				padding: 14px 8px 6px;
+			}
+
+			.rng-bars-overlay {
+				position: absolute;
+				inset: 14px 8px 6px;
+				pointer-events: none;
+				z-index: 2;
+			}
+
+			.rng-exp-line {
+				position: absolute;
+				left: 0;
+				right: 0;
+				border-top: 1px dashed rgba(230, 235, 245, 0.35);
+				pointer-events: none;
+			}
+
+			.rng-exp-label {
+				position: absolute;
+				left: 0;
+				top: -13px;
+				font-size: 8px;
+				font-weight: 700;
+				color: var(--muted);
+				background: var(--surface-alt);
+				padding: 0 3px 0 1px;
+			}
+
+			.rng-col {
+				display: flex;
+				flex-direction: column;
+				align-items: center;
+				justify-content: flex-end;
+				gap: 4px;
+				height: 100%;
+				padding: 0 2px;
+				position: relative;
+				z-index: 1;
+			}
+
+			.rng-col.is-i::before {
+				content: '';
+				position: absolute;
+				left: 0;
+				right: 0;
+				bottom: -6px;
+				height: calc(var(--i-bar-pct, 60%) + 14px);
+				max-height: calc(100% + 14px);
+				background: rgba(255, 255, 255, 0.035);
+				border: 1px solid rgba(255, 255, 255, 0.14);
+				border-bottom: 0;
+				border-radius: 2px 2px 0 0;
+				pointer-events: none;
+				z-index: 0;
+			}
+
+			.rng-meta.is-i {
+				background: rgba(255, 255, 255, 0.035);
+				border: 1px solid rgba(255, 255, 255, 0.14);
+				border-top: 0;
+				border-radius: 0 0 2px 2px;
+				padding: 4px 2px 3px;
+			}
+
+			.rng-bar-pair {
+				flex: 1;
+				width: 100%;
+				display: flex;
+				align-items: flex-end;
+				justify-content: center;
+				gap: 5px;
+				min-height: 0;
+				position: relative;
+				z-index: 1;
+			}
+
+			.rng-bar {
+				width: 16px;
+				border-radius: 2px 2px 0 0;
+				min-height: 2px;
+				transition: height 120ms ease-out;
+			}
+
+			.rng-bar.p1 {
+				background: var(--p1);
+			}
+
+			.rng-bar.p2 {
+				background: var(--p2);
+			}
+
+			.rng-labels-row {
+				display: grid;
+				grid-template-columns: repeat(7, 1fr);
+				column-gap: 6px;
+				padding: 0 8px 4px;
+				background: var(--surface-alt);
+				border: 1px solid var(--divider);
+				border-top: 0;
+				border-radius: 0 0 3px 3px;
+			}
+
+			.rng-meta {
+				display: flex;
+				flex-direction: column;
+				align-items: center;
+				gap: 2px;
+				padding: 4px 2px 3px;
+			}
+
+			.rng-meta .pair-vals {
+				font-size: 9px;
+				line-height: 11px;
+				white-space: nowrap;
+			}
+
+			.rng-meta .pair-pcts {
+				font-size: 8.5px;
+				line-height: 11px;
+				color: var(--muted);
+				white-space: nowrap;
+			}
+
+			.piece-sprite {
+				display: inline-block;
+				background: url('/views/pieces_sprites.png') no-repeat;
+				background-size: 297px 123px;
+				background-position-x: 0;
+				--w: 27px;
+				--h: 18px;
+				width: var(--w);
+				height: var(--h);
+				flex-shrink: 0;
+			}
+
+			.rng-labels-row.l0 .piece-sprite {
+				background-position-x: calc(-1 * var(--w));
+			}
+			.rng-labels-row.l1 .piece-sprite {
+				background-position-x: calc(-2 * var(--w));
+			}
+			.rng-labels-row.l2 .piece-sprite {
+				background-position-x: calc(-3 * var(--w));
+			}
+			.rng-labels-row.l3 .piece-sprite {
+				background-position-x: calc(-4 * var(--w));
+			}
+			.rng-labels-row.l4 .piece-sprite {
+				background-position-x: calc(-5 * var(--w));
+			}
+			.rng-labels-row.l5 .piece-sprite {
+				background-position-x: calc(-6 * var(--w));
+			}
+			.rng-labels-row.l6 .piece-sprite {
+				background-position-x: calc(-7 * var(--w));
+			}
+			.rng-labels-row.l7 .piece-sprite {
+				background-position-x: calc(-8 * var(--w));
+			}
+			.rng-labels-row.l8 .piece-sprite {
+				background-position-x: calc(-9 * var(--w));
+			}
+			.rng-labels-row.l9 .piece-sprite {
+				background-position-x: calc(-10 * var(--w));
+			}
+
+			.piece-sprite.T {
+				background-position-y: 0;
+			}
+			.piece-sprite.J {
+				background-position-y: calc(-1 * var(--h));
+			}
+			.piece-sprite.Z {
+				background-position-y: calc(-2 * var(--h));
+			}
+			.piece-sprite.O {
+				background-position-y: calc(-3 * var(--h));
+			}
+			.piece-sprite.S {
+				background-position-y: calc(-4 * var(--h));
+			}
+			.piece-sprite.L {
+				background-position-y: calc(-5 * var(--h));
+			}
+			.piece-sprite.I {
+				background-position-y: calc(-6 * var(--h));
+			}
+
+			/* I-Clutch bottom section */
+			.clutch-section {
+				border-top: 1px solid var(--divider);
+				padding-top: 8px;
+				display: grid;
+				grid-template-columns: 1fr 1fr;
+				column-gap: 14px;
+				flex-shrink: 0;
+			}
+
+			.clutch-box {
+				display: flex;
+				flex-direction: column;
+				gap: 6px;
+			}
+
+			.clutch-bar-row {
+				display: grid;
+				grid-template-columns: 22px 1fr 84px;
+				column-gap: 6px;
+				align-items: center;
+				height: 16px;
+				font-size: 9.5px;
+			}
+
+			.clutch-bar-row .cl-who {
+				font-family: var(--font-label);
+				font-size: 8px;
+				font-weight: 700;
+			}
+
+			.clutch-bar-row canvas {
+				display: block;
+				width: 100%;
+				height: 12px;
+				background: var(--surface-alt);
+				border-radius: 2px;
+			}
+
+			.clutch-bar-row .cl-val {
+				text-align: right;
+				color: var(--muted);
+				white-space: nowrap;
+			}
+
+			.clutch-bar-row .cl-val strong {
+				color: var(--text);
+			}
+
+			.clutch-legend {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+				font-size: 8.5px;
+				color: var(--muted);
+			}
+
+			.clutch-legend .dot {
+				width: 6px;
+				height: 6px;
+				border-radius: 1px;
+				display: inline-block;
+				margin-right: 3px;
+				vertical-align: middle;
+			}
+		</style>
+	</head>
+	<body>
+		<div id="stream_bg">
+			<!-- === LEFT WING (678px, X-AXIS = LINES) === -->
+			<section class="col-left" id="col_left">
+				<!-- Panel L1 (144px): L19 / L29 / L39 Runway Matrix -->
+				<div class="panel" id="panel_l1">
+					<div class="l1-head">
+						<span class="micro-label">RUNWAY MATRIX</span>
+						<div class="head-stats">
+							<span class="p1-txt">P1</span>
+							<span>PROJ / RWY</span>
+							<span class="p2-txt">P2</span>
+						</div>
+					</div>
+					<div class="track-divider"></div>
+					<div class="runways-body">
+						<div class="runways-hidden-note">RUNWAYS HIDDEN</div>
+						<div class="runways-rows">
+							<div class="rw-row" id="rw_row_19">
+								<div class="rw-proj p1" id="rw_19_p1_proj">
+									<span>PROJ</span><strong>0</strong>
+								</div>
+								<div class="rw-val p1" id="rw_19_p1_val">
+									<span class="rw-kind">RWY</span><strong>0</strong>
+								</div>
+								<div class="rw-center">
+									<span class="rw-thresh">L19</span>
+									<span class="rw-pill" id="rw_19_pill">TIE</span>
+									<span class="rw-pace-badge" id="rw_19_split">PACE LEAD</span>
+								</div>
+								<div class="rw-val p2" id="rw_19_p2_val">
+									<strong>0</strong><span class="rw-kind">RWY</span>
+								</div>
+								<div class="rw-proj p2" id="rw_19_p2_proj">
+									<strong>0</strong><span>PROJ</span>
+								</div>
+							</div>
+
+							<div class="rw-row" id="rw_row_29">
+								<div class="rw-proj p1" id="rw_29_p1_proj">
+									<span>PROJ</span><strong>0</strong>
+								</div>
+								<div class="rw-val p1" id="rw_29_p1_val">
+									<span class="rw-kind">RWY</span><strong>0</strong>
+								</div>
+								<div class="rw-center">
+									<span class="rw-thresh">L29</span>
+									<span class="rw-pill" id="rw_29_pill">TIE</span>
+									<span class="rw-pace-badge" id="rw_29_split">PACE LEAD</span>
+								</div>
+								<div class="rw-val p2" id="rw_29_p2_val">
+									<strong>0</strong><span class="rw-kind">RWY</span>
+								</div>
+								<div class="rw-proj p2" id="rw_29_p2_proj">
+									<strong>0</strong><span>PROJ</span>
+								</div>
+							</div>
+
+							<div class="rw-row" id="rw_row_39">
+								<div class="rw-proj p1" id="rw_39_p1_proj">
+									<span>PROJ</span><strong>0</strong>
+								</div>
+								<div class="rw-val p1" id="rw_39_p1_val">
+									<span class="rw-kind">RWY</span><strong>0</strong>
+								</div>
+								<div class="rw-center">
+									<span class="rw-thresh">L39</span>
+									<span class="rw-pill" id="rw_39_pill">TIE</span>
+									<span class="rw-pace-badge" id="rw_39_split">PACE LEAD</span>
+								</div>
+								<div class="rw-val p2" id="rw_39_p2_val">
+									<strong>0</strong><span class="rw-kind">RWY</span>
+								</div>
+								<div class="rw-proj p2" id="rw_39_p2_proj">
+									<strong>0</strong><span>PROJ</span>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<!-- Panel L2 (360px): SCORE / RUNWAY PACE -->
+				<div class="panel" id="panel_l2">
+					<div class="panel-head">
+						<div class="head-top">
+							<span class="micro-label">SCORE / RUNWAY PACE (BY LINES)</span>
+							<div class="head-stats">
+								<span class="legend-chip"
+									><span
+										class="legend-line"
+										style="background: var(--p1)"
+									></span
+									><span class="p1-txt">P1</span></span
+								>
+								<span class="legend-chip"
+									><span
+										class="legend-line"
+										style="background: var(--p2)"
+									></span
+									><span class="p2-txt">P2</span></span
+								>
+								<span class="legend-chip" id="pace_ray_legend"
+									><span
+										class="legend-line dashed"
+										style="color: var(--muted)"
+									></span
+									><span
+										>RAY <strong id="pace_ray_target">--</strong></span
+									></span
+								>
+							</div>
+						</div>
+						<div class="head-kpis">
+							<div class="kpi-pair">
+								<span class="kpi-num p1-txt" id="pace_p1_sc">0</span>
+								<span class="kpi-detail" id="pace_p1_rwy_row"
+									><span id="pace_p1_rwy_lbl">RWY</span>
+									<strong id="pace_p1_rwy">--</strong></span
+								>
+							</div>
+							<div class="kpi-pair right">
+								<span class="kpi-num p2-txt" id="pace_p2_sc">0</span>
+								<span class="kpi-detail" id="pace_p2_rwy_row"
+									><span id="pace_p2_rwy_lbl">RWY</span>
+									<strong id="pace_p2_rwy">--</strong></span
+								>
+							</div>
+						</div>
+					</div>
+					<div class="track-divider"></div>
+					<div class="plot-row">
+						<div class="plot-wrap">
+							<canvas
+								id="pace_canvas"
+								class="plot"
+								width="628"
+								height="304"
+							></canvas>
+						</div>
+						<canvas
+							id="pace_axis"
+							class="y-gutter"
+							width="36"
+							height="304"
+						></canvas>
+					</div>
+				</div>
+
+				<!-- Panel L3 (268px): TRT % -->
+				<div class="panel" id="panel_l3">
+					<div class="panel-head">
+						<div class="head-top">
+							<span class="micro-label">TRT % (BY LINES)</span>
+							<div class="head-stats">
+								<span>CLEARS (4L / 3L / 2L / 1L)</span>
+							</div>
+						</div>
+						<div class="head-kpis">
+							<div class="kpi-pair">
+								<span class="kpi-num p1-txt" id="trt_p1_val">--</span>
+								<span class="kpi-detail" id="trt_p1_clears"
+									>4L <strong>0</strong> · 3L <strong>0</strong> · 2L
+									<strong>0</strong> · 1L <strong>0</strong></span
+								>
+							</div>
+							<div class="kpi-pair right">
+								<span class="kpi-num p2-txt" id="trt_p2_val">--</span>
+								<span class="kpi-detail" id="trt_p2_clears"
+									>4L <strong>0</strong> · 3L <strong>0</strong> · 2L
+									<strong>0</strong> · 1L <strong>0</strong></span
+								>
+							</div>
+						</div>
+					</div>
+					<div class="track-divider"></div>
+					<div class="plot-row">
+						<div class="plot-wrap">
+							<canvas
+								id="trt_canvas"
+								class="plot"
+								width="628"
+								height="212"
+							></canvas>
+						</div>
+						<canvas
+							id="trt_axis"
+							class="y-gutter"
+							width="36"
+							height="212"
+						></canvas>
+					</div>
+				</div>
+
+				<!-- Panel L4 (260px): EFF % -->
+				<div class="panel" id="panel_l4">
+					<div class="panel-head">
+						<div class="head-top">
+							<span class="micro-label">EFF % (BY LINES)</span>
+							<div class="head-stats">
+								<span>PTS / LINE (MAX 300)</span>
+							</div>
+						</div>
+						<div class="head-kpis">
+							<div class="kpi-pair">
+								<span class="kpi-num p1-txt" id="eff_p1_val">--</span>
+								<span class="kpi-detail"
+									>ALL <strong id="eff_p1_raw">--</strong> · 50L
+									<strong id="eff_p1_50">--</strong> · 20L
+									<strong id="eff_p1_20">--</strong></span
+								>
+							</div>
+							<div class="kpi-pair right">
+								<span class="kpi-num p2-txt" id="eff_p2_val">--</span>
+								<span class="kpi-detail"
+									>ALL <strong id="eff_p2_raw">--</strong> · 50L
+									<strong id="eff_p2_50">--</strong> · 20L
+									<strong id="eff_p2_20">--</strong></span
+								>
+							</div>
+						</div>
+					</div>
+					<div class="track-divider"></div>
+					<div class="plot-row">
+						<div class="plot-wrap">
+							<canvas
+								id="eff_canvas"
+								class="plot"
+								width="628"
+								height="204"
+							></canvas>
+						</div>
+						<canvas
+							id="eff_axis"
+							class="y-gutter"
+							width="36"
+							height="204"
+						></canvas>
+					</div>
+				</div>
+			</section>
+
+			<!-- === CENTER COLUMN (520px, ADJACENT 3x BOARDS) === -->
+			<main class="col-center" id="col_center">
+				<!-- Panel C1 (142px): Unified H2H Identity & Score Hero -->
+				<section class="panel" id="panel_c1">
+					<div class="c1-accent">
+						<div class="a-p1"></div>
+						<div class="a-p2"></div>
+					</div>
+					<div class="c1-body">
+						<div class="c1-id-row">
+							<div class="id-side p1" id="p1_id_card">
+								<div class="flag" id="p1_flag"></div>
+								<div class="name-wrap">
+									<div class="player-name" id="p1_name">PLAYER 1</div>
+									<div class="player-seed" id="p1_seed"></div>
+								</div>
+								<div class="hearts" id="p1_hearts"></div>
+							</div>
+							<div class="c1-heart-sep"></div>
+							<div class="id-side p2" id="p2_id_card">
+								<div class="flag" id="p2_flag"></div>
+								<div class="name-wrap">
+									<div class="player-name" id="p2_name">PLAYER 2</div>
+									<div class="player-seed" id="p2_seed"></div>
+								</div>
+								<div class="hearts" id="p2_hearts"></div>
+							</div>
+						</div>
+
+						<div class="c1-score-row">
+							<div class="hero-score p1" id="c_p1_score">0</div>
+							<div class="delta-core">
+								<div class="delta-score" id="c_score_diff">TIE</div>
+								<div class="delta-sub-row">
+									<span class="delta-tetris" id="c_tetris_diff">0.00T</span>
+									<span class="delta-lines" id="c_line_diff">EVEN</span>
+								</div>
+							</div>
+							<div class="hero-score p2" id="c_p2_score">0</div>
+						</div>
+
+						<div class="c1-sub-row">
+							<div class="c1-sub-side p1" id="c_p1_state">L18 · 000</div>
+							<div class="c1-sub-side p2" id="c_p2_state">L18 · 000</div>
+						</div>
+					</div>
+				</section>
+
+				<!-- Panel C2 (86px fixed): Dedicated Story Cue Strip -->
+				<section class="panel" id="panel_c2">
+					<div class="story-idle" id="story_idle">MATCH LIVE</div>
+					<div class="story-cue empty" id="story_slot_0">
+						<span class="cue-tag"></span>
+						<span class="cue-body"></span>
+					</div>
+					<div class="story-cue empty" id="story_slot_1">
+						<span class="cue-tag"></span>
+						<span class="cue-body"></span>
+					</div>
+					<div class="story-cue empty" id="story_slot_2">
+						<span class="cue-tag"></span>
+						<span class="cue-body"></span>
+					</div>
+				</section>
+
+				<!-- Panel C3 (80px): Side-by-Side Next & Core Meta -->
+				<section class="pair-grid" id="panel_c3">
+					<div class="panel meta-card p1">
+						<div class="next-shell">
+							<span class="next-label">NEXT</span>
+							<div class="next-piece" id="p1_preview"></div>
+						</div>
+						<div class="core-stats">
+							<div class="core-top">
+								<div class="mini-kpi">
+									<span class="micro-label">LVL</span>
+									<span class="val" id="p1_level">18</span>
+								</div>
+								<div class="mini-kpi">
+									<span class="micro-label">LINES</span>
+									<span class="val" id="p1_lines">000</span>
+								</div>
+								<div class="mini-kpi">
+									<span class="micro-label">BURN</span>
+									<span class="val"
+										><span id="p1_burn">0</span
+										><span class="sub"
+											>/<span id="p1_burn_max">0</span></span
+										></span
+									>
+								</div>
+							</div>
+							<div class="core-bottom">
+								<span
+									><span class="lbl">TR VAL</span
+									><span class="num" id="p1_tr_val">22&#x202F;800</span></span
+								>
+								<span
+									><span class="lbl">STRK</span
+									><span class="num"
+										><span id="p1_strk">0</span
+										><span class="sub"
+											>/<span id="p1_strk_max">0</span></span
+										></span
+									></span
+								>
+							</div>
+						</div>
+					</div>
+
+					<div class="panel meta-card p2">
+						<div class="next-shell">
+							<span class="next-label">NEXT</span>
+							<div class="next-piece" id="p2_preview"></div>
+						</div>
+						<div class="core-stats">
+							<div class="core-top">
+								<div class="mini-kpi">
+									<span class="micro-label">LVL</span>
+									<span class="val" id="p2_level">18</span>
+								</div>
+								<div class="mini-kpi">
+									<span class="micro-label">LINES</span>
+									<span class="val" id="p2_lines">000</span>
+								</div>
+								<div class="mini-kpi">
+									<span class="micro-label">BURN</span>
+									<span class="val"
+										><span id="p2_burn">0</span
+										><span class="sub"
+											>/<span id="p2_burn_max">0</span></span
+										></span
+									>
+								</div>
+							</div>
+							<div class="core-bottom">
+								<span
+									><span class="lbl">TR VAL</span
+									><span class="num" id="p2_tr_val">22&#x202F;800</span></span
+								>
+								<span
+									><span class="lbl">STRK</span
+									><span class="num"
+										><span id="p2_strk">0</span
+										><span class="sub"
+											>/<span id="p2_strk_max">0</span></span
+										></span
+									></span
+								>
+							</div>
+						</div>
+					</div>
+				</section>
+
+				<!-- Panel C4 (491px): Adjacent 3x Playfield Cards -->
+				<section class="pair-grid" id="panel_c4">
+					<div class="panel board-card" id="col_p1">
+						<div class="board-field" id="p1_field"></div>
+						<img
+							class="simul-tetris"
+							id="p1_simul"
+							src="/images/simul-tetris.png"
+							alt=""
+						/>
+					</div>
+
+					<div class="panel board-card" id="col_p2">
+						<div class="board-field" id="p2_field"></div>
+						<img
+							class="simul-tetris"
+							id="p2_simul"
+							src="/images/simul-tetris.png"
+							alt=""
+						/>
+					</div>
+				</section>
+
+				<!-- Panel C5 (225px): Side-by-Side Drought, I-Conv & Board State -->
+				<section class="pair-grid" id="panel_c5">
+					<div class="panel footer-card">
+						<div class="drought-head">
+							<span class="dcount" id="p1_drt_badge"
+								><span class="micro-label">I-DROUGHT</span>
+								<strong id="p1_drt_count">0</strong></span
+							>
+							<span class="iconv-summary"
+								>I-CONV <strong id="p1_iconv_txt">0/0 · --</strong></span
+							>
+						</div>
+						<div class="bar-row">
+							<span class="blabel">CUR</span>
+							<canvas id="p1_drt_cur_bar" width="168" height="13"></canvas>
+							<span class="bval" id="p1_drt_cur_val">0</span>
+						</div>
+						<div class="bar-row">
+							<span class="blabel">LAST</span>
+							<canvas id="p1_drt_last_bar" width="168" height="13"></canvas>
+							<span class="bval" id="p1_drt_last_val">0</span>
+						</div>
+						<div class="bar-row">
+							<span class="blabel">MAX</span>
+							<canvas id="p1_drt_max_bar" width="168" height="13"></canvas>
+							<span class="bval" id="p1_drt_max_val">0</span>
+						</div>
+						<div class="bar-row iconv-bar-row">
+							<span class="blabel">CONV</span>
+							<canvas id="p1_iconv_bar" width="168" height="10"></canvas>
+							<span class="bval" id="p1_iconv_pct">--</span>
+						</div>
+						<div class="state-row">
+							<span class="board-height-badge" id="p1_height_badge">H:00</span>
+							<div class="state-pills">
+								<span class="state-pill dr" id="p1_pill_dr">DR</span>
+								<span class="state-pill tr" id="p1_pill_tr">TR</span>
+								<span class="state-pill dw" id="p1_pill_dw">DW</span>
+								<span class="state-pill cs" id="p1_pill_cs">CS</span>
+							</div>
+						</div>
+						<div class="footer-summary">
+							<div class="footer-summary-row">
+								<span>EFF ALL <strong id="p1_eff_all">--</strong></span>
+								<span>50L <strong id="p1_eff_50">--</strong></span>
+								<span>20L <strong id="p1_eff_20">--</strong></span>
+							</div>
+							<div class="footer-summary-row" id="p1_clears_txt">
+								<span>4L <strong>0</strong></span>
+								<span>3L <strong>0</strong></span>
+								<span>2L <strong>0</strong></span>
+								<span>1L <strong>0</strong></span>
+							</div>
+						</div>
+					</div>
+
+					<div class="panel footer-card">
+						<div class="drought-head">
+							<span class="dcount" id="p2_drt_badge"
+								><span class="micro-label">I-DROUGHT</span>
+								<strong id="p2_drt_count">0</strong></span
+							>
+							<span class="iconv-summary"
+								>I-CONV <strong id="p2_iconv_txt">0/0 · --</strong></span
+							>
+						</div>
+						<div class="bar-row">
+							<span class="blabel">CUR</span>
+							<canvas id="p2_drt_cur_bar" width="168" height="13"></canvas>
+							<span class="bval" id="p2_drt_cur_val">0</span>
+						</div>
+						<div class="bar-row">
+							<span class="blabel">LAST</span>
+							<canvas id="p2_drt_last_bar" width="168" height="13"></canvas>
+							<span class="bval" id="p2_drt_last_val">0</span>
+						</div>
+						<div class="bar-row">
+							<span class="blabel">MAX</span>
+							<canvas id="p2_drt_max_bar" width="168" height="13"></canvas>
+							<span class="bval" id="p2_drt_max_val">0</span>
+						</div>
+						<div class="bar-row iconv-bar-row">
+							<span class="blabel">CONV</span>
+							<canvas id="p2_iconv_bar" width="168" height="10"></canvas>
+							<span class="bval" id="p2_iconv_pct">--</span>
+						</div>
+						<div class="state-row">
+							<span class="board-height-badge" id="p2_height_badge">H:00</span>
+							<div class="state-pills">
+								<span class="state-pill dr" id="p2_pill_dr">DR</span>
+								<span class="state-pill tr" id="p2_pill_tr">TR</span>
+								<span class="state-pill dw" id="p2_pill_dw">DW</span>
+								<span class="state-pill cs" id="p2_pill_cs">CS</span>
+							</div>
+						</div>
+						<div class="footer-summary">
+							<div class="footer-summary-row">
+								<span>EFF ALL <strong id="p2_eff_all">--</strong></span>
+								<span>50L <strong id="p2_eff_50">--</strong></span>
+								<span>20L <strong id="p2_eff_20">--</strong></span>
+							</div>
+							<div class="footer-summary-row" id="p2_clears_txt">
+								<span>4L <strong>0</strong></span>
+								<span>3L <strong>0</strong></span>
+								<span>2L <strong>0</strong></span>
+								<span>1L <strong>0</strong></span>
+							</div>
+						</div>
+					</div>
+				</section>
+			</main>
+
+			<!-- === RIGHT WING (678px, X-AXIS = PIECES) === -->
+			<section class="col-right" id="col_right">
+				<!-- Panel R1 (366px): STACKRABBIT ACCURACY -->
+				<div class="panel" id="panel_r1">
+					<div class="panel-head">
+						<div class="head-top">
+							<span class="micro-label"
+								>STACKRABBIT ACCURACY (LAST 314 PIECES)</span
+							>
+							<div class="head-stats">
+								<span
+									>BEST <strong class="p1-txt" id="acc_p1_best">--</strong> /
+									<strong class="p2-txt" id="acc_p2_best">--</strong></span
+								>
+								<span class="legend-chip"
+									><i class="tri-down"></i>BLND
+									<strong class="p1-txt" id="acc_p1_blnd_hd">0</strong> /
+									<strong class="p2-txt" id="acc_p2_blnd_hd">0</strong></span
+								>
+								<span
+									>LAST <strong class="p1-txt" id="acc_p1_last">--</strong> /
+									<strong class="p2-txt" id="acc_p2_last">--</strong></span
+								>
+							</div>
+						</div>
+						<div class="head-kpis">
+							<div class="kpi-pair">
+								<span class="kpi-num p1-txt" id="acc_p1_val">--</span>
+								<span class="kpi-detail"
+									>LAST 20 <strong id="acc_p1_20p">--</strong> · LOSS
+									<strong id="acc_p1_loss">--</strong></span
+								>
+							</div>
+							<div class="kpi-pair right">
+								<span class="kpi-num p2-txt" id="acc_p2_val">--</span>
+								<span class="kpi-detail"
+									>LAST 20 <strong id="acc_p2_20p">--</strong> · LOSS
+									<strong id="acc_p2_loss">--</strong></span
+								>
+							</div>
+						</div>
+					</div>
+					<div class="track-divider"></div>
+					<div class="plot-row">
+						<div class="plot-wrap">
+							<canvas
+								id="acc_canvas"
+								class="plot"
+								width="628"
+								height="300"
+							></canvas>
+							<div class="plot-hint" id="acc_hint">
+								Waiting for StackRabbit move ratings...
+							</div>
+						</div>
+						<canvas
+							id="acc_axis"
+							class="y-gutter"
+							width="36"
+							height="300"
+						></canvas>
+					</div>
+				</div>
+
+				<!-- Panel R2 (314px / 524px in .no-srabbit): BOARD HEIGHT · DROUGHTS -->
+				<div class="panel" id="panel_r2">
+					<div class="panel-head">
+						<div class="head-top">
+							<span class="micro-label">BOARD HEIGHT · DROUGHTS</span>
+							<div class="head-stats">
+								<span
+									>H: <strong class="p1-txt" id="ht_p1_h">00</strong>/<strong
+										class="p1-txt"
+										id="ht_p1_max"
+										>00</strong
+									>
+									vs <strong class="p2-txt" id="ht_p2_h">00</strong>/<strong
+										class="p2-txt"
+										id="ht_p2_max"
+										>00</strong
+									></span
+								>
+							</div>
+						</div>
+						<div class="head-kpis" style="height: 24px">
+							<div
+								class="head-stats"
+								style="width: 100%; justify-content: space-between"
+							>
+								<span>I-PIECES <strong id="hs_ipieces">0 vs 0</strong></span>
+								<span>I-CONV <strong id="hs_iconv">-- vs --</strong></span>
+								<span
+									>DRT TETRIS <strong id="hs_drt_tr">0/0 vs 0/0</strong></span
+								>
+								<span>DROUGHTS <strong id="hs_droughts">0 vs 0</strong></span>
+							</div>
+						</div>
+					</div>
+					<div class="track-divider"></div>
+					<div class="plot-row">
+						<div class="plot-wrap">
+							<canvas
+								id="height_canvas"
+								class="plot"
+								width="628"
+								height="258"
+							></canvas>
+						</div>
+						<canvas
+							id="height_axis"
+							class="y-gutter"
+							width="36"
+							height="258"
+						></canvas>
+					</div>
+				</div>
+
+				<!-- Panel R3 (360px / 524px in .no-srabbit): 7-PIECE RNG · I-CLUTCH -->
+				<div class="panel" id="panel_r3">
+					<div class="panel-head">
+						<div class="head-top">
+							<span class="micro-label">7-PIECE RNG · I-CLUTCH</span>
+							<div class="head-stats">
+								<span
+									>PIECES <strong class="p1-txt" id="r3_p1_cnt">0</strong> vs
+									<strong class="p2-txt" id="r3_p2_cnt">0</strong></span
+								>
+							</div>
+						</div>
+						<div class="head-kpis" style="height: 24px">
+							<div class="head-stats">
+								<span class="p1-txt">P1</span>
+								<span>DEV <strong id="p1_dev">--</strong></span>
+								<span>28P <strong id="p1_dev28">--</strong></span>
+								<span>I vs AVG <strong id="p1_idelta">0</strong></span>
+							</div>
+							<div class="head-stats">
+								<span>I vs AVG <strong id="p2_idelta">0</strong></span>
+								<span>28P <strong id="p2_dev28">--</strong></span>
+								<span>DEV <strong id="p2_dev">--</strong></span>
+								<span class="p2-txt">P2</span>
+							</div>
+						</div>
+					</div>
+					<div class="track-divider"></div>
+					<div class="r3-body">
+						<div class="rng-chart-wrap">
+							<div class="rng-bars-stage" id="rng_bars_stage">
+								<div class="rng-bars-overlay">
+									<div class="rng-exp-line" id="rng_exp_line">
+										<span class="rng-exp-label">14.3%</span>
+									</div>
+								</div>
+							</div>
+							<div class="rng-labels-row" id="rng_labels_row"></div>
+						</div>
+
+						<div class="clutch-section">
+							<div class="clutch-box">
+								<div class="head-top" style="height: 14px">
+									<span class="micro-label">I-CONV BREAKDOWN</span>
+									<div class="clutch-legend">
+										<span
+											><i class="dot" style="background: #ffffff"></i>4L</span
+										>
+										<span
+											><i class="dot" style="background: #ff00b9"></i>3L</span
+										>
+										<span
+											><i class="dot" style="background: #ff9f00"></i>2L</span
+										>
+										<span
+											><i class="dot" style="background: #1678ff"></i>1L</span
+										>
+										<span
+											><i class="dot" style="background: #4b5568"></i>STK</span
+										>
+									</div>
+								</div>
+								<div class="clutch-bar-row">
+									<span class="cl-who p1-txt">P1</span>
+									<canvas id="r3_p1_iconv_bar" width="203" height="12"></canvas>
+									<span class="cl-val" id="r3_p1_iconv_txt">0/0 · --</span>
+								</div>
+								<div class="clutch-bar-row">
+									<span class="cl-who p2-txt">P2</span>
+									<canvas id="r3_p2_iconv_bar" width="203" height="12"></canvas>
+									<span class="cl-val" id="r3_p2_iconv_txt">0/0 · --</span>
+								</div>
+							</div>
+
+							<div class="clutch-box">
+								<div class="head-top" style="height: 14px">
+									<span class="micro-label">DRT TETRIS CLUTCH</span>
+									<span class="micro-label" style="color: var(--dim)"
+										>TETRIS / DRT I</span
+									>
+								</div>
+								<div class="clutch-bar-row">
+									<span class="cl-who p1-txt">P1</span>
+									<canvas id="r3_p1_drt_bar" width="203" height="12"></canvas>
+									<span class="cl-val" id="r3_p1_drt_txt">0/0 · --</span>
+								</div>
+								<div class="clutch-bar-row">
+									<span class="cl-who p2-txt">P2</span>
+									<canvas id="r3_p2_drt_bar" width="203" height="12"></canvas>
+									<span class="cl-val" id="r3_p2_drt_txt">0/0 · --</span>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</section>
+		</div>
+
+		<script>
+			const view_meta = new URLSearchParams({ players: 2 });
+		</script>
+		<script type="module">
+			import QueryString from '/js/QueryString.js';
+			import {
+				DOM_DEV_NULL,
+				DROUGHT_PANIC_THRESHOLD,
+				LINES,
+				PIECES,
+				getEfficiencyRatio,
+			} from '/views/constants.js';
+			import { peek, readableScoreFomatter } from '/views/utils.js';
+			import BaseGame from '/views/BaseGame.js';
+			import Color from '/views/color.js';
+			import Gradient from '/views/gradient.js';
+			import CompetitionPlayer from '/views/CompetitionPlayer.js';
+			import { Competition, getTetrisValue } from '/views/competition.js';
+			import InvisibleMixin from '/views/InvisibleMixin.js';
+			import {
+				RUNWAY_THRESHOLDS,
+				alignSeriesByLines,
+				buildPieceAccuracySeries,
+				computeClearStreaks,
+				computeRollingEfficiency,
+				computeRunwayComparison,
+				computeTetrisDiffForScores,
+				evaluateMatchStoryCues,
+				recordClearByLinesSample,
+				recordScoreByLinesSample,
+			} from '/views/commentator2_metrics.js';
+
+			const P1_COLOR = '#38bdf8';
+			const P1_FILL = 'rgba(56, 189, 248, 0.14)';
+			const P2_COLOR = '#facc15';
+			const P2_FILL = 'rgba(250, 204, 21, 0.14)';
+			const BLUNDER_COLOR = '#ff2e88';
+			const DROUGHT_COLOR = '#f97316';
+			const PANIC_COLOR = '#ef4444';
+			const GRID_COLOR = 'rgba(124, 135, 156, 0.16)';
+			const AXIS_TEXT_COLOR = '#6b768c';
+			const MAX_PIECE_WINDOW = 314;
+			const PIECE_PITCH = 2;
+			const PLOT_PAD_L = 8;
+			const PLOT_PAD_R = 8;
+			const SIMUL_TETRIS_WINDOW_MS = 150;
+			const SIMUL_TETRIS_TTL_MS = 4000;
+			const GRADE_LABELS = {
+				4: 'BEST',
+				3: 'GOOD',
+				2: 'INACC',
+				1: 'MISTK',
+				0: 'BLND',
+			};
+			const CLEAR_DOT_COLORS = {
+				4: LINES[4].color,
+				3: LINES[3].color,
+				2: LINES[2].color,
+				1: LINES[1].color,
+				0: '#4b5568',
+			};
+
+			const streamBg = document.getElementById('stream_bg');
+			if (QueryString.get('bg') === '0') {
+				streamBg.style.background = 'transparent';
+			}
+
+			const DIFF_GRADIENT = new Gradient(
+				'#34d399',
+				new Color(250, 204, 21),
+				'#ef4444'
+			);
+
+			function fmtScore(val) {
+				if (!Number.isFinite(val)) return '--';
+				return readableScoreFomatter(Math.round(val));
+			}
+
+			function fmtCompactScore(val, decimalsM = 3) {
+				if (!Number.isFinite(val)) return '--';
+				const abs = Math.abs(val);
+				if (abs >= 1000000) return `${(val / 1000000).toFixed(decimalsM)}M`;
+				if (abs >= 1000) return `${Math.round(val / 1000)}k`;
+				return `${Math.round(val)}`;
+			}
+
+			function fmtPct(ratio) {
+				if (!Number.isFinite(ratio)) return '--';
+				return `${Math.round(ratio * 100)}%`;
+			}
+
+			function fmtTetris(val) {
+				if (!Number.isFinite(val)) return '0.00';
+				const abs = Math.abs(val);
+				if (abs >= 100) return `${Math.round(abs)}`;
+				if (abs >= 10) return abs.toFixed(1);
+				return abs.toFixed(2);
+			}
+
+			function getBoardHeight(board) {
+				if (!board || !Number.isFinite(board.top_idx)) return 0;
+				return Math.max(0, Math.min(20, 20 - board.top_idx));
+			}
+
+			function setPairSummary(el, v0, v1, suffix = '') {
+				const s0 = document.createElement('span');
+				s0.className = 'p1-txt';
+				s0.textContent = v0;
+				const sep = document.createTextNode(' vs ');
+				const s1 = document.createElement('span');
+				s1.className = 'p2-txt';
+				s1.textContent = v1;
+				const tail = document.createTextNode(suffix);
+				el.replaceChildren(s0, sep, s1, tail);
+			}
+
+			function createPlayerRefs(prefix) {
+				return {
+					idCard: document.getElementById(`${prefix}_id_card`),
+					flag: document.getElementById(`${prefix}_flag`),
+					name: document.getElementById(`${prefix}_name`),
+					seed: document.getElementById(`${prefix}_seed`),
+					hearts: document.getElementById(`${prefix}_hearts`),
+					preview: document.getElementById(`${prefix}_preview`),
+					field: document.getElementById(`${prefix}_field`),
+					simul: document.getElementById(`${prefix}_simul`),
+					level: document.getElementById(`${prefix}_level`),
+					lines: document.getElementById(`${prefix}_lines`),
+					burn: document.getElementById(`${prefix}_burn`),
+					burnMax: document.getElementById(`${prefix}_burn_max`),
+					trVal: document.getElementById(`${prefix}_tr_val`),
+					strk: document.getElementById(`${prefix}_strk`),
+					strkMax: document.getElementById(`${prefix}_strk_max`),
+					drtBadge: document.getElementById(`${prefix}_drt_badge`),
+					drtCount: document.getElementById(`${prefix}_drt_count`),
+					iconvTxt: document.getElementById(`${prefix}_iconv_txt`),
+					drtCurBar: document.getElementById(`${prefix}_drt_cur_bar`),
+					drtLastBar: document.getElementById(`${prefix}_drt_last_bar`),
+					drtMaxBar: document.getElementById(`${prefix}_drt_max_bar`),
+					drtCurVal: document.getElementById(`${prefix}_drt_cur_val`),
+					drtLastVal: document.getElementById(`${prefix}_drt_last_val`),
+					drtMaxVal: document.getElementById(`${prefix}_drt_max_val`),
+					iconvBar: document.getElementById(`${prefix}_iconv_bar`),
+					iconvPct: document.getElementById(`${prefix}_iconv_pct`),
+					heightBadge: document.getElementById(`${prefix}_height_badge`),
+					pillDr: document.getElementById(`${prefix}_pill_dr`),
+					pillTr: document.getElementById(`${prefix}_pill_tr`),
+					pillDw: document.getElementById(`${prefix}_pill_dw`),
+					pillCs: document.getElementById(`${prefix}_pill_cs`),
+					effAll: document.getElementById(`${prefix}_eff_all`),
+					eff50: document.getElementById(`${prefix}_eff_50`),
+					eff20: document.getElementById(`${prefix}_eff_20`),
+					clearsTxt: document.getElementById(`${prefix}_clears_txt`),
+					dev: document.getElementById(`${prefix}_dev`),
+					dev28: document.getElementById(`${prefix}_dev28`),
+					idelta: document.getElementById(`${prefix}_idelta`),
+				};
+			}
+
+			const playerRefs = [createPlayerRefs('p1'), createPlayerRefs('p2')];
+
+			// Build 7-piece paired RNG bar chart
+			const rngStage = document.getElementById('rng_bars_stage');
+			const rngLabelsRow = document.getElementById('rng_labels_row');
+			const rngExpLine = document.getElementById('rng_exp_line');
+			const rngCells = {};
+			PIECES.forEach(piece => {
+				const col = document.createElement('div');
+				col.className = `rng-col${piece === 'I' ? ' is-i' : ''}`;
+				const pair = document.createElement('div');
+				pair.className = 'rng-bar-pair';
+				const bar1 = document.createElement('div');
+				bar1.className = 'rng-bar p1';
+				bar1.style.height = '2px';
+				const bar2 = document.createElement('div');
+				bar2.className = 'rng-bar p2';
+				bar2.style.height = '2px';
+				pair.append(bar1, bar2);
+				col.appendChild(pair);
+				rngStage.appendChild(col);
+
+				const meta = document.createElement('div');
+				meta.className = `rng-meta${piece === 'I' ? ' is-i' : ''}`;
+				const sprite = document.createElement('span');
+				sprite.className = `piece-sprite ${piece}`;
+				const vals = document.createElement('div');
+				vals.className = 'pair-vals';
+				const c1 = document.createElement('span');
+				c1.className = 'p1-txt';
+				c1.textContent = '0';
+				const sep = document.createTextNode(' / ');
+				const c2 = document.createElement('span');
+				c2.className = 'p2-txt';
+				c2.textContent = '0';
+				vals.append(c1, sep, c2);
+				const pcts = document.createElement('div');
+				pcts.className = 'pair-pcts';
+				pcts.textContent = '0% · 0%';
+				meta.append(sprite, vals, pcts);
+				rngLabelsRow.appendChild(meta);
+
+				rngCells[piece] = { col, bar1, bar2, c1, c2, pcts };
+			});
+
+			const uiRefs = {
+				p1Score: document.getElementById('c_p1_score'),
+				p2Score: document.getElementById('c_p2_score'),
+				p1State: document.getElementById('c_p1_state'),
+				p2State: document.getElementById('c_p2_state'),
+				scoreDiff: document.getElementById('c_score_diff'),
+				tetrisDiff: document.getElementById('c_tetris_diff'),
+				lineDiff: document.getElementById('c_line_diff'),
+				storyIdle: document.getElementById('story_idle'),
+				storySlots: [
+					document.getElementById('story_slot_0'),
+					document.getElementById('story_slot_1'),
+					document.getElementById('story_slot_2'),
+				],
+				rwRows: RUNWAY_THRESHOLDS.reduce((acc, t) => {
+					acc[t] = {
+						row: document.getElementById(`rw_row_${t}`),
+						p1Proj: document.getElementById(`rw_${t}_p1_proj`),
+						p1Val: document.getElementById(`rw_${t}_p1_val`),
+						pill: document.getElementById(`rw_${t}_pill`),
+						split: document.getElementById(`rw_${t}_split`),
+						p2Val: document.getElementById(`rw_${t}_p2_val`),
+						p2Proj: document.getElementById(`rw_${t}_p2_proj`),
+					};
+					return acc;
+				}, {}),
+				paceRayLegend: document.getElementById('pace_ray_legend'),
+				paceRayTarget: document.getElementById('pace_ray_target'),
+				paceP1Sc: document.getElementById('pace_p1_sc'),
+				paceP1RwyRow: document.getElementById('pace_p1_rwy_row'),
+				paceP1RwyLbl: document.getElementById('pace_p1_rwy_lbl'),
+				paceP1Rwy: document.getElementById('pace_p1_rwy'),
+				paceP2Sc: document.getElementById('pace_p2_sc'),
+				paceP2RwyRow: document.getElementById('pace_p2_rwy_row'),
+				paceP2RwyLbl: document.getElementById('pace_p2_rwy_lbl'),
+				paceP2Rwy: document.getElementById('pace_p2_rwy'),
+				paceCanvas: document.getElementById('pace_canvas'),
+				paceAxis: document.getElementById('pace_axis'),
+				trtP1Val: document.getElementById('trt_p1_val'),
+				trtP2Val: document.getElementById('trt_p2_val'),
+				trtP1Clears: document.getElementById('trt_p1_clears'),
+				trtP2Clears: document.getElementById('trt_p2_clears'),
+				trtCanvas: document.getElementById('trt_canvas'),
+				trtAxis: document.getElementById('trt_axis'),
+				effP1Val: document.getElementById('eff_p1_val'),
+				effP1Raw: document.getElementById('eff_p1_raw'),
+				effP1_50: document.getElementById('eff_p1_50'),
+				effP1_20: document.getElementById('eff_p1_20'),
+				effP2Val: document.getElementById('eff_p2_val'),
+				effP2Raw: document.getElementById('eff_p2_raw'),
+				effP2_50: document.getElementById('eff_p2_50'),
+				effP2_20: document.getElementById('eff_p2_20'),
+				effCanvas: document.getElementById('eff_canvas'),
+				effAxis: document.getElementById('eff_axis'),
+				accP1Best: document.getElementById('acc_p1_best'),
+				accP2Best: document.getElementById('acc_p2_best'),
+				accP1BlndHd: document.getElementById('acc_p1_blnd_hd'),
+				accP2BlndHd: document.getElementById('acc_p2_blnd_hd'),
+				accP1Last: document.getElementById('acc_p1_last'),
+				accP2Last: document.getElementById('acc_p2_last'),
+				accP1Val: document.getElementById('acc_p1_val'),
+				accP1_20p: document.getElementById('acc_p1_20p'),
+				accP1Loss: document.getElementById('acc_p1_loss'),
+				accP2Val: document.getElementById('acc_p2_val'),
+				accP2_20p: document.getElementById('acc_p2_20p'),
+				accP2Loss: document.getElementById('acc_p2_loss'),
+				accCanvas: document.getElementById('acc_canvas'),
+				accAxis: document.getElementById('acc_axis'),
+				accHint: document.getElementById('acc_hint'),
+				hsIPieces: document.getElementById('hs_ipieces'),
+				hsIConv: document.getElementById('hs_iconv'),
+				hsDrtTr: document.getElementById('hs_drt_tr'),
+				hsDroughts: document.getElementById('hs_droughts'),
+				htP1H: document.getElementById('ht_p1_h'),
+				htP1Max: document.getElementById('ht_p1_max'),
+				htP2H: document.getElementById('ht_p2_h'),
+				htP2Max: document.getElementById('ht_p2_max'),
+				heightCanvas: document.getElementById('height_canvas'),
+				heightAxis: document.getElementById('height_axis'),
+				r3P1Cnt: document.getElementById('r3_p1_cnt'),
+				r3P2Cnt: document.getElementById('r3_p2_cnt'),
+				r3P1IConvBar: document.getElementById('r3_p1_iconv_bar'),
+				r3P2IConvBar: document.getElementById('r3_p2_iconv_bar'),
+				r3P1IConvTxt: document.getElementById('r3_p1_iconv_txt'),
+				r3P2IConvTxt: document.getElementById('r3_p2_iconv_txt'),
+				r3P1DrtBar: document.getElementById('r3_p1_drt_bar'),
+				r3P2DrtBar: document.getElementById('r3_p2_drt_bar'),
+				r3P1DrtTxt: document.getElementById('r3_p1_drt_txt'),
+				r3P2DrtTxt: document.getElementById('r3_p2_drt_txt'),
+			};
+
+			class CommentatorPlayer extends CompetitionPlayer {
+				_gameReset() {
+					super._gameReset();
+					this.onGameReset?.();
+				}
+
+				setVdoNinjaURL() {}
+
+				setVideoSrcObject() {}
+			}
+
+			const playerStates = [0, 1].map(() => ({
+				displayName: '',
+				scoreSeries: [],
+				clearSeries: [],
+				lastTetrisAt: 0,
+				maxHeight: 0,
+			}));
+
+			let runwaysHidden = false;
+			let simulTimer = null;
+			let simulTetrisUntil = 0;
+			let renderQueued = false;
+
+			const players = [0, 1].map(idx => {
+				const refs = playerRefs[idx];
+				const state = playerStates[idx];
+				state.displayName = `PLAYER ${idx + 1}`;
+
+				// Detached sink keeps Player.js enabling srabbit_rate by default while
+				// this view owns all visible DOM updates.
+				const accuracySink = document.createElement('span');
+
+				const player = new CommentatorPlayer(
+					{
+						name: refs.name,
+						score: document.createElement('span'),
+						runway_tr: DOM_DEV_NULL,
+						runway_game: DOM_DEV_NULL,
+						runway_lv19: DOM_DEV_NULL,
+						runway_lv29: DOM_DEV_NULL,
+						runway_lv39: DOM_DEV_NULL,
+						projection: DOM_DEV_NULL,
+						accuracy: accuracySink,
+						level: document.createElement('span'),
+						lines: document.createElement('span'),
+						trt: document.createElement('span'),
+						eff: document.createElement('span'),
+						drought: document.createElement('span'),
+						burn: document.createElement('span'),
+						diff: document.createElement('span'),
+						t_diff: document.createElement('span'),
+						preview: refs.preview,
+						field: refs.field,
+						flag: refs.flag,
+						hearts: refs.hearts,
+						video: DOM_DEV_NULL,
+					},
+					{
+						avatar: false,
+						preview_pixel_size: 3,
+						format_score: v => readableScoreFomatter(v),
+						diff_color_gradient: DIFF_GRADIENT,
+						stereo: idx === 0 ? -1 : 1,
+						curtain: QueryString.get('curtain') === '0' ? 0 : 1,
+					}
+				);
+
+				if (QueryString.get('invisible') === '1') {
+					InvisibleMixin(player);
+				}
+
+				const baseSetName = player.setName.bind(player);
+				player.setName = function (name) {
+					refs.seed.textContent = '';
+					refs.idCard.classList.remove('has-seed');
+					const m = (name || '').match(/^(\d+)\. (.+)$/);
+					if (m) {
+						if (QueryString.get('seed') === '1') {
+							refs.idCard.classList.add('has-seed');
+						}
+						state.displayName = m[2];
+						baseSetName(m[2]);
+						refs.seed.textContent = `SEED ${m[1]}`;
+					} else {
+						state.displayName = name || `PLAYER ${idx + 1}`;
+						baseSetName(state.displayName);
+					}
+					scheduleRender();
+				};
+
+				const resetPlayerState = () => {
+					state.scoreSeries = [];
+					state.clearSeries = [];
+					state.lastTetrisAt = 0;
+					state.maxHeight = 0;
+					refs.simul.classList.remove('active');
+				};
+
+				player.onGameReset = () => {
+					resetPlayerState();
+					scheduleRender();
+				};
+
+				player.onGameStart = () => {
+					resetPlayerState();
+					const data = player.game?.data;
+					if (data) {
+						recordScoreByLinesSample(state.scoreSeries, {
+							lines: data.lines,
+							score: data.score.current,
+						});
+					}
+					scheduleRender();
+				};
+
+				player.onLines = frame => {
+					const clr = peek(frame?.clears || []);
+					if (clr && player.game?.data) {
+						recordClearByLinesSample(state.clearSeries, {
+							lines: player.game.data.lines,
+							trt: clr.tetris_rate,
+							eff: getEfficiencyRatio(clr.efficiency),
+							effRaw: clr.efficiency,
+							cleared: clr.cleared,
+						});
+
+						if (clr.cleared === 4) {
+							const now = Date.now();
+							state.lastTetrisAt = now;
+							const other = playerStates[1 - idx];
+							if (
+								other.lastTetrisAt &&
+								now - other.lastTetrisAt <= SIMUL_TETRIS_WINDOW_MS
+							) {
+								triggerSimulTetris();
+							}
+						}
+					}
+					scheduleRender();
+				};
+
+				player.onPiece = frame => {
+					const lastPiece = peek(frame?.pieces || []);
+					const bh = getBoardHeight(lastPiece?.board);
+					if (bh > state.maxHeight) {
+						state.maxHeight = bh;
+					}
+					scheduleRender();
+				};
+
+				player.onLevel = () => scheduleRender();
+				player.onMoveRating = () => scheduleRender();
+				player.onGameOver = () => scheduleRender();
+
+				return player;
+			});
+
+			const srabbitRateActive = players.some(p => p.options.srabbit_rate);
+			if (!srabbitRateActive) {
+				streamBg.classList.add('no-srabbit');
+			}
+
+			function syncCanvasHeights() {
+				const noSr = streamBg.classList.contains('no-srabbit');
+				uiRefs.heightCanvas.height = noSr ? 468 : 258;
+				uiRefs.heightAxis.height = noSr ? 468 : 258;
+			}
+			syncCanvasHeights();
+
+			const competition = new Competition(players, {
+				showRunways: () => {
+					runwaysHidden = false;
+					streamBg.classList.remove('runways-hidden');
+					scheduleRender();
+				},
+				hideRunways: () => {
+					runwaysHidden = true;
+					streamBg.classList.add('runways-hidden');
+					scheduleRender();
+				},
+			});
+
+			// Attach onScore after Competition construction so differentials stay live.
+			players.forEach((player, idx) => {
+				player.onScore = () => {
+					const data = player.game?.data;
+					if (data) {
+						recordScoreByLinesSample(playerStates[idx].scoreSeries, {
+							lines: data.lines,
+							score: data.score.current,
+						});
+					}
+					competition.computeScoreDifferentials();
+					scheduleRender();
+				};
+			});
+
+			function triggerSimulTetris() {
+				playerStates[0].lastTetrisAt = 0;
+				playerStates[1].lastTetrisAt = 0;
+				simulTetrisUntil = Date.now() + SIMUL_TETRIS_TTL_MS;
+				playerRefs[0].simul.classList.add('active');
+				playerRefs[1].simul.classList.add('active');
+				clearTimeout(simulTimer);
+				simulTimer = setTimeout(() => {
+					simulTetrisUntil = 0;
+					playerRefs[0].simul.classList.remove('active');
+					playerRefs[1].simul.classList.remove('active');
+					scheduleRender();
+				}, SIMUL_TETRIS_TTL_MS);
+			}
+
+			function isSimulTetrisActive() {
+				return Date.now() < simulTetrisUntil;
+			}
+
+			function buildPlayerSnapshot(idx) {
+				const player = players[idx];
+				const game = player.game;
+				const data = game?.data;
+				if (!data) {
+					return {
+						name: playerStates[idx].displayName,
+						hasGame: false,
+						score: 0,
+						lines: 0,
+						level: 18,
+						startLevel: 18,
+						over: false,
+						runways: { LV19: 0, LV29: 0, LV39: 0 },
+						projections: { LV19: 0, LV29: 0, LV39: 0 },
+						droughtCur: 0,
+						droughtLast: 0,
+						droughtMax: 0,
+						droughtCount: 0,
+						currentTetrisStreak: 0,
+						maxTetrisStreak: 0,
+						currentBurn: 0,
+						maxBurn: 0,
+						accuracy: null,
+						l20Accuracy: null,
+						ratedCount: 0,
+						iConv: BaseGame.getIConversion(null),
+						iConvRate: null,
+						iPieces: 0,
+						accSeries: buildPieceAccuracySeries([], MAX_PIECE_WINDOW),
+						effWindows: computeRollingEfficiency([]),
+						lastPiece: null,
+						clears: [],
+						pieces: [],
+					};
+				}
+
+				const frame = game.getLastFrame();
+				const pieces = game.pieces || [];
+				const clears = game.clears || [];
+				const lastPiece = peek(pieces) || null;
+				const iConv = game.getIConversion(frame);
+				const accSeries = buildPieceAccuracySeries(pieces, MAX_PIECE_WINDOW);
+				const effWindows = computeRollingEfficiency(clears);
+				const streaks = computeClearStreaks(clears);
+
+				return {
+					name: playerStates[idx].displayName,
+					hasGame: true,
+					score: data.score.current,
+					lines: data.lines,
+					level: data.level,
+					startLevel: data.start_level,
+					over: Boolean(game.over),
+					runways: { ...data.score.runways },
+					projections: { ...data.score.projections },
+					droughtCur: data.i_droughts.cur,
+					droughtLast: data.i_droughts.last,
+					droughtMax: data.i_droughts.max,
+					droughtCount: data.i_droughts.count,
+					currentTetrisStreak: streaks.currentTetrisStreak,
+					maxTetrisStreak: streaks.maxTetrisStreak,
+					currentBurn: streaks.currentBurn,
+					maxBurn: streaks.maxBurn,
+					accuracy: accSeries.overall,
+					l20Accuracy: accSeries.l20,
+					ratedCount: accSeries.ratedCount,
+					iConv,
+					iConvRate: iConv.rate,
+					iPieces: iConv.i_pieces,
+					accSeries,
+					effWindows,
+					lastPiece,
+					clears,
+					pieces,
+					data,
+				};
+			}
+
+			function drawSegmentedDroughtBar(canvas, value, isMaxPanic) {
+				const ctx = canvas.getContext('2d');
+				const w = canvas.width;
+				const h = canvas.height;
+				ctx.clearRect(0, 0, w, h);
+
+				const maxSegs = 30;
+				const gap = 1;
+				const segW = (w - gap * (maxSegs - 1)) / maxSegs;
+
+				for (let i = 0; i < maxSegs; i++) {
+					const x = i * (segW + gap);
+					if (i < value) {
+						if (i >= DROUGHT_PANIC_THRESHOLD - 1) {
+							ctx.fillStyle = isMaxPanic ? PANIC_COLOR : DROUGHT_COLOR;
+						} else {
+							ctx.fillStyle = '#4c566a';
+						}
+					} else {
+						ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+					}
+					ctx.fillRect(x, 1, Math.max(1, segW), h - 2);
+				}
+
+				const panicX = Math.round(
+					(DROUGHT_PANIC_THRESHOLD - 1) * (segW + gap) - 0.5
+				);
+				ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
+				ctx.fillRect(panicX, 0, 1, h);
+			}
+
+			function drawIConvBar(canvas, iConv) {
+				const ctx = canvas.getContext('2d');
+				const w = canvas.width;
+				const h = canvas.height;
+				ctx.clearRect(0, 0, w, h);
+				ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+				ctx.fillRect(0, 0, w, h);
+
+				const total = iConv.i_pieces || 0;
+				if (total > 0) {
+					const segments = [
+						{ val: iConv.tetrises, color: LINES[4].color },
+						{ val: iConv.triples, color: LINES[3].color },
+						{ val: iConv.doubles, color: LINES[2].color },
+						{ val: iConv.singles, color: LINES[1].color },
+						{ val: iConv.stacked, color: '#4b5568' },
+					];
+					let x = 0;
+					segments.forEach(seg => {
+						if (seg.val <= 0) return;
+						const segW = (seg.val / total) * w;
+						ctx.fillStyle = seg.color;
+						ctx.fillRect(x, 0, segW, h);
+						x += segW;
+					});
+				}
+
+				const tickX = Math.round(w * 0.7) + 0.5;
+				ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+				ctx.lineWidth = 1;
+				ctx.beginPath();
+				ctx.moveTo(tickX, 0);
+				ctx.lineTo(tickX, h);
+				ctx.stroke();
+			}
+
+			function drawClutchRatioBar(canvas, hits, total, color) {
+				const ctx = canvas.getContext('2d');
+				const w = canvas.width;
+				const h = canvas.height;
+				ctx.clearRect(0, 0, w, h);
+				ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+				ctx.fillRect(0, 0, w, h);
+
+				if (total > 0 && hits > 0) {
+					const ratio = Math.min(1, hits / total);
+					ctx.fillStyle = color;
+					ctx.fillRect(0, 0, w * ratio, h);
+				}
+
+				const tickX = Math.round(w * 0.7) + 0.5;
+				ctx.strokeStyle = 'rgba(230, 235, 245, 0.35)';
+				ctx.lineWidth = 1;
+				ctx.beginPath();
+				ctx.moveTo(tickX, 0);
+				ctx.lineTo(tickX, h);
+				ctx.stroke();
+			}
+
+			function drawRightAxis(canvas, labels) {
+				const ctx = canvas.getContext('2d');
+				const w = canvas.width;
+				const h = canvas.height;
+				ctx.clearRect(0, 0, w, h);
+				ctx.font = '9.5px "JetBrains Mono", ui-monospace, monospace';
+				ctx.textAlign = 'left';
+				ctx.textBaseline = 'middle';
+				ctx.fillStyle = AXIS_TEXT_COLOR;
+				labels.forEach(({ y, text, color }) => {
+					const cy = Math.max(6, Math.min(h - 6, y));
+					ctx.fillStyle = color || AXIS_TEXT_COLOR;
+					ctx.fillText(text, 4, cy);
+				});
+			}
+
+			function setClearCountsLine(el, data, compact = false) {
+				const c4 = data?.clears[4]?.count || 0;
+				const c3 = data?.clears[3]?.count || 0;
+				const c2 = data?.clears[2]?.count || 0;
+				const c1 = data?.clears[1]?.count || 0;
+				const pairs = [
+					['4L', c4],
+					['3L', c3],
+					['2L', c2],
+					['1L', c1],
+				];
+				if (compact) {
+					const nodes = pairs.map(([lbl, cnt]) => {
+						const sp = document.createElement('span');
+						sp.textContent = `${lbl} `;
+						const st = document.createElement('strong');
+						st.textContent = String(cnt);
+						sp.appendChild(st);
+						return sp;
+					});
+					el.replaceChildren(...nodes);
+					return;
+				}
+				const nodes = [];
+				pairs.forEach(([lbl, cnt], idx) => {
+					if (idx > 0) nodes.push(document.createTextNode(' · '));
+					nodes.push(document.createTextNode(`${lbl} `));
+					const st = document.createElement('strong');
+					st.textContent = String(cnt);
+					nodes.push(st);
+				});
+				el.replaceChildren(...nodes);
+			}
+
+			function renderPlayerCenterCards(idx, snap) {
+				const refs = playerRefs[idx];
+				const level = snap.level;
+
+				refs.level.textContent = String(level).padStart(2, '0');
+				refs.lines.textContent = String(snap.lines).padStart(3, '0');
+				refs.burn.textContent = snap.currentBurn;
+				refs.burnMax.textContent = snap.maxBurn;
+				refs.trVal.textContent = fmtScore(getTetrisValue(level));
+				refs.strk.textContent = snap.currentTetrisStreak;
+				refs.strkMax.textContent = snap.maxTetrisStreak;
+
+				const isDrought = snap.droughtCur >= DROUGHT_PANIC_THRESHOLD;
+				const isMaxPanic = isDrought && snap.droughtCur >= snap.droughtMax;
+
+				refs.drtCount.textContent = snap.droughtCount;
+				refs.drtBadge.classList.toggle('active', isDrought && !isMaxPanic);
+				refs.drtBadge.classList.toggle('max-panic', isMaxPanic);
+
+				refs.iconvTxt.textContent = `${snap.iConv.tetrises}/${snap.iConv.i_pieces} · ${fmtPct(snap.iConv.rate)}`;
+				refs.iconvPct.textContent = fmtPct(snap.iConv.rate);
+
+				drawSegmentedDroughtBar(refs.drtCurBar, snap.droughtCur, isMaxPanic);
+				drawSegmentedDroughtBar(refs.drtLastBar, snap.droughtLast, false);
+				drawSegmentedDroughtBar(
+					refs.drtMaxBar,
+					snap.droughtMax,
+					snap.droughtMax >= DROUGHT_PANIC_THRESHOLD && isMaxPanic
+				);
+				drawIConvBar(refs.iconvBar, snap.iConv);
+
+				refs.drtCurVal.textContent = snap.droughtCur;
+				refs.drtCurVal.className = `bval${isMaxPanic ? ' max-panic' : isDrought ? ' panic' : ''}`;
+				refs.drtLastVal.textContent = snap.droughtLast;
+				refs.drtMaxVal.textContent = snap.droughtMax;
+				refs.drtMaxVal.className = `bval${isMaxPanic ? ' max-panic' : ''}`;
+
+				const board = snap.lastPiece?.board;
+				refs.heightBadge.textContent = `H:${String(getBoardHeight(board)).padStart(2, '0')}`;
+
+				refs.pillDr.classList.toggle('active', isDrought);
+				const isTr = Boolean(board?.tetris_ready);
+				const isCv = Boolean(board?.covered);
+				refs.pillTr.textContent = isCv ? 'CV' : 'TR';
+				refs.pillTr.classList.toggle('active', isTr && !isCv);
+				refs.pillTr.classList.toggle('covered', isCv);
+				refs.pillDw.classList.toggle('active', Boolean(board?.double_well));
+				refs.pillCs.classList.toggle('active', Boolean(board?.clean_slope));
+
+				const eff = snap.effWindows;
+				refs.effAll.textContent =
+					eff.all.raw !== null ? Math.floor(eff.all.raw) : '--';
+				refs.eff50.textContent =
+					eff.last50.raw !== null ? Math.floor(eff.last50.raw) : '--';
+				refs.eff20.textContent =
+					eff.last20.raw !== null ? Math.floor(eff.last20.raw) : '--';
+				setClearCountsLine(refs.clearsTxt, snap.data, true);
+			}
+
+			function renderStoryCues(cues) {
+				uiRefs.storyIdle.style.display = cues.length ? 'none' : '';
+				uiRefs.storySlots.forEach((slot, i) => {
+					const cue = cues[i];
+					if (!cue) {
+						slot.className = 'story-cue empty';
+						return;
+					}
+					slot.className = 'story-cue';
+					const tag = slot.querySelector('.cue-tag');
+					tag.textContent = cue.label;
+					tag.className = `cue-tag${cue.severity === 'critical' ? ' urgent' : ''}`;
+
+					const body = slot.querySelector('.cue-body');
+					const segments = Array.isArray(cue.segments) ? cue.segments : null;
+					if (segments && segments.length) {
+						const nodes = segments.map(seg => {
+							if (seg.type === 'player') {
+								const sp = document.createElement('span');
+								sp.className = seg.player === 0 ? 'cue-p1' : 'cue-p2';
+								const dot = document.createElement('i');
+								dot.className = 'cue-dot';
+								sp.append(dot, document.createTextNode(seg.text));
+								return sp;
+							}
+							return document.createTextNode(seg.text);
+						});
+						body.replaceChildren(...nodes);
+					} else {
+						body.textContent = cue.detail || '';
+					}
+				});
+			}
+
+			function renderHeroAndRunways(s0, s1, runway) {
+				uiRefs.p1Score.textContent = fmtScore(s0.score);
+				uiRefs.p2Score.textContent = fmtScore(s1.score);
+
+				const setSubLine = (el, snap, isP1) => {
+					const nameSpan = document.createElement('span');
+					nameSpan.className = isP1 ? 'p1-txt' : 'p2-txt';
+					nameSpan.style.fontWeight = '700';
+					nameSpan.textContent = snap.name.toUpperCase();
+					const statsSpan = document.createElement('span');
+					statsSpan.textContent = `L${snap.level} · ${String(snap.lines).padStart(3, '0')}`;
+					if (snap.over) {
+						const badge = document.createElement('span');
+						badge.className = 'out-badge';
+						badge.textContent = 'OUT';
+						el.replaceChildren(nameSpan, badge, statsSpan);
+					} else {
+						el.replaceChildren(nameSpan, statsSpan);
+					}
+				};
+				setSubLine(uiRefs.p1State, s0, true);
+				setSubLine(uiRefs.p2State, s1, false);
+
+				const scoreDiff = s0.score - s1.score;
+				const lineDiff = s0.lines - s1.lines;
+
+				if (scoreDiff === 0) {
+					uiRefs.scoreDiff.textContent = 'TIE';
+					uiRefs.scoreDiff.style.color = '#e6ebf5';
+					uiRefs.tetrisDiff.textContent = '0.00T';
+					uiRefs.tetrisDiff.style.color = '#7c879c';
+				} else {
+					const p1Leads = scoreDiff > 0;
+					const leadColor = p1Leads ? P1_COLOR : P2_COLOR;
+					const leader = p1Leads ? s0 : s1;
+					const laggard = p1Leads ? s1 : s0;
+					const tDiff = computeTetrisDiffForScores(
+						leader.score,
+						laggard.score,
+						{
+							lines: laggard.lines,
+							level: laggard.level,
+							startLevel: laggard.startLevel,
+						}
+					);
+					uiRefs.scoreDiff.textContent = fmtScore(Math.abs(scoreDiff));
+					uiRefs.scoreDiff.style.color = leadColor;
+					uiRefs.tetrisDiff.textContent = `${p1Leads ? '◀ ' : ''}${fmtTetris(tDiff)}T${!p1Leads ? ' ▶' : ''}`;
+					uiRefs.tetrisDiff.style.color = leadColor;
+				}
+
+				if (lineDiff === 0) {
+					uiRefs.lineDiff.textContent = 'EVEN';
+					uiRefs.lineDiff.style.color = '#7c879c';
+				} else if (lineDiff > 0) {
+					uiRefs.lineDiff.textContent = `◀ +${lineDiff}L`;
+					uiRefs.lineDiff.style.color = P1_COLOR;
+				} else {
+					uiRefs.lineDiff.textContent = `+${Math.abs(lineDiff)}L ▶`;
+					uiRefs.lineDiff.style.color = P2_COLOR;
+				}
+
+				const cues = evaluateMatchStoryCues({
+					p1: s0,
+					p2: s1,
+					runway,
+					simulTetrisActive: isSimulTetrisActive(),
+				});
+				renderStoryCues(cues);
+
+				runway.rows.forEach(row => {
+					const refs = uiRefs.rwRows[row.threshold];
+					refs.row.classList.toggle('hidden', !row.visible);
+					refs.row.classList.toggle('active', row.isActive);
+
+					refs.p1Proj.classList.toggle(
+						'is-hidden',
+						row.p1Locked || !s0.hasGame
+					);
+					refs.p2Proj.classList.toggle(
+						'is-hidden',
+						row.p2Locked || !s1.hasGame
+					);
+					refs.p1Proj.querySelector('strong').textContent = fmtScore(
+						row.p1Projection
+					);
+					refs.p2Proj.querySelector('strong').textContent = fmtScore(
+						row.p2Projection
+					);
+
+					refs.p1Val.querySelector('.rw-kind').textContent =
+						s0.over && s0.level < row.threshold
+							? 'FINAL'
+							: row.p1Locked
+								? 'SCORE'
+								: 'RWY';
+					refs.p2Val.querySelector('.rw-kind').textContent =
+						s1.over && s1.level < row.threshold
+							? 'FINAL'
+							: row.p2Locked
+								? 'SCORE'
+								: 'RWY';
+					refs.p1Val.querySelector('strong').textContent = fmtScore(
+						row.p1Runway
+					);
+					refs.p2Val.querySelector('strong').textContent = fmtScore(
+						row.p2Runway
+					);
+					refs.p1Val.classList.toggle('leader', row.leader === 0);
+					refs.p2Val.classList.toggle('leader', row.leader === 1);
+
+					if (!Number.isFinite(row.tetrisDiff) || row.leader === null) {
+						refs.pill.textContent =
+							row.p1Runway === null || row.p2Runway === null ? '--' : 'TIE';
+						refs.pill.className = 'rw-pill';
+					} else {
+						const absT = fmtTetris(Math.abs(row.tetrisDiff));
+						refs.pill.textContent =
+							row.leader === 0 ? `◀ +${absT}T` : `+${absT}T ▶`;
+						refs.pill.className = `rw-pill ${row.leader === 0 ? 'p1-lead' : 'p2-lead'}`;
+					}
+
+					refs.split.classList.toggle(
+						'visible',
+						row.isActive && runway.isRunwaySplit
+					);
+				});
+			}
+
+			function computeSharedMaxLines(s0, s1, runway) {
+				const rayThresh = !runwaysHidden ? runway.rayThreshold : null;
+				const rayRow =
+					rayThresh !== null
+						? runway.rows.find(r => r.threshold === rayThresh)
+						: null;
+
+				let maxLines = Math.max(s0.lines, s1.lines, 40);
+				if (rayRow) {
+					if (!s0.over && Number.isFinite(rayRow.p1TargetLines)) {
+						maxLines = Math.max(maxLines, rayRow.p1TargetLines);
+					}
+					if (!s1.over && Number.isFinite(rayRow.p2TargetLines)) {
+						maxLines = Math.max(maxLines, rayRow.p2TargetLines);
+					}
+				}
+				return Math.ceil(maxLines / 10) * 10;
+			}
+
+			function drawMilestoneGuides(
+				ctx,
+				runway,
+				maxLines,
+				mapX,
+				yTop,
+				yBottom,
+				showLabels
+			) {
+				const milestoneDrawn = new Set();
+				runway.rows.forEach(row => {
+					if (!row.visible) return;
+					const target = row.p1TargetLines ?? row.p2TargetLines;
+					if (!Number.isFinite(target) || target > maxLines) return;
+					if (milestoneDrawn.has(target)) return;
+					milestoneDrawn.add(target);
+					const x = Math.round(mapX(target)) + 0.5;
+					ctx.save();
+					ctx.strokeStyle =
+						row.threshold === runway.activeThreshold
+							? 'rgba(230, 235, 245, 0.35)'
+							: 'rgba(124, 135, 156, 0.25)';
+					ctx.setLineDash([3, 3]);
+					ctx.beginPath();
+					ctx.moveTo(x, yTop);
+					ctx.lineTo(x, yBottom);
+					ctx.stroke();
+					ctx.restore();
+					if (showLabels) {
+						ctx.font = '700 10px "JetBrains Mono", ui-monospace, monospace';
+						ctx.fillStyle = '#8a95ab';
+						const nearRight = x >= ctx.canvas.width - 28;
+						ctx.textAlign = nearRight ? 'right' : 'center';
+						ctx.textBaseline = 'bottom';
+						ctx.fillText(`L${row.threshold}`, nearRight ? x - 4 : x, yTop - 3);
+					}
+				});
+			}
+
+			function drawLineDeltaFill(ctx, deltaPoints, mapX, mapY, fillP1, fillP2) {
+				if (deltaPoints.length < 2) return;
+				for (let i = 0; i < deltaPoints.length - 1; i++) {
+					const a = deltaPoints[i];
+					const b = deltaPoints[i + 1];
+					const x0 = mapX(a.lines);
+					const x1 = mapX(b.lines);
+					ctx.beginPath();
+					ctx.moveTo(x0, mapY(a.p1Value));
+					ctx.lineTo(x1, mapY(b.p1Value));
+					ctx.lineTo(x1, mapY(b.p2Value));
+					ctx.lineTo(x0, mapY(a.p2Value));
+					ctx.closePath();
+					ctx.fillStyle = a.delta >= 0 ? fillP1 : fillP2;
+					ctx.fill();
+				}
+			}
+
+			function drawSeriesLine(ctx, series, valueFn, mapX, mapY, color, width) {
+				if (!series.length) return;
+				ctx.save();
+				ctx.strokeStyle = color;
+				ctx.lineWidth = width;
+				ctx.lineJoin = 'round';
+				ctx.lineCap = 'round';
+				ctx.beginPath();
+				series.forEach((pt, idx) => {
+					const x = mapX(pt.lines);
+					const y = mapY(valueFn(pt));
+					if (idx === 0) ctx.moveTo(x, y);
+					else ctx.lineTo(x, y);
+				});
+				ctx.stroke();
+				const last = series[series.length - 1];
+				ctx.fillStyle = color;
+				ctx.beginPath();
+				ctx.arc(mapX(last.lines), mapY(valueFn(last)), 3, 0, Math.PI * 2);
+				ctx.fill();
+				ctx.restore();
+			}
+
+			function renderPacePlot(s0, s1, runway) {
+				const canvas = uiRefs.paceCanvas;
+				const ctx = canvas.getContext('2d');
+				const w = canvas.width;
+				const h = canvas.height;
+				ctx.clearRect(0, 0, w, h);
+
+				uiRefs.paceP1Sc.textContent = fmtCompactScore(s0.score, 3);
+				uiRefs.paceP2Sc.textContent = fmtCompactScore(s1.score, 3);
+
+				const rayThresh = !runwaysHidden ? runway.rayThreshold : null;
+				uiRefs.paceRayLegend.style.visibility =
+					rayThresh !== null ? 'visible' : 'hidden';
+				uiRefs.paceRayTarget.textContent =
+					rayThresh !== null ? `L${rayThresh}` : '--';
+
+				const activeRow =
+					runway.rows.find(r => r.threshold === runway.activeThreshold) || null;
+				uiRefs.paceP1RwyRow.style.visibility = runwaysHidden
+					? 'hidden'
+					: 'visible';
+				uiRefs.paceP2RwyRow.style.visibility = runwaysHidden
+					? 'hidden'
+					: 'visible';
+				uiRefs.paceP1RwyLbl.textContent = s0.over ? 'FINAL' : 'RWY';
+				uiRefs.paceP2RwyLbl.textContent = s1.over ? 'FINAL' : 'RWY';
+				uiRefs.paceP1Rwy.textContent =
+					activeRow && Number.isFinite(activeRow.p1Runway)
+						? fmtCompactScore(activeRow.p1Runway, 3)
+						: '--';
+				uiRefs.paceP2Rwy.textContent =
+					activeRow && Number.isFinite(activeRow.p2Runway)
+						? fmtCompactScore(activeRow.p2Runway, 3)
+						: '--';
+
+				const padT = 18;
+				const padB = 18;
+				const plotW = w - PLOT_PAD_L - PLOT_PAD_R;
+				const plotH = h - padT - padB;
+				const maxLines = computeSharedMaxLines(s0, s1, runway);
+
+				const rayRow =
+					rayThresh !== null
+						? runway.rows.find(r => r.threshold === rayThresh)
+						: null;
+
+				let maxScore = Math.max(s0.score, s1.score, 200000);
+				if (rayRow) {
+					if (!s0.over && Number.isFinite(rayRow.p1Runway)) {
+						maxScore = Math.max(maxScore, rayRow.p1Runway);
+					}
+					if (!s1.over && Number.isFinite(rayRow.p2Runway)) {
+						maxScore = Math.max(maxScore, rayRow.p2Runway);
+					}
+				}
+				const step =
+					maxScore > 1200000
+						? 400000
+						: maxScore > 600000
+							? 200000
+							: maxScore > 250000
+								? 100000
+								: 50000;
+				maxScore = Math.ceil((maxScore * 1.04) / step) * step;
+
+				const mapX = l => PLOT_PAD_L + (l / maxLines) * plotW;
+				const mapY = sc => padT + (1 - sc / maxScore) * plotH;
+
+				const yLabels = [];
+				ctx.strokeStyle = GRID_COLOR;
+				ctx.lineWidth = 1;
+				for (let v = 0; v <= maxScore; v += step) {
+					const y = Math.round(mapY(v)) + 0.5;
+					ctx.beginPath();
+					ctx.moveTo(PLOT_PAD_L, y);
+					ctx.lineTo(w - PLOT_PAD_R, y);
+					ctx.stroke();
+					yLabels.push({ y, text: v === 0 ? '0' : fmtCompactScore(v, 1) });
+				}
+
+				drawMilestoneGuides(ctx, runway, maxLines, mapX, padT, h - padB, true);
+
+				if (s0.over !== s1.over) {
+					const leader = s0.over ? s0 : s1;
+					const chaser = s0.over ? s1 : s0;
+					if (leader.score > chaser.score) {
+						const ty = Math.round(mapY(leader.score)) + 0.5;
+						ctx.save();
+						ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)';
+						ctx.lineWidth = 1;
+						ctx.setLineDash([5, 4]);
+						ctx.beginPath();
+						ctx.moveTo(PLOT_PAD_L, ty);
+						ctx.lineTo(w - PLOT_PAD_R, ty);
+						ctx.stroke();
+						ctx.restore();
+						const tag = `TARGET ${fmtCompactScore(leader.score, 3)}`;
+						ctx.font = '9px "JetBrains Mono", ui-monospace, monospace';
+						const tw = ctx.measureText(tag).width + 8;
+						ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+						ctx.fillRect(w - PLOT_PAD_R - tw, ty - 14, tw, 12);
+						ctx.fillStyle = '#fca5a5';
+						ctx.textAlign = 'right';
+						ctx.textBaseline = 'middle';
+						ctx.fillText(tag, w - PLOT_PAD_R - 4, ty - 8);
+					}
+				}
+
+				const ser0 = playerStates[0].scoreSeries;
+				const ser1 = playerStates[1].scoreSeries;
+				const aligned = alignSeriesByLines(ser0, ser1, e => e.score);
+				drawLineDeltaFill(
+					ctx,
+					aligned.deltaPoints,
+					mapX,
+					mapY,
+					P1_FILL,
+					P2_FILL
+				);
+
+				if (rayRow && !runwaysHidden) {
+					const drawRay = (snap, targetLines, rwyScore, color) => {
+						if (snap.over) return;
+						if (!Number.isFinite(targetLines) || !Number.isFinite(rwyScore)) {
+							return;
+						}
+						if (targetLines <= snap.lines) return;
+						ctx.save();
+						ctx.strokeStyle = color;
+						ctx.globalAlpha = 0.72;
+						ctx.lineWidth = 1.75;
+						ctx.setLineDash([4, 4]);
+						ctx.beginPath();
+						ctx.moveTo(mapX(snap.lines), mapY(snap.score));
+						ctx.lineTo(mapX(targetLines), mapY(rwyScore));
+						ctx.stroke();
+						ctx.beginPath();
+						ctx.arc(mapX(targetLines), mapY(rwyScore), 2.5, 0, Math.PI * 2);
+						ctx.fillStyle = color;
+						ctx.fill();
+						ctx.restore();
+					};
+					drawRay(s0, rayRow.p1TargetLines, rayRow.p1Runway, P1_COLOR);
+					drawRay(s1, rayRow.p2TargetLines, rayRow.p2Runway, P2_COLOR);
+				}
+
+				drawSeriesLine(ctx, ser0, e => e.score, mapX, mapY, P1_COLOR, 2.5);
+				drawSeriesLine(ctx, ser1, e => e.score, mapX, mapY, P2_COLOR, 2.5);
+
+				ctx.font = '9px "JetBrains Mono", ui-monospace, monospace';
+				ctx.fillStyle = AXIS_TEXT_COLOR;
+				ctx.textBaseline = 'bottom';
+				const xStep = maxLines <= 120 ? 20 : maxLines <= 240 ? 40 : 60;
+				for (let l = 0; l <= maxLines; l += xStep) {
+					ctx.textAlign =
+						l === 0 ? 'left' : l === maxLines ? 'right' : 'center';
+					ctx.fillText(`${l}L`, mapX(l), h - 3);
+				}
+
+				drawRightAxis(uiRefs.paceAxis, yLabels);
+			}
+
+			function renderClearTrack(
+				canvas,
+				axisCanvas,
+				ser0,
+				ser1,
+				accessor,
+				maxLines,
+				runway
+			) {
+				const ctx = canvas.getContext('2d');
+				const w = canvas.width;
+				const h = canvas.height;
+				ctx.clearRect(0, 0, w, h);
+
+				const padT = 8;
+				const padB = 8;
+				const plotW = w - PLOT_PAD_L - PLOT_PAD_R;
+				const plotH = h - padT - padB;
+
+				const mapX = l => PLOT_PAD_L + (l / maxLines) * plotW;
+				const mapY = v => padT + (1 - Math.max(0, Math.min(1, v))) * plotH;
+
+				const yLabels = [];
+				ctx.strokeStyle = GRID_COLOR;
+				ctx.lineWidth = 1;
+				[0, 0.25, 0.5, 0.75, 1].forEach(lvl => {
+					const y = Math.round(mapY(lvl)) + 0.5;
+					ctx.beginPath();
+					ctx.moveTo(PLOT_PAD_L, y);
+					ctx.lineTo(w - PLOT_PAD_R, y);
+					ctx.stroke();
+					if (lvl === 0 || lvl === 0.5 || lvl === 1) {
+						yLabels.push({ y, text: `${Math.round(lvl * 100)}%` });
+					}
+				});
+
+				drawMilestoneGuides(ctx, runway, maxLines, mapX, padT, h - padB, false);
+
+				const aligned = alignSeriesByLines(ser0, ser1, accessor);
+				drawLineDeltaFill(
+					ctx,
+					aligned.deltaPoints,
+					mapX,
+					mapY,
+					P1_FILL,
+					P2_FILL
+				);
+
+				drawSeriesLine(ctx, ser0, accessor, mapX, mapY, P1_COLOR, 2);
+				drawSeriesLine(ctx, ser1, accessor, mapX, mapY, P2_COLOR, 2);
+
+				drawRightAxis(axisCanvas, yLabels);
+			}
+
+			function renderClearsPanels(s0, s1, runway) {
+				const trt0 = s0.hasGame ? s0.data.running_stats.tetris_rate : null;
+				const trt1 = s1.hasGame ? s1.data.running_stats.tetris_rate : null;
+				uiRefs.trtP1Val.textContent = s0.lines > 0 ? fmtPct(trt0) : '--';
+				uiRefs.trtP2Val.textContent = s1.lines > 0 ? fmtPct(trt1) : '--';
+				setClearCountsLine(uiRefs.trtP1Clears, s0.data, false);
+				setClearCountsLine(uiRefs.trtP2Clears, s1.data, false);
+
+				const eff0 = s0.effWindows;
+				const eff1 = s1.effWindows;
+				uiRefs.effP1Val.textContent =
+					eff0.all.raw !== null ? fmtPct(eff0.all.ratio) : '--';
+				uiRefs.effP1Raw.textContent =
+					eff0.all.raw !== null ? Math.floor(eff0.all.raw) : '--';
+				uiRefs.effP1_50.textContent =
+					eff0.last50.raw !== null ? Math.floor(eff0.last50.raw) : '--';
+				uiRefs.effP1_20.textContent =
+					eff0.last20.raw !== null ? Math.floor(eff0.last20.raw) : '--';
+
+				uiRefs.effP2Val.textContent =
+					eff1.all.raw !== null ? fmtPct(eff1.all.ratio) : '--';
+				uiRefs.effP2Raw.textContent =
+					eff1.all.raw !== null ? Math.floor(eff1.all.raw) : '--';
+				uiRefs.effP2_50.textContent =
+					eff1.last50.raw !== null ? Math.floor(eff1.last50.raw) : '--';
+				uiRefs.effP2_20.textContent =
+					eff1.last20.raw !== null ? Math.floor(eff1.last20.raw) : '--';
+
+				const ser0 = playerStates[0].clearSeries;
+				const ser1 = playerStates[1].clearSeries;
+				const maxLines = computeSharedMaxLines(s0, s1, runway);
+
+				renderClearTrack(
+					uiRefs.trtCanvas,
+					uiRefs.trtAxis,
+					ser0,
+					ser1,
+					e => e.trt,
+					maxLines,
+					runway
+				);
+				renderClearTrack(
+					uiRefs.effCanvas,
+					uiRefs.effAxis,
+					ser0,
+					ser1,
+					e => e.eff,
+					maxLines,
+					runway
+				);
+			}
+
+			function renderAccuracyPanel(s0, s1) {
+				if (streamBg.classList.contains('no-srabbit')) return;
+
+				const a0 = s0.accSeries;
+				const a1 = s1.accSeries;
+
+				const fmtLast = rating => {
+					if (!rating) return '--';
+					const lbl = GRADE_LABELS[rating.grade] ?? '';
+					return `${lbl} ${Number.isFinite(rating.evalLoss) ? rating.evalLoss.toFixed(2) : ''}`.trim();
+				};
+
+				uiRefs.accP1Best.textContent = fmtPct(a0.bestPct);
+				uiRefs.accP2Best.textContent = fmtPct(a1.bestPct);
+				uiRefs.accP1BlndHd.textContent = a0.blunders;
+				uiRefs.accP2BlndHd.textContent = a1.blunders;
+				uiRefs.accP1Last.textContent = fmtLast(a0.lastRating);
+				uiRefs.accP2Last.textContent = fmtLast(a1.lastRating);
+
+				uiRefs.accP1Val.textContent = fmtPct(a0.overall);
+				uiRefs.accP1_20p.textContent = fmtPct(a0.l20);
+				uiRefs.accP1Loss.textContent =
+					a0.meanLoss !== null ? `${a0.meanLoss.toFixed(2)} Teq` : '--';
+
+				uiRefs.accP2Val.textContent = fmtPct(a1.overall);
+				uiRefs.accP2_20p.textContent = fmtPct(a1.l20);
+				uiRefs.accP2Loss.textContent =
+					a1.meanLoss !== null ? `${a1.meanLoss.toFixed(2)} Teq` : '--';
+
+				const canvas = uiRefs.accCanvas;
+				const ctx = canvas.getContext('2d');
+				const w = canvas.width;
+				const h = canvas.height;
+				ctx.clearRect(0, 0, w, h);
+
+				const hasPoints = a0.points.length > 0 || a1.points.length > 0;
+				const hasSkippedOnly =
+					!hasPoints && (a0.skippedCount > 0 || a1.skippedCount > 0);
+				uiRefs.accHint.classList.toggle('hidden', hasPoints);
+				if (!hasPoints) {
+					uiRefs.accHint.textContent = hasSkippedOnly
+						? 'No Teq ratings available (LINEOUT / skipped)'
+						: 'Waiting for StackRabbit move ratings...';
+				}
+
+				let minAcc = 1;
+				a0.points.forEach(pt => {
+					if (pt.accuracy < minAcc) minAcc = pt.accuracy;
+				});
+				a1.points.forEach(pt => {
+					if (pt.accuracy < minAcc) minAcc = pt.accuracy;
+				});
+				const yMin = hasPoints && minAcc < 0.5 ? 0 : 0.5;
+				const yTicks = yMin === 0 ? [0, 0.25, 0.5, 0.75, 1] : [0.5, 0.75, 1];
+
+				const padT = 12;
+				const padB = 12;
+				const plotH = h - padT - padB;
+				const mapY = acc => {
+					const clamped = Math.max(yMin, Math.min(1, acc));
+					return padT + (1 - (clamped - yMin) / (1 - yMin)) * plotH;
+				};
+
+				const yLabels = [];
+				ctx.strokeStyle = GRID_COLOR;
+				ctx.lineWidth = 1;
+				yTicks.forEach(lvl => {
+					const y = Math.round(mapY(lvl)) + 0.5;
+					ctx.beginPath();
+					ctx.moveTo(0, y);
+					ctx.lineTo(w, y);
+					ctx.stroke();
+					if (yMin === 0 ? lvl !== 0.25 : true) {
+						yLabels.push({ y, text: `${Math.round(lvl * 100)}%` });
+					}
+				});
+
+				const drawAccSeries = (points, color, blunderYOffset) => {
+					if (!points.length) return;
+					ctx.save();
+					ctx.strokeStyle = color;
+					ctx.lineWidth = 2;
+					ctx.lineJoin = 'round';
+					ctx.beginPath();
+					points.forEach((pt, idx) => {
+						const x = pt.slot * PIECE_PITCH + 1;
+						const y = mapY(pt.accuracy);
+						if (idx === 0) ctx.moveTo(x, y);
+						else ctx.lineTo(x, y);
+					});
+					ctx.stroke();
+
+					points.forEach(pt => {
+						if (!pt.isBlunder) return;
+						const x = pt.slot * PIECE_PITCH + 1;
+						const y = Math.max(
+							8,
+							Math.min(h - 8, mapY(pt.accuracy) + blunderYOffset)
+						);
+						ctx.fillStyle = BLUNDER_COLOR;
+						ctx.beginPath();
+						ctx.moveTo(x, y + 4);
+						ctx.lineTo(x - 4, y - 3);
+						ctx.lineTo(x + 4, y - 3);
+						ctx.closePath();
+						ctx.fill();
+					});
+					ctx.restore();
+				};
+
+				drawAccSeries(a0.points, P1_COLOR, -5);
+				drawAccSeries(a1.points, P2_COLOR, 5);
+				drawRightAxis(uiRefs.accAxis, yLabels);
+			}
+
+			function renderBoardHeightPanel(s0, s1) {
+				const i0 = s0.iConv.i_pieces;
+				const i1 = s1.iConv.i_pieces;
+				const iDiff = i0 - i1;
+				setPairSummary(
+					uiRefs.hsIPieces,
+					String(i0),
+					String(i1),
+					` (${iDiff > 0 ? '+' : ''}${iDiff})`
+				);
+				setPairSummary(
+					uiRefs.hsIConv,
+					fmtPct(s0.iConv.rate),
+					fmtPct(s1.iConv.rate)
+				);
+				setPairSummary(
+					uiRefs.hsDrtTr,
+					`${s0.iConv.drought_tetrises}/${s0.iConv.drought_i_pieces}`,
+					`${s1.iConv.drought_tetrises}/${s1.iConv.drought_i_pieces}`
+				);
+				setPairSummary(
+					uiRefs.hsDroughts,
+					String(s0.droughtCount),
+					String(s1.droughtCount)
+				);
+
+				uiRefs.htP1H.textContent = String(
+					getBoardHeight(s0.lastPiece?.board)
+				).padStart(2, '0');
+				uiRefs.htP1Max.textContent = String(playerStates[0].maxHeight).padStart(
+					2,
+					'0'
+				);
+				uiRefs.htP2H.textContent = String(
+					getBoardHeight(s1.lastPiece?.board)
+				).padStart(2, '0');
+				uiRefs.htP2Max.textContent = String(playerStates[1].maxHeight).padStart(
+					2,
+					'0'
+				);
+
+				const canvas = uiRefs.heightCanvas;
+				const ctx = canvas.getContext('2d');
+				const w = canvas.width;
+				const h = canvas.height;
+				const midY = Math.floor(h / 2);
+				const ribbonH = 6;
+				const usableH = midY - ribbonH - 6;
+				ctx.clearRect(0, 0, w, h);
+
+				const y10P1 = Math.round(midY - (10 / 20) * usableH) + 0.5;
+				const y10P2 = Math.round(midY + 1 + (10 / 20) * usableH) + 0.5;
+				const y20P1 = Math.round(midY - usableH) + 0.5;
+				const y20P2 = Math.round(midY + 1 + usableH) + 0.5;
+
+				ctx.save();
+				ctx.strokeStyle = 'rgba(124, 135, 156, 0.2)';
+				ctx.lineWidth = 1;
+				ctx.setLineDash([3, 4]);
+				ctx.beginPath();
+				ctx.moveTo(0, y10P1);
+				ctx.lineTo(w, y10P1);
+				ctx.moveTo(0, y10P2);
+				ctx.lineTo(w, y10P2);
+				ctx.stroke();
+				ctx.restore();
+
+				ctx.strokeStyle = 'rgba(230, 235, 245, 0.25)';
+				ctx.lineWidth = 1;
+				ctx.beginPath();
+				ctx.moveTo(0, midY + 0.5);
+				ctx.lineTo(w, midY + 0.5);
+				ctx.stroke();
+
+				const drawPlayerHeight = (snap, isP1) => {
+					const game = players[isP1 ? 0 : 1].game;
+					const frame = game?.getLastFrame();
+					const pieces = snap.pieces;
+					if (!pieces.length) return;
+
+					const drawStart = Math.max(0, pieces.length - MAX_PIECE_WINDOW);
+					const slice = pieces.slice(drawStart);
+
+					for (let i = 0; i < slice.length; i++) {
+						const evt = slice[i];
+						const x = i * PIECE_PITCH;
+						const bh = getBoardHeight(evt.board);
+						const pxH = (bh / 20) * usableH;
+
+						if (bh > 0) {
+							ctx.fillStyle = isP1
+								? 'rgba(56, 189, 248, 0.55)'
+								: 'rgba(250, 204, 21, 0.55)';
+							if (isP1) {
+								ctx.fillRect(x, midY - pxH, 1.5, pxH);
+							} else {
+								ctx.fillRect(x, midY + 1, 1.5, pxH);
+							}
+						}
+
+						if (evt.in_drought) {
+							const isMax =
+								evt.i_droughts?.cur >= evt.i_droughts?.max &&
+								evt.i_droughts?.cur >= DROUGHT_PANIC_THRESHOLD;
+							ctx.fillStyle = isMax ? PANIC_COLOR : DROUGHT_COLOR;
+							if (isP1) {
+								ctx.fillRect(x, 0, PIECE_PITCH, ribbonH);
+							} else {
+								ctx.fillRect(x, h - ribbonH, PIECE_PITCH, ribbonH);
+							}
+						}
+
+						if (evt.piece === 'I') {
+							const clear = BaseGame.getPieceClear(evt, frame);
+							const cleared = clear?.cleared || 0;
+							ctx.fillStyle = CLEAR_DOT_COLORS[cleared] || CLEAR_DOT_COLORS[0];
+							ctx.beginPath();
+							ctx.arc(x + 1, isP1 ? midY - 4 : midY + 5, 2, 0, Math.PI * 2);
+							ctx.fill();
+						}
+					}
+				};
+
+				drawPlayerHeight(s0, true);
+				drawPlayerHeight(s1, false);
+
+				drawRightAxis(uiRefs.heightAxis, [
+					{ y: y20P1, text: '20', color: AXIS_TEXT_COLOR },
+					{ y: y10P1, text: '10', color: AXIS_TEXT_COLOR },
+					{ y: midY, text: '0', color: '#8a95ab' },
+					{ y: y10P2, text: '10', color: AXIS_TEXT_COLOR },
+					{ y: y20P2, text: '20', color: AXIS_TEXT_COLOR },
+				]);
+			}
+
+			function renderRngAndClutchPanel(s0, s1) {
+				const d0 = s0.data?.pieces;
+				const d1 = s1.data?.pieces;
+				const total0 = d0?.count || 0;
+				const total1 = d1?.count || 0;
+
+				uiRefs.r3P1Cnt.textContent = total0;
+				uiRefs.r3P2Cnt.textContent = total1;
+
+				const lvlClass = `l${s1.hasGame ? s1.level % 10 : s0.level % 10}`;
+				if (rngLabelsRow.dataset.lvlClass !== lvlClass) {
+					if (rngLabelsRow.dataset.lvlClass) {
+						rngLabelsRow.classList.remove(rngLabelsRow.dataset.lvlClass);
+					}
+					rngLabelsRow.classList.add(lvlClass);
+					rngLabelsRow.dataset.lvlClass = lvlClass;
+				}
+
+				[
+					[0, s0, total0],
+					[1, s1, total1],
+				].forEach(([idx, snap, total]) => {
+					const refs = playerRefs[idx];
+					if (snap.lastPiece && Number.isFinite(snap.lastPiece.deviation)) {
+						refs.dev.textContent = `${(snap.lastPiece.deviation * 100).toFixed(1)}%`;
+						refs.dev28.textContent = `${(snap.lastPiece.deviation_28 * 100).toFixed(1)}%`;
+					} else {
+						refs.dev.textContent = '--';
+						refs.dev28.textContent = '--';
+					}
+					const iCount = snap.data?.pieces?.I?.count || 0;
+					const iDiff = Math.round((iCount - total / 7) * 10) / 10;
+					refs.idelta.textContent =
+						total === 0 ? '0' : `${iDiff > 0 ? '+' : ''}${iDiff.toFixed(1)}`;
+					refs.idelta.style.color =
+						iDiff > 0.4
+							? 'var(--lead)'
+							: iDiff < -0.4
+								? 'var(--lag)'
+								: 'var(--text)';
+				});
+
+				let maxShare = 0.24;
+				PIECES.forEach(p => {
+					if (total0 > 0 && d0[p]?.percent > maxShare) maxShare = d0[p].percent;
+					if (total1 > 0 && d1[p]?.percent > maxShare) maxShare = d1[p].percent;
+				});
+				maxShare = Math.min(
+					0.45,
+					Math.max(0.24, Math.ceil(maxShare * 25) / 25)
+				);
+
+				const expRatio = Math.min(1, Math.max(0, 1 / 7 / maxShare));
+				rngExpLine.style.bottom = `${(expRatio * 100).toFixed(2)}%`;
+
+				PIECES.forEach(p => {
+					const cell = rngCells[p];
+					const st0 = d0?.[p];
+					const st1 = d1?.[p];
+					const c0 = st0?.count || 0;
+					const c1 = st1?.count || 0;
+					const p0 = total0 > 0 && st0 ? st0.percent : 0;
+					const p1 = total1 > 0 && st1 ? st1.percent : 0;
+					const h0 = Math.min(100, Math.max(0, (p0 / maxShare) * 100));
+					const h1 = Math.min(100, Math.max(0, (p1 / maxShare) * 100));
+
+					cell.bar1.style.height = `${Math.max(2, h0)}%`;
+					cell.bar2.style.height = `${Math.max(2, h1)}%`;
+					if (p === 'I') {
+						const iTop = Math.min(100, Math.max(h0, h1, expRatio * 100));
+						cell.col.style.setProperty('--i-bar-pct', `${iTop.toFixed(2)}%`);
+					}
+					cell.c1.textContent = c0;
+					cell.c2.textContent = c1;
+					cell.pcts.textContent = `${total0 > 0 ? Math.round(p0 * 100) : 0}% · ${total1 > 0 ? Math.round(p1 * 100) : 0}%`;
+				});
+
+				drawIConvBar(uiRefs.r3P1IConvBar, s0.iConv);
+				drawIConvBar(uiRefs.r3P2IConvBar, s1.iConv);
+				uiRefs.r3P1IConvTxt.textContent = `${s0.iConv.tetrises}/${s0.iConv.i_pieces} · ${fmtPct(s0.iConv.rate)}`;
+				uiRefs.r3P2IConvTxt.textContent = `${s1.iConv.tetrises}/${s1.iConv.i_pieces} · ${fmtPct(s1.iConv.rate)}`;
+
+				drawClutchRatioBar(
+					uiRefs.r3P1DrtBar,
+					s0.iConv.drought_tetrises,
+					s0.iConv.drought_i_pieces,
+					P1_COLOR
+				);
+				drawClutchRatioBar(
+					uiRefs.r3P2DrtBar,
+					s1.iConv.drought_tetrises,
+					s1.iConv.drought_i_pieces,
+					P2_COLOR
+				);
+				const drtRate0 =
+					s0.iConv.drought_i_pieces > 0
+						? fmtPct(s0.iConv.drought_tetrises / s0.iConv.drought_i_pieces)
+						: '--';
+				const drtRate1 =
+					s1.iConv.drought_i_pieces > 0
+						? fmtPct(s1.iConv.drought_tetrises / s1.iConv.drought_i_pieces)
+						: '--';
+				uiRefs.r3P1DrtTxt.textContent = `${s0.iConv.drought_tetrises}/${s0.iConv.drought_i_pieces} · ${drtRate0}`;
+				uiRefs.r3P2DrtTxt.textContent = `${s1.iConv.drought_tetrises}/${s1.iConv.drought_i_pieces} · ${drtRate1}`;
+			}
+
+			function render() {
+				renderQueued = false;
+				const s0 = buildPlayerSnapshot(0);
+				const s1 = buildPlayerSnapshot(1);
+				const runway = computeRunwayComparison(s0, s1);
+
+				renderPlayerCenterCards(0, s0);
+				renderPlayerCenterCards(1, s1);
+				renderHeroAndRunways(s0, s1, runway);
+				renderPacePlot(s0, s1, runway);
+				renderClearsPanels(s0, s1, runway);
+				renderAccuracyPanel(s0, s1);
+				renderBoardHeightPanel(s0, s1);
+				renderRngAndClutchPanel(s0, s1);
+			}
+
+			function scheduleRender() {
+				if (renderQueued) return;
+				renderQueued = true;
+				requestAnimationFrame(render);
+			}
+
+			// Initial paint
+			render();
+
+			window._players = players;
+			window._NTC_API = competition.API;
+		</script>
+	</body>
+</html>

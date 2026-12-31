@@ -46,6 +46,7 @@ const RUNWAY_LAYOUTS = new Set([
 	'accuracy',
 	'wsg26',
 	'commentator',
+	'commentator2',
 	'gauntlet',
 ]);
 
