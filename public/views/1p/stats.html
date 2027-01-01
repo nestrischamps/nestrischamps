@@ -1086,23 +1086,68 @@
 				flex-shrink: 0;
 				height: 56px;
 				display: grid;
-				grid-template-columns: repeat(3, 1fr);
-				gap: 8px;
+				grid-template-columns: 56px 66px 1fr 1fr;
+				gap: 6px;
 			}
 
 			.mini-tile {
-				padding: 6px 8px;
+				padding: 6px 5px;
 				display: flex;
 				flex-direction: column;
 				justify-content: space-between;
 				align-items: center;
 			}
 
+			.mini-tile .micro-label {
+				font-size: 9px;
+				line-height: 11px;
+			}
+
 			.mini-tile .value {
-				font-size: 22px;
+				font-size: 20px;
 				font-weight: 700;
-				line-height: 24px;
+				line-height: 22px;
 				color: var(--text);
+			}
+
+			.mini-tile .s-vals {
+				display: flex;
+				align-items: baseline;
+				justify-content: center;
+				gap: 4px;
+				white-space: nowrap;
+			}
+
+			.mini-tile .s-cur {
+				font-size: 17px;
+				font-weight: 700;
+				line-height: 22px;
+				color: var(--text);
+			}
+
+			.mini-tile.streak.hot .s-cur {
+				color: var(--accent-cyan);
+			}
+
+			.mini-tile .s-max {
+				display: inline-flex;
+				align-items: baseline;
+				gap: 2px;
+				white-space: nowrap;
+			}
+
+			.mini-tile .s-max-lbl {
+				font-family: var(--font-label);
+				font-size: 7px;
+				line-height: 9px;
+				color: var(--muted);
+			}
+
+			.mini-tile .s-max-num {
+				font-size: 10px;
+				font-weight: 700;
+				line-height: 11px;
+				color: #94a3b8;
 			}
 
 			.video-card {
@@ -1930,7 +1975,23 @@
 					</div>
 					<div class="panel mini-tile">
 						<span class="micro-label">Burn</span>
-						<span class="value" id="burn_value">00</span>
+						<div class="s-vals">
+							<span class="s-cur" id="burn_value">0</span>
+							<span class="s-max"
+								><span class="s-max-lbl">MAX</span
+								><span class="s-max-num" id="burn_max_value">0</span></span
+							>
+						</div>
+					</div>
+					<div class="panel mini-tile streak" id="streak_tile">
+						<span class="micro-label">Streak</span>
+						<div class="s-vals">
+							<span class="s-cur" id="streak_value">0</span>
+							<span class="s-max"
+								><span class="s-max-lbl">MAX</span
+								><span class="s-max-num" id="streak_max_value">0</span></span
+							>
+						</div>
 					</div>
 				</div>
 
@@ -1998,6 +2059,7 @@
 				MOVE_GRADE_THRESHOLDS,
 				getAccuracyFromMeanLoss,
 			} from '/views/accuracy.js';
+			import { computeClearStreaks } from '/views/commentator2_metrics.js';
 
 			// Timeline geometry constants
 			const CLEAR_PLOT_W = 944;
@@ -2189,6 +2251,10 @@
 			const levelValueEl = document.getElementById('level_value');
 			const linesValueEl = document.getElementById('lines_value');
 			const burnValueEl = document.getElementById('burn_value');
+			const burnMaxValueEl = document.getElementById('burn_max_value');
+			const streakTileEl = document.getElementById('streak_tile');
+			const streakValueEl = document.getElementById('streak_value');
+			const streakMaxValueEl = document.getElementById('streak_max_value');
 
 			const droughtsCardEl = document.getElementById('droughts_card');
 			const droughtCountEl = document.getElementById('drought_count');
@@ -2439,6 +2505,7 @@
 			const trtSink = document.createElement('div');
 			const effSink = document.createElement('div');
 			const droughtSink = document.createElement('div');
+			const burnSink = document.createElement('div');
 			const runwayTrSink = document.createElement('div');
 			const runwayLv29Sink = document.createElement('div');
 			const projectionSink = document.createElement('div');
@@ -2452,7 +2519,7 @@
 					projection: projectionSink,
 					level: levelValueEl,
 					lines: linesValueEl,
-					burn: burnValueEl,
+					burn: burnSink,
 					trt: trtSink,
 					eff: effSink,
 					drought: droughtSink,
@@ -2737,8 +2804,12 @@
 				levelValueEl.textContent = `${level}`.padStart(2, '0');
 				linesValueEl.textContent = `${frame.raw.lines ?? 0}`.padStart(3, '0');
 
-				const clearEvt = peek(frame.clears);
-				burnValueEl.textContent = `${clearEvt?.burn ?? 0}`.padStart(2, '0');
+				const streaks = computeClearStreaks(frame.clears);
+				burnValueEl.textContent = String(streaks.currentBurn);
+				burnMaxValueEl.textContent = String(streaks.maxBurn);
+				streakValueEl.textContent = String(streaks.currentTetrisStreak);
+				streakMaxValueEl.textContent = String(streaks.maxTetrisStreak);
+				streakTileEl.classList.toggle('hot', streaks.currentTetrisStreak >= 2);
 				renderLevelPalette(level);
 			}
 
@@ -3804,7 +3875,11 @@
 				renderRunways(null, 18, 18);
 				levelValueEl.textContent = '00';
 				linesValueEl.textContent = '000';
-				burnValueEl.textContent = '00';
+				burnValueEl.textContent = '0';
+				burnMaxValueEl.textContent = '0';
+				streakValueEl.textContent = '0';
+				streakMaxValueEl.textContent = '0';
+				streakTileEl.classList.remove('hot');
 
 				renderInstantDas(-1);
 				renderClearTracks(null);
