@@ -3482,17 +3482,20 @@
 				const step = 4;
 				const maxBars = Math.floor(ctx.canvas.width / step);
 
-				// Faint panic threshold tick at DROUGHT_PANIC_THRESHOLD (13)
-				const threshX = DROUGHT_PANIC_THRESHOLD * step - 1;
-				ctx.fillStyle = 'rgba(239, 68, 68, 0.35)';
-				ctx.fillRect(threshX, 0, 1, ctx.canvas.height);
-
-				ctx.fillStyle =
-					value >= DROUGHT_PANIC_THRESHOLD ? panicColor : '#ff9f1c';
-				const drawCount = Math.min(value, maxBars);
-				for (let i = 0; i < drawCount; i++) {
+				for (let i = 0; i < maxBars; i++) {
+					if (i < value) {
+						ctx.fillStyle =
+							i >= DROUGHT_PANIC_THRESHOLD - 1 ? panicColor : '#4c566a';
+					} else {
+						ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+					}
 					ctx.fillRect(i * step, 1, barW, ctx.canvas.height - 2);
 				}
+
+				// Panic threshold tick between ticks 12 and 13
+				const threshX = (DROUGHT_PANIC_THRESHOLD - 1) * step - 1;
+				ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
+				ctx.fillRect(threshX, 0, 1, ctx.canvas.height);
 			}
 
 			function renderIConversionTrackKPIs(frame, maxPieceIdx = null) {
